@@ -1569,12 +1569,13 @@
  function cursorAt(p){const sr=$('#playfield').getBoundingClientRect();$('#demoCursor').hidden=false;$('#demoCursor').style.left=p.x-sr.left+'px';$('#demoCursor').style.top=p.y-sr.top+'px';ui.cursorPoint={x:p.x,y:p.y};}
  function internal(fn){ui.internal=true;try{return fn();}finally{ui.internal=false;}}
  function autoDiagnostic(kind,name,from,target,hit){const b=svg.getBoundingClientRect(),s=lab.snapshot();const detail={kind,name,from:{x:from.x,y:from.y},target:target?{x:target.x,y:target.y}:null,hit:{tag:hit?.tagName||null,id:hit?.id||null,tool:hit?.closest('[data-tool]')?.dataset.tool||null},viewport:{width:innerWidth,height:innerHeight,scrollY},svg:{x:b.x,y:b.y,width:b.width,height:b.height,viewBox:svg.getAttribute('viewBox')},phase:{view:ui.view,step:s.step,records:s.records.length,points:s.current?.points.length||0,motion:s.motion?.kind||null}};ui.autoDiagnostics.last=detail;return detail;}
- function autoToolPoint(name){const el=svg.querySelector(`[data-tool="${name}"]`);if(!el)throw Error('AUTO_TOOL_MISSING '+name);if(name==='power'){const g=geometry();return {el,point:pointClient({x:g.power.x,y:g.power.y-4})};}const b=el.getBoundingClientRect();return {el,point:{x:b.left+b.width/2,y:b.top+b.height/2}};}
- async function demoButton(selector,token,value){checkpoint(token);let el=$(selector);if(!el)throw Error('AUTO_ELEMENT_MISSING '+selector);if(control.contains(el))await wait(AUTO_DEMO_TIMING.panelReveal,token);el.scrollIntoView({block:'nearest',inline:'nearest',behavior:'instant'});await wait(80,token);let b=el.getBoundingClientRect();cursorAt({x:b.left+b.width/2,y:b.top+b.height/2});await wait(AUTO_DEMO_TIMING.buttonAim,token);$('#demoCursor').classList.add('press');await wait(AUTO_DEMO_TIMING.cursorPress,token);
-   el=$(selector);el.scrollIntoView({block:'nearest',inline:'nearest',behavior:'instant'});await wait(32,token);el=$(selector);b=el.getBoundingClientRect();const from={x:b.left+b.width/2,y:b.top+b.height/2},hit=document.elementFromPoint(from.x,from.y),detail=autoDiagnostic('button',selector,from,null,hit);cursorAt(from);if(!b.width||!b.height||!(hit===el||el.contains(hit)))throw Error('AUTO_BUTTON_HIT_MISMATCH '+JSON.stringify(detail));ui.autoDiagnostics.buttonHits++;
+ function tapeRulerPoint(s,g){const {zeroHandle}=tapeGeometry(s,g);return {x:zeroHandle.x+16,y:zeroHandle.y+13};}
+ function autoToolPoint(name){const el=svg.querySelector(`[data-tool="${name}"]`);if(!el)throw Error('AUTO_TOOL_MISSING '+name);if(name==='power'){const g=geometry();return {el,point:pointClient({x:g.power.x,y:g.power.y-4})};}if(name==='ruler')return {el,point:pointClient(tapeRulerPoint(lab.snapshot(),geometry()))};const b=el.getBoundingClientRect();return {el,point:{x:b.left+b.width/2,y:b.top+b.height/2}};}
+ async function demoButton(selector,token,value){checkpoint(token);let el=$(selector);if(!el)throw Error('AUTO_ELEMENT_MISSING '+selector);if(control.contains(el))await wait(AUTO_DEMO_TIMING.panelReveal,token);revealDemo(el);await wait(80,token);let b=el.getBoundingClientRect();cursorAt({x:b.left+b.width/2,y:b.top+b.height/2});await wait(AUTO_DEMO_TIMING.buttonAim,token);$('#demoCursor').classList.add('press');await wait(AUTO_DEMO_TIMING.cursorPress,token);
+   el=$(selector);revealDemo(el);await wait(32,token);el=$(selector);b=el.getBoundingClientRect();const from={x:b.left+b.width/2,y:b.top+b.height/2},hit=document.elementFromPoint(from.x,from.y),detail=autoDiagnostic('button',selector,from,null,hit);cursorAt(from);if(!b.width||!b.height||!(hit===el||el.contains(hit)))throw Error('AUTO_BUTTON_HIT_MISMATCH '+JSON.stringify(detail));ui.autoDiagnostics.buttonHits++;
    internal(()=>{el.disabled=false;if(value!==undefined){el.value=value;el.dispatchEvent(new Event('input',{bubbles:true}));el.dispatchEvent(new Event('change',{bubbles:true}));}else el.click();});$('#demoCursor').classList.remove('press');await wait(AUTO_DEMO_TIMING.actionSettle||120,token);render();}
  async function demoDrag(name,targetProvider,token){
-   checkpoint(token);await wait(320,token);svg.scrollIntoView({block:'center',behavior:'instant'});await wait(64,token);cursorAt(autoToolPoint(name).point);await wait(AUTO_DEMO_TIMING.cursorPress,token);
+   checkpoint(token);await wait(320,token);revealDemo(autoToolPoint(name).point.y,pointClient(targetProvider(geometry(),lab.snapshot())).y);await wait(64,token);cursorAt(autoToolPoint(name).point);await wait(AUTO_DEMO_TIMING.cursorPress,token);
    const from=autoToolPoint(name).point,target=targetProvider(geometry(),lab.snapshot()),hit=document.elementFromPoint(from.x,from.y),detail=autoDiagnostic('drag',name,from,target,hit);cursorAt(from);$('#demoCursor').classList.add('press');if(hit?.closest('[data-tool]')?.dataset.tool!==name)throw Error('AUTO_HIT_TARGET_MISMATCH '+JSON.stringify(detail));ui.autoDiagnostics.dragHits++;
    const origin=local({clientX:from.x,clientY:from.y}),pointerId=91;internal(()=>hit.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true,clientX:from.x,clientY:from.y,pointerId,buttons:1})));const count=26;
    for(let i=1;i<=count;i++){await wait(AUTO_DEMO_TIMING.actionMotion/count,token);const start=pointClient(origin),end=pointClient(targetProvider(geometry(),lab.snapshot())),p={x:start.x+(end.x-start.x)*i/count,y:start.y+(end.y-start.y)*i/count};cursorAt(p);internal(()=>svg.dispatchEvent(new PointerEvent('pointermove',{bubbles:true,clientX:p.x,clientY:p.y,pointerId,buttons:1})));}
@@ -1598,8 +1599,30 @@
  async function demoTrial(token){
    await demoView('rig',token);await power(false,token);await resetCart(token);await tapeOn(token);const s=lab.snapshot();await demoDrag(s.hangerPlace==='hook'?'hanger':'hanger-'+s.hanger,g=>g.hook,token);await power(true,token);await demoButton('#runBtn',token);if(!lab.snapshot().motion)throw Error('AUTO_RELEASE_REJECTED');await wait(1300+AUTO_DEMO_TIMING.observePrimary,token);await power(false,token);await demoButton('#collectBtn',token);if(!lab.snapshot().current?.collected)throw Error('AUTO_TAPE_NOT_COLLECTED');
    const before=lab.snapshot().records.length,run=lab.snapshot().current.runId;
-   for(let i=0;i<6;i++){await demoDrag('ruler',g=>{const q=tapeGeometry(lab.snapshot(),g),b=svg.querySelector('[data-tool="ruler"]').getBoundingClientRect(),p=local({clientX:b.left+b.width/2,clientY:b.top+b.height/2});return {x:p.x-ui.zero*q.scale,y:p.y};},token);await demoDrag('cursor',(g,s)=>tapeGeometry(s,g).end,token);await wait(AUTO_DEMO_TIMING.observePrimary,token);const reading=(Math.round(tapeGeometry(lab.snapshot(),geometry()).len*10)/100).toFixed(2);await demoButton('#lengthInput',token,reading);await demoButton('#lengthForm button',token);if(lab.snapshot().current.rawReadings[i]===null)throw Error('AUTO_SEGMENT_NOT_PERSISTED '+i);}
+   for(let i=0;i<6;i++){await demoDrag('ruler',(g,s)=>{const p=tapeRulerPoint(s,g);return {x:p.x-ui.zero*tapeGeometry(s,g).scale,y:p.y};},token);await demoDrag('cursor',(g,s)=>tapeGeometry(s,g).end,token);await wait(AUTO_DEMO_TIMING.observePrimary,token);const reading=(Math.round(tapeGeometry(lab.snapshot(),geometry()).len*10)/100).toFixed(2);await demoButton('#lengthInput',token,reading);await demoButton('#lengthForm button',token);if(lab.snapshot().current.rawReadings[i]===null)throw Error('AUTO_SEGMENT_NOT_PERSISTED '+i);}
    await demoButton('#saveBtn',token);const after=lab.snapshot();if(after.records.length!==before+1||after.records.at(-1).runId!==run||after.records.at(-1).tapeId!==after.current.tapeId)throw Error('AUTO_RECORD_NOT_PERSISTED');await wait(before===0?1800:AUTO_DEMO_TIMING.recordConfirm,token);
+ }
+ function revealDemo(target, end = target) {
+   const inset = 20;
+   const bottomEdge = innerHeight - inset;
+   let top, bottom;
+   if (typeof target === 'number') {
+     top = Math.min(target, end) - 10;
+     bottom = Math.max(target, end) + 10;
+     if (bottom - top > bottomEdge - inset) {
+       top = target - 10;
+       bottom = target + 10;
+     }
+   } else {
+     const rect = target.getBoundingClientRect();
+     top = rect.top;
+     bottom = rect.bottom;
+   }
+   const delta = top < inset ? top - inset : Math.max(0, bottom - bottomEdge);
+   // Keep automatic movement in this document and above the explanation.
+   const maxTop = Math.max(0, scrollY + stage.getBoundingClientRect().bottom - bottomEdge);
+   const nextTop = Math.min(maxTop, Math.max(0, scrollY + delta));
+   if (Math.abs(nextTop - scrollY) >= 1) window.scrollTo({ top: nextTop, behavior: 'instant' });
  }
  async function autoDemo(){
    if(ui.auto){reset();notify('已退出演示');return;}if(lab.snapshot().mode==='free')return;

@@ -1287,7 +1287,7 @@
   const $=s=>document.querySelector(s),M=CoulombModel,copy=x=>JSON.parse(JSON.stringify(x));
   const stage=$('#stage'),svg=$('#apparatus'),control=$('#controlDock'),data=$('#dataDock'),settings=$('#coulombControls');
   let lab=M.create(),raf=0,last=performance.now(),layout={w:700,h:520,mobile:false};
-  const ui={step:0,completed:false,free:false,auto:false,paused:false,autoViewport:null,token:0,warning:false,knobTouched:false,observed:false,charged:false,unread:0,analysis:null,drag:null,entry:null,freeHistory:[],status:'请调零'};
+  const ui={step:0,completed:false,free:false,auto:false,paused:false,autoTarget:null,token:0,warning:false,knobTouched:false,observed:false,charged:false,unread:0,analysis:null,drag:null,entry:null,freeHistory:[],status:'请调零'};
   const T={press:220,aim:360,drag:820,observe:780,record:420,step:460,analysis:620};
   const tasks=[
     {text:'检查扭秤，把上下量盘调到零位。',hint:'拖动顶部旋钮，待横棒静止后确认。',detail:'此时A、C不带电。拖动上方旋钮，观察下方横棒随悬丝慢慢转动；顶盘与底盘均回零后确认。',check:()=>ui.knobTouched&&lab.zeroReady()&&Math.abs(M.deg(lab.snapshot().alpha))<=.15},
@@ -1448,7 +1448,7 @@
   // Keep a hotspot gesture with the apparatus even when its SVG graphics are redrawn.
   svg.addEventListener('touchstart',e=>{if(canOperate()&&e.target.closest?.('[data-tool]'))e.preventDefault();},{passive:false});
   svg.addEventListener('keydown',e=>{if(!canOperate()||!['ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(e.key))return;const tool=e.target.dataset.tool,sign=['ArrowRight','ArrowUp'].includes(e.key)?1:-1;if(tool==='knob'){setKnob(M.deg(lab.snapshot().alpha)+sign*(e.shiftKey?1:.1));e.preventDefault();}else if(tool==='distance'&&(ui.free||ui.step>=2)){setDistance(lab.snapshot().r0*1000+sign);e.preventDefault();}});
-  function reset({keepAuto=false}={}){if(!keepAuto){ui.token++;ui.auto=false;ui.paused=false;}ui.drag=null;ui.autoViewport=null;lab=M.create();Object.assign(ui,{step:0,completed:false,warning:false,knobTouched:false,observed:false,charged:false,analysis:null,unread:0});$('#angleInput').value='';$('#doneMask').style.display='none';if($('#currentTaskHint:not([hidden])'))$('#hintLamp').click();const cursor=$('#autoCursor');cursor.hidden=true;cursor.style.left='';cursor.style.top='';cursor.classList.remove('press');openData(false);renderRecords();renderText();draw();}
+  function reset({keepAuto=false}={}){if(!keepAuto){ui.token++;ui.auto=false;ui.paused=false;}ui.drag=null;ui.autoTarget=null;lab=M.create();Object.assign(ui,{step:0,completed:false,warning:false,knobTouched:false,observed:false,charged:false,analysis:null,unread:0});$('#angleInput').value='';$('#doneMask').style.display='none';if($('#currentTaskHint:not([hidden])'))$('#hintLamp').click();const cursor=$('#autoCursor');cursor.hidden=true;cursor.style.left='';cursor.style.top='';cursor.classList.remove('press');openData(false);renderRecords();renderText();draw();}
   function snapshot(){return {model:lab.snapshot(),ui:copy({step:ui.step,completed:ui.completed,warning:ui.warning,knobTouched:ui.knobTouched,observed:ui.observed,charged:ui.charged,analysis:ui.analysis,unread:ui.unread}),input:$('#angleInput').value};}
   function restore(s){lab.restore(s.model);Object.assign(ui,copy(s.ui));$('#angleInput').value=s.input;$('#doneMask').style.display='none';renderRecords();renderText();draw();}
   function freeToggle(){if(ui.auto)return;if(!ui.free){ui.entry=snapshot();ui.free=true;ui.warning=false;ui.analysis=null;$('#doneMask').style.display='none';}else{ui.freeHistory.push(...lab.snapshot().records.filter(r=>r.mode==='free'));const entry=ui.entry;ui.free=false;restore(entry);ui.entry=null;}renderText();draw();}
@@ -1456,12 +1456,12 @@
   function checkpoint(token){if(token!==ui.token||!ui.auto)throw new Error('AUTO_CANCELLED');}
   async function wait(ms,token,point){let remaining=ms;while(remaining>0){checkpoint(token);await rawSleep(16);checkpoint(token);if(!ui.paused){remaining-=16;if(point){const p=point();cursorAt(p.x,p.y);}}}}
   function cursorAt(x,y){const c=$('#autoCursor');c.hidden=false;c.style.left=`${x}px`;c.style.top=`${y}px`;}
-  async function aim(point,token){ui.autoViewport={x:window.scrollX,y:window.scrollY};const c=$('#autoCursor'),initial=point(),from={x:parseFloat(c.style.left)||initial.x,y:parseFloat(c.style.top)||initial.y};for(let i=1;i<=18;i++){await wait(T.aim/18,token);const p=point();cursorAt(from.x+(initial.x-from.x)*i/18+p.x-initial.x,from.y+(initial.y-from.y)*i/18+p.y-initial.y);}}
-  async function demoClick(el,action,token){el.scrollIntoView({block:'nearest'});const point=()=>{const r=el.getBoundingClientRect();return{x:r.x+r.width/2,y:r.y+r.height/2};};await aim(point,token);$('#autoCursor').classList.add('press');await wait(T.press,token,point);action();$('#autoCursor').classList.remove('press');await wait(T.record,token);}
+  async function aim(point,token){ui.autoTarget=point;const c=$('#autoCursor'),initial=point(),from={x:parseFloat(c.style.left)||initial.x,y:parseFloat(c.style.top)||initial.y};for(let i=1;i<=18;i++){await wait(T.aim/18,token);const p=point();cursorAt(from.x+(initial.x-from.x)*i/18+p.x-initial.x,from.y+(initial.y-from.y)*i/18+p.y-initial.y);}}
+  async function demoClick(el,action,token){revealDemo(el);const point=()=>{const r=el.getBoundingClientRect();return{x:r.x+r.width/2,y:r.y+r.height/2};};await aim(point,token);$('#autoCursor').classList.add('press');await wait(T.press,token,point);action();$('#autoCursor').classList.remove('press');await wait(T.record,token);}
   async function gesture(tool,target,token){
     const client=p=>{const point=svg.createSVGPoint();point.x=p.x;point.y=p.y;return point.matrixTransform(svg.getScreenCTM());};
     const origin=()=>{const g=sceneGeometry();return tool==='knob'?{x:g.knob.x+26,y:g.knob.y}:{...g.handle};};
-    const point=()=>client(origin());const p=point();if(p.y<20||p.y>innerHeight-20)window.scrollBy(0,p.y-innerHeight/2);await aim(point,token);await wait(T.press,token,point);
+    const point=()=>client(origin());revealDemo(point().y);await aim(point,token);await wait(T.press,token,point);
     // A real page pan can change the screen transform while the cursor approaches.
     const g=sceneGeometry(),s=lab.snapshot(),from=origin(),to=tool==='distance'?{x:from.x,y:from.y+(target-s.r0*1000)*g.main.scale*.56/1000}:null;
     const a=client(from),node=svg.querySelector(`[data-tool="${tool}"]`);cursorAt(a.x,a.y);begin({target:node,clientX:a.x,clientY:a.y,pointerId:-1,preventDefault(){}},true);
@@ -1471,8 +1471,30 @@
   async function waitZero(token){let elapsed=0;while(!lab.zeroReady()){await wait(100,token);elapsed+=100;if(elapsed>18000)throw new Error('AUTO_ZERO_TIMEOUT');}await wait(T.observe,token);}
   async function balance(token){const s=lab.snapshot(),target=-M.deg(M.constants.a*M.constants.k*s.qA*s.qC*1e-18/s.r0**2/M.constants.kappa);await gesture('knob',Number(target.toFixed(1)),token);await waitZero(token);}
   async function demoRecord(token){const input=$('#angleInput'),value=fmt(M.deg(lab.snapshot().alpha),1);await demoClick(input,()=>{input.value=value;input.dispatchEvent(new Event('input',{bubbles:true}));},token);const before=lab.snapshot().records.length;await demoClick($('#recordBtn'),()=>act('record',true),token);if(lab.snapshot().records.length!==before+1)throw new Error('AUTO_RECORD_NOT_PERSISTED');await wait(T.step,token);}
+  function revealDemo(target, end = target) {
+    const inset = 20;
+    const bottomEdge = innerHeight - inset;
+    let top, bottom;
+    if (typeof target === 'number') {
+      top = Math.min(target, end) - 10;
+      bottom = Math.max(target, end) + 10;
+      if (bottom - top > bottomEdge - inset) {
+        top = target - 10;
+        bottom = target + 10;
+      }
+    } else {
+      const rect = target.getBoundingClientRect();
+      top = rect.top;
+      bottom = rect.bottom;
+    }
+    const delta = top < inset ? top - inset : Math.max(0, bottom - bottomEdge);
+    // Keep automatic movement in this document and above the explanation.
+    const maxTop = Math.max(0, scrollY + stage.getBoundingClientRect().bottom - bottomEdge);
+    const nextTop = Math.min(maxTop, Math.max(0, scrollY + delta));
+    if (Math.abs(nextTop - scrollY) >= 1) window.scrollTo({ top: nextTop, behavior: 'instant' });
+  }
   async function autoDemo(){
-    if(ui.auto){reset();notify('已退出演示，恢复关卡1。');return;}if(ui.free)return;reset();ui.auto=true;const token=++ui.token;stage.scrollIntoView({block:'start',behavior:'instant'});layoutScene();renderText();
+    if(ui.auto){reset();notify('已退出演示，恢复关卡1。');return;}if(ui.free)return;reset();ui.auto=true;const token=++ui.token;layoutScene();renderText();
     try{
       await gesture('knob',0,token);await waitZero(token);await demoClick($('#zeroBtn'),()=>act('zero',true),token);await wait(T.step,token);
       await demoClick($('#chargeBtn'),()=>act('charge',true),token);await wait(2200,token);await balance(token);await demoClick($('#zeroBtn'),()=>act('zero',true),token);await wait(T.step,token);
@@ -1498,7 +1520,7 @@
   $('#qASelect').onchange=e=>{if(canOperate())configure({qA:Number(e.target.value)});};$('#qCSelect').onchange=e=>{if(canOperate())configure({qC:Number(e.target.value)});};
   $('#nudgeMinus').onclick=()=>{if(canOperate())setKnob(M.deg(lab.snapshot().alpha)-.1);};$('#nudgePlus').onclick=()=>{if(canOperate())setKnob(M.deg(lab.snapshot().alpha)+.1);};
   $('#recordBody').onclick=e=>{const b=e.target.closest('[data-remove]');if(b&&canOperate()){lab.remove(Number(b.dataset.remove));ui.analysis=null;ui.completed=false;if(!ui.free)ui.step=2;renderRecords();renderText();}};
-  $('#resetBtn').onclick=()=>{if(ui.auto){const cursor=$('#autoCursor');if(!ui.paused){ui.paused=true;cursor.hidden=true;}else{if(ui.autoViewport)window.scrollTo({left:ui.autoViewport.x,top:ui.autoViewport.y,behavior:'instant'});ui.paused=false;const x=parseFloat(cursor.style.left),y=parseFloat(cursor.style.top);cursor.hidden=!(Number.isFinite(x)&&Number.isFinite(y)&&x>=0&&x<=innerWidth&&y>=0&&y<=innerHeight);}renderText();}else if(ui.free){restore(ui.entry);ui.warning=false;renderText();}else reset();};$('#freeBtn').onclick=freeToggle;$('#autoDemoBtn').onclick=autoDemo;$('#okBtn').onclick=()=>{$('#doneMask').style.display='none';};
+  $('#resetBtn').onclick=()=>{if(ui.auto){const cursor=$('#autoCursor');if(!ui.paused){ui.paused=true;cursor.hidden=true;}else{if(ui.autoTarget){revealDemo(ui.autoTarget().y);const p=ui.autoTarget();cursorAt(p.x,p.y);}ui.paused=false;const x=parseFloat(cursor.style.left),y=parseFloat(cursor.style.top);cursor.hidden=!(Number.isFinite(x)&&Number.isFinite(y)&&x>=0&&x<=innerWidth&&y>=0&&y<=innerHeight);}renderText();}else if(ui.free){restore(ui.entry);ui.warning=false;renderText();}else reset();};$('#freeBtn').onclick=freeToggle;$('#autoDemoBtn').onclick=autoDemo;$('#okBtn').onclick=()=>{$('#doneMask').style.display='none';};
   for(const button of ['dataToggleBtn','dataTab'])$('#'+button).addEventListener('click',()=>openData(data.classList.contains('collapsed')));
   $('#dataSheetCloseBtn').onclick=()=>openData(false);
   const settingsResize=new ResizeObserver(layoutScene);

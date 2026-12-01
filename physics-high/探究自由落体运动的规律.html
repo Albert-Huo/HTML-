@@ -2279,7 +2279,7 @@
     cursor.style.left=(x-b.left)+'px';cursor.style.top=(y-b.top)+'px';await wait(260,token);
   }
   async function clickElement(el,token){
-    checkpoint(token);el.scrollIntoView({block:'nearest'});
+    checkpoint(token);revealDemo(el);
     const b=el.getBoundingClientRect();if(!b.width||!b.height)throw new Error('AUTO_TARGET_HIDDEN:'+el.id);
     await cursorTo(b.left+b.width/2,b.top+b.height/2,token);
     $('#demoCursor').classList.add('pulse');await wait(AUTO_DEMO_TIMING.press,token);
@@ -2288,7 +2288,7 @@
   }
   async function gesture(svg,tool,from,to,token){
     const element=svg.querySelector('[data-tool="'+tool+'"]');if(!element)throw new Error('AUTO_TARGET_MISSING:'+tool);
-    svg.scrollIntoView({block:'nearest'});
+    revealDemo(clientPoint(svg,from.x,from.y).y,clientPoint(svg,to.x,to.y).y);
     let a=clientPoint(svg,from.x,from.y),b=clientPoint(svg,to.x,to.y);
     await cursorTo(a.x,a.y,token);
     function emit(type,p){
@@ -2307,6 +2307,28 @@
     emit('pointerup',b);await wait(180,token);
   }
 
+  function revealDemo(target, end = target) {
+    const inset = 8;
+    const bottomEdge = innerHeight - inset;
+    let top, bottom;
+    if (typeof target === 'number') {
+      top = Math.min(target, end) - 4;
+      bottom = Math.max(target, end) + 4;
+      if (bottom - top > bottomEdge - inset) {
+        top = target - 4;
+        bottom = target + 4;
+      }
+    } else {
+      const rect = target.getBoundingClientRect();
+      top = rect.top;
+      bottom = rect.bottom;
+    }
+    const delta = top < inset ? top - inset : Math.max(0, bottom - bottomEdge);
+    // Keep automatic movement in this document and above the explanation.
+    const maxTop = Math.max(0, scrollY + stage.getBoundingClientRect().bottom - bottomEdge);
+    const nextTop = Math.min(maxTop, Math.max(0, scrollY + delta));
+    if (Math.abs(nextTop - scrollY) >= 1) window.scrollTo({ top: nextTop, behavior: 'instant' });
+  }
   async function autoDemo(){
     if(ui.auto){cancelAuto();notify('演示已退出，已恢复关卡1初态');return;}
     if(lab.getState().mode==='free')return;
@@ -2314,7 +2336,7 @@
     try{
       for(const mass of [.1,.15,.2]){
         await wait(AUTO_DEMO_TIMING.panel,token);
-        const select=$('#massSelect');select.scrollIntoView({block:'nearest'});await cursorTo(select.getBoundingClientRect().left+30,select.getBoundingClientRect().top+15,token);
+        const select=$('#massSelect');revealDemo(select);await cursorTo(select.getBoundingClientRect().left+30,select.getBoundingClientRect().top+15,token);
         ui.acting=true;try{select.value=String(mass);select.dispatchEvent(new Event('change',{bubbles:true}));}finally{ui.acting=false;}
         let s=lab.getState(),g=geometry(s);
         await gesture(rig,'weight',{x:g.weightX,y:g.weightY+18},{x:g.weightX,y:g.startY+.14*g.scale+18},token);
@@ -2330,7 +2352,7 @@
         await wait(AUTO_DEMO_TIMING.transition,token);
       }
       for(const id of lab.getState().runs.map(run=>run.id)){
-        const select=$('#paperSelect');select.scrollIntoView({block:'nearest'});await cursorTo(select.getBoundingClientRect().left+40,select.getBoundingClientRect().top+15,token);
+        const select=$('#paperSelect');revealDemo(select);await cursorTo(select.getBoundingClientRect().left+40,select.getBoundingClientRect().top+15,token);
         ui.acting=true;try{select.value=id;select.dispatchEvent(new Event('change',{bubbles:true}));}finally{ui.acting=false;}
         const run=selected(lab.getState());let m=measurement(run);
         await gesture(tape,'ruler',{x:25+m.zero*1.32+20,y:90},{x:45,y:90},token);
@@ -2338,7 +2360,7 @@
           await clickElement($('#pointButtons [data-point="'+k+'"]'),token);
           const r=selected(lab.getState()),target=expected(r),start=Math.floor(target/10)*10-5;m=measurement(r);const zx=value=>18+(value-start)*16;
           await gesture(zoom,'cursor',{x:zx(m.cursor),y:30},{x:zx(target),y:30},token);
-          const input=$('#readingInput');input.scrollIntoView({block:'nearest'});await cursorTo(input.getBoundingClientRect().left+30,input.getBoundingClientRect().top+15,token);
+          const input=$('#readingInput');revealDemo(input);await cursorTo(input.getBoundingClientRect().left+30,input.getBoundingClientRect().top+15,token);
           input.value=(Math.round(target*10)/10).toFixed(1);input.dispatchEvent(new Event('input',{bubbles:true}));
           const before=lab.getState().runs.find(r=>r.id===id).measurement.readings.filter(x=>x!==null).length;
           await clickElement($('#recordButton'),token);

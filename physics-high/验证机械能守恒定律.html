@@ -1452,14 +1452,14 @@ function actionablePoint(el){
 }
 function currentTarget(selector,scope=document){const el=scope.querySelector(selector);if(!el)throw Error('AUTO_TARGET_MISSING:'+selector);return el;}
 async function clickElement(selector,token){
- currentTarget(selector).scrollIntoView({block:'center',inline:'center'});await wait(80,token);
+ revealDemo(currentTarget(selector));await wait(80,token);
  cursor(actionablePoint(currentTarget(selector)));await wait(timing.buttonAim,token);
  const el=currentTarget(selector),p=actionablePoint(el);cursor(p,true);ui.synthetic=true;try{el.click();}finally{ui.synthetic=false;}
  await wait(timing.cursorPress,token);cursor(p);
 }
 async function dragSvg(svg,selector,to,token){
  const svgId=svg.id,getSvg=()=>currentTarget('#'+svgId);
- currentTarget(selector,getSvg()).scrollIntoView({block:'center',inline:'center'});
+ revealDemo(currentTarget(selector,getSvg()));
  cursor(actionablePoint(currentTarget(selector,getSvg())));await wait(timing.buttonAim,token);
  const surface=getSvg(),el=currentTarget(selector,surface),from=actionablePoint(el),start=svgPoint(surface,{clientX:from.x,clientY:from.y}),end=typeof to==='function'?to():to;
  emit(el,'pointerdown',from);cursor(from,true);
@@ -1467,14 +1467,44 @@ async function dragSvg(svg,selector,to,token){
  const active=getSvg(),p=client(active,end.x,end.y);emit(active,'pointerup',p);cursor(p);await wait(120,token);
 }
 async function tapRig(selector,token){
- currentTarget(selector,rig).scrollIntoView({block:'center',inline:'center'});
+ revealDemo(currentTarget(selector,rig));
  cursor(actionablePoint(currentTarget(selector,rig)));await wait(timing.buttonAim,token);
  let el=currentTarget(selector,rig),p=actionablePoint(el);cursor(p,true);emit(el,'pointerdown',p);await wait(timing.cursorPress,token);
  el=currentTarget(selector,rig);p=actionablePoint(el);cursor(p,true);emit(rig,'pointerup',p);cursor(p);
 }
 async function choose(selector,value,token){
- currentTarget(selector).scrollIntoView({block:'center',inline:'center'});cursor(actionablePoint(currentTarget(selector)));await wait(timing.buttonAim,token);
+ revealDemo(currentTarget(selector));cursor(actionablePoint(currentTarget(selector)));await wait(timing.buttonAim,token);
  const select=currentTarget(selector),p=actionablePoint(select);cursor(p);ui.synthetic=true;try{select.value=String(value);select.dispatchEvent(new Event('change',{bubbles:true}));}finally{ui.synthetic=false;}await wait(320,token);
+}
+function revealDemo(target, end = target) {
+  const inset = 20;
+  const bottomEdge = innerHeight - inset;
+  let top, bottom;
+  if (typeof target === 'number') {
+    top = Math.min(target, end) - 10;
+    bottom = Math.max(target, end) + 10;
+    if (bottom - top > bottomEdge - inset) {
+      top = target - 10;
+      bottom = target + 10;
+    }
+  } else {
+    const bench = target.closest('.energy-bench');
+    if (bench && bench.scrollHeight > bench.clientHeight) {
+      const clip = bench.getBoundingClientRect();
+      const rect = target.getBoundingClientRect();
+      const topEdge = clip.top + bench.clientTop;
+      const bottomEdge = topEdge + bench.clientHeight;
+      bench.scrollTop += rect.top < topEdge ? rect.top - topEdge : Math.max(0, rect.bottom - bottomEdge);
+    }
+    const rect = target.getBoundingClientRect();
+    top = rect.top;
+    bottom = rect.bottom;
+  }
+  const delta = top < inset ? top - inset : Math.max(0, bottom - bottomEdge);
+  // Keep automatic movement in this document and above the explanation.
+  const maxTop = Math.max(0, scrollY + stage.getBoundingClientRect().bottom - bottomEdge);
+  const nextTop = Math.min(maxTop, Math.max(0, scrollY + delta));
+  if (Math.abs(nextTop - scrollY) >= 1) window.scrollTo({ top: nextTop, behavior: 'instant' });
 }
 async function autoDemo(){if(ui.auto){reset();return;}if(lab.s.mode==='free')return;reset();ui.auto=true;const token=++ui.token;render();try{
  for(let n=0;n<3;n++){

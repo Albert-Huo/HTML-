@@ -1680,16 +1680,38 @@
  function clientPoint(svg,p){const q=svg.createSVGPoint();q.x=p.x;q.y=p.y;return q.matrixTransform(svg.getScreenCTM());}
  function showCursor(p){const r=stage.getBoundingClientRect();$('#demoCursor').hidden=false;$('#demoCursor').style.left=(p.x-r.left)+'px';$('#demoCursor').style.top=(p.y-r.top)+'px';}
  async function gesture(svg,selector,from,to,token){
-  svg.scrollIntoView({block:'center'});await wait(timing.panel,token);const el=svg.querySelector(selector);if(!el)throw new Error('AUTO_TARGET_MISSING');
+  await wait(timing.panel,token);revealDemo(clientPoint(svg,from).y,clientPoint(svg,to).y);const el=svg.querySelector(selector);if(!el)throw new Error('AUTO_TARGET_MISSING');
   const a=clientPoint(svg,from),b=clientPoint(svg,to);showCursor(a);await wait(timing.press,token);
   function emit(target,type,p){ui.acting=true;try{target.dispatchEvent(new PointerEvent(type,{bubbles:true,pointerId:9903,isPrimary:true,pointerType:'mouse',clientX:p.x,clientY:p.y,buttons:type==='pointerup'?0:1}));}finally{ui.acting=false;}}
   emit(el,'pointerdown',a);for(let i=1;i<=20;i++){await wait(timing.drag/20,token);const p={x:a.x+(b.x-a.x)*i/20,y:a.y+(b.y-a.y)*i/20};showCursor(p);emit(svg,'pointermove',p);}emit(svg,'pointerup',b);await wait(120,token);
  }
- async function clickElement(el,token){if(!el)throw new Error('AUTO_BUTTON_MISSING');el.scrollIntoView({block:'nearest'});await wait(timing.panel,token);const r=el.getBoundingClientRect();if(!r.width||!r.height)throw new Error('AUTO_TARGET_HIDDEN:'+el.id);showCursor({x:r.left+r.width/2,y:r.top+r.height/2});$('#demoCursor').classList.add('pulse');await wait(timing.click,token);ui.acting=true;try{el.disabled=false;el.click();}finally{ui.acting=false;}$('#demoCursor').classList.remove('pulse');await wait(timing.record,token);}
+ async function clickElement(el,token){if(!el)throw new Error('AUTO_BUTTON_MISSING');revealDemo(el);await wait(timing.panel,token);const r=el.getBoundingClientRect();if(!r.width||!r.height)throw new Error('AUTO_TARGET_HIDDEN:'+el.id);showCursor({x:r.left+r.width/2,y:r.top+r.height/2});$('#demoCursor').classList.add('pulse');await wait(timing.click,token);ui.acting=true;try{el.disabled=false;el.click();}finally{ui.acting=false;}$('#demoCursor').classList.remove('pulse');await wait(timing.record,token);}
  async function readDemo(token){
   let s=lab.getState(),g=geometry(s);await gesture(rig,'[data-tool="cursor"]',{x:231,y:g.rulerY+s.cursorMm*g.scale},{x:231,y:g.end},token);await wait(timing.observe,token);
-  s=lab.getState();const input=$('#readingInput');input.scrollIntoView({block:'center'});const r=input.getBoundingClientRect();showCursor({x:r.left+35,y:r.top+20});await wait(timing.press,token);input.value=s.lengthMm.toFixed(1);input.dispatchEvent(new Event('input',{bubbles:true}));
+  s=lab.getState();const input=$('#readingInput');revealDemo(input);const r=input.getBoundingClientRect();showCursor({x:r.left+35,y:r.top+20});await wait(timing.press,token);input.value=s.lengthMm.toFixed(1);input.dispatchEvent(new Event('input',{bubbles:true}));
   const before=s.group.records.length;await clickElement($('#recordButton'),token);if(lab.getState().group.records.length!==before+1)throw new Error('AUTO_RECORD_NOT_PERSISTED');await wait(timing.transition,token);
+ }
+ function revealDemo(target, end = target) {
+   const inset = 20;
+   const bottomEdge = innerHeight - inset;
+   let top, bottom;
+   if (typeof target === 'number') {
+     top = Math.min(target, end) - 10;
+     bottom = Math.max(target, end) + 10;
+     if (bottom - top > bottomEdge - inset) {
+       top = target - 10;
+       bottom = target + 10;
+     }
+   } else {
+     const rect = target.getBoundingClientRect();
+     top = rect.top;
+     bottom = rect.bottom;
+   }
+   const delta = top < inset ? top - inset : Math.max(0, bottom - bottomEdge);
+   // Keep automatic movement in this document and above the explanation.
+   const maxTop = Math.max(0, scrollY + stage.getBoundingClientRect().bottom - bottomEdge);
+   const nextTop = Math.min(maxTop, Math.max(0, scrollY + delta));
+   if (Math.abs(nextTop - scrollY) >= 1) window.scrollTo({ top: nextTop, behavior: 'instant' });
  }
  async function autoDemo(){
   if(ui.auto){reset();notify('已退出演示，恢复关卡1');return;}if(lab.getState().mode==='free')return;reset();ui.auto=true;const token=++ui.token;render();
@@ -1700,7 +1722,7 @@
     let elapsed=0;while(!lab.getState().settled){await wait(80,token);elapsed+=80;if(elapsed>6000)throw new Error('AUTO_NOT_SETTLED');}await wait(timing.observe,token);await readDemo(token);
     if(n===1){
      const row=lab.getState().group.records.find(r=>r.n===1);
-     $('#calculationForm').scrollIntoView({block:'center'});await wait(timing.observe,token);
+     revealDemo($('#calculationForm'));await wait(timing.observe,token);
      for(const [selector,value] of [['#extensionInput',(row.lengthMm-row.baselineMm).toFixed(1)],['#forceInput',(row.n*row.massKg*row.g).toFixed(2)]]){const input=$(selector),r=input.getBoundingClientRect();showCursor({x:r.left+30,y:r.top+20});await wait(timing.press,token);input.value=value;input.dispatchEvent(new Event('input',{bubbles:true}));await wait(timing.record,token);}
      await clickElement($('#calculationButton'),token);if(!lab.getState().group.calculation)throw new Error('AUTO_CALCULATION_NOT_ACCEPTED');await wait(timing.transition,token);
     }

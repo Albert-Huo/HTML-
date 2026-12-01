@@ -1449,10 +1449,32 @@ $('#measureSelect').onchange=e=>{if(!allowed())return;lab.selectMeasure(Number(e
 $('#dataContent').onclick=e=>{if(!allowed())return;const b=e.target.closest('button');if(!b)return;const s=lab.snapshot();if(b.dataset.group){result(lab.selectGroup(Number(b.dataset.group)));}else if(b.dataset.remove){if(s.groupId!==Number(b.dataset.owner)){notify('先查看此组，再删除点');return;}if(s.groups.find(g=>g.id===s.groupId)?.conditions.mode!==s.mode){notify('历史组只读；请在当前模式重新采集',true);return;}lab.removePoint(Number(b.dataset.remove));if(!ui.free&&s.currentTask>3){const a=lab.snapshot();a.currentTask=3;lab.restore(a);}}renderUI();draw();};
 $('#freeBtn').onclick=()=>setFree(!ui.free);$('#resetBtn').onclick=()=>{if(ui.auto){ui.paused=!ui.paused;ui.previous=performance.now();renderUI();return;}if(ui.free){restoreEntry(true);return;}reset();};$('#autoDemoBtn').onclick=()=>{if(ui.auto){reset();return;}autoDemo();};
 async function wait(ms,id){let left=ms,prev=performance.now();while(left>0){await new Promise(r=>setTimeout(r,16));if(id!==ui.autoRun||!ui.auto)throw new Error('AUTO_CANCELLED');const now=performance.now();if(!ui.paused)left-=Math.min(now-prev,40);prev=now;}}
-async function gesture(tool,to,id,duration=AUTO_DEMO_TIMING.actionMotion){openPanel(control,false);openPanel(data,false);await wait(AUTO_DEMO_TIMING.panelReveal,id);const v=geometry(),from=v.tools[tool];svg.scrollIntoView({block:'nearest'});ui.cursor=copy(from);draw();await wait(AUTO_DEMO_TIMING.cursorPress,id);const rect=svg.getBoundingClientRect(),hit=document.elementFromPoint(rect.left+from.x,rect.top+from.y)?.closest('[data-tool]')?.dataset.tool;if(hit!==tool)throw new Error('AUTO_HIT_MISMATCH:'+tool+':'+hit);if(!inputDown(hit,from,true))throw new Error('AUTO_INPUT_REJECTED:'+tool);$('#demoCursor').classList.add('press');let elapsed=0;while(elapsed<duration){await wait(16,id);elapsed+=16;const t=Math.min(1,elapsed/duration),p={x:from.x+(to.x-from.x)*t,y:from.y+(to.y-from.y)*t};ui.cursor=p;inputMove(p);}inputUp();$('#demoCursor').classList.remove('press');await wait(AUTO_DEMO_TIMING.actionSettle,id);}
-async function click(id,run,fn){await wait(AUTO_DEMO_TIMING.panelReveal,run);const element=$('#'+id);element.scrollIntoView({block:'nearest',inline:'nearest'});await wait(60,run);const b=element.getBoundingClientRect(),r=svg.getBoundingClientRect(),x=b.left+b.width/2,y=b.top+b.height/2;ui.cursor={x:x-r.left,y:y-r.top};draw();await wait(AUTO_DEMO_TIMING.buttonAim,run);const style=getComputedStyle(element),hit=document.elementFromPoint(x,y);if(style.display==='none'||style.visibility!=='visible'||Number(style.opacity)===0||b.width<=0||b.height<=0||x<0||y<0||x>innerWidth||y>innerHeight||!(hit===element||element.contains(hit)))throw new Error('AUTO_CONTROL_HIT_MISMATCH:'+id+':'+(hit?.id||hit?.tagName||'none'));$('#demoCursor').classList.add('press');fn();await wait(AUTO_DEMO_TIMING.cursorPress,run);$('#demoCursor').classList.remove('press');await wait(AUTO_DEMO_TIMING.recordConfirm,run);}
+async function gesture(tool,to,id,duration=AUTO_DEMO_TIMING.actionMotion){openPanel(control,false);openPanel(data,false);await wait(AUTO_DEMO_TIMING.panelReveal,id);const v=geometry(),from=v.tools[tool];const top=svg.getBoundingClientRect().top;revealDemo(top+from.y,top+to.y);ui.cursor=copy(from);draw();await wait(AUTO_DEMO_TIMING.cursorPress,id);const rect=svg.getBoundingClientRect(),hit=document.elementFromPoint(rect.left+from.x,rect.top+from.y)?.closest('[data-tool]')?.dataset.tool;if(hit!==tool)throw new Error('AUTO_HIT_MISMATCH:'+tool+':'+hit);if(!inputDown(hit,from,true))throw new Error('AUTO_INPUT_REJECTED:'+tool);$('#demoCursor').classList.add('press');let elapsed=0;while(elapsed<duration){await wait(16,id);elapsed+=16;const t=Math.min(1,elapsed/duration),p={x:from.x+(to.x-from.x)*t,y:from.y+(to.y-from.y)*t};ui.cursor=p;inputMove(p);}inputUp();$('#demoCursor').classList.remove('press');await wait(AUTO_DEMO_TIMING.actionSettle,id);}
+async function click(id,run,fn){await wait(AUTO_DEMO_TIMING.panelReveal,run);const element=$('#'+id);revealDemo(element);await wait(60,run);const b=element.getBoundingClientRect(),r=svg.getBoundingClientRect(),x=b.left+b.width/2,y=b.top+b.height/2;ui.cursor={x:x-r.left,y:y-r.top};draw();await wait(AUTO_DEMO_TIMING.buttonAim,run);const style=getComputedStyle(element),hit=document.elementFromPoint(x,y);if(style.display==='none'||style.visibility!=='visible'||Number(style.opacity)===0||b.width<=0||b.height<=0||x<0||y<0||x>innerWidth||y>innerHeight||!(hit===element||element.contains(hit)))throw new Error('AUTO_CONTROL_HIT_MISMATCH:'+id+':'+(hit?.id||hit?.tagName||'none'));$('#demoCursor').classList.add('press');fn();await wait(AUTO_DEMO_TIMING.cursorPress,run);$('#demoCursor').classList.remove('press');await wait(AUTO_DEMO_TIMING.recordConfirm,run);}
 async function settled(id){while(lab.snapshot().running)await wait(30,id);await wait(AUTO_DEMO_TIMING.observePrimary,id);}
 function assertion(before,after,kind){if(after<=before)throw new Error('AUTO_RECORD_NOT_PERSISTED:'+kind);}
+function revealDemo(target, end = target) {
+  const inset = 20;
+  const bottomEdge = innerHeight - inset;
+  let top, bottom;
+  if (typeof target === 'number') {
+    top = Math.min(target, end) - 10;
+    bottom = Math.max(target, end) + 10;
+    if (bottom - top > bottomEdge - inset) {
+      top = target - 10;
+      bottom = target + 10;
+    }
+  } else {
+    const rect = target.getBoundingClientRect();
+    top = rect.top;
+    bottom = rect.bottom;
+  }
+  const delta = top < inset ? top - inset : Math.max(0, bottom - bottomEdge);
+  // Keep automatic movement in this document and above the explanation.
+  const maxTop = Math.max(0, scrollY + stage.getBoundingClientRect().bottom - bottomEdge);
+  const nextTop = Math.min(maxTop, Math.max(0, scrollY + delta));
+  if (Math.abs(nextTop - scrollY) >= 1) window.scrollTo({ top: nextTop, behavior: 'instant' });
+}
 async function autoDemo(){if(ui.free||ui.auto)return;reset(false);ui.auto=true;const id=++ui.autoRun;ui.status='演示中';renderUI();try{
  await wait(AUTO_DEMO_TIMING.stepTransition,id);
  for(let k=0;k<3;k++){if(k){lab.prepare();if(k===2){const v=geometry();await gesture('height',{x:v.w-20,y:v.floor-v.r-.4*v.scale},id);}await wait(AUTO_DEMO_TIMING.stepTransition,id);}const before=lab.snapshot().dualRecords.length,v=geometry(),pull=k===0?.52:.90;await gesture('hammer',{x:v.tools.hammer.x-pull*Math.min(65,v.w*.18),y:v.tools.hammer.y},id);await settled(id);assertion(before,lab.snapshot().dualRecords.length,'dual');if(k===0||k===2)await click('runBtn',id,()=>confirm(true));}

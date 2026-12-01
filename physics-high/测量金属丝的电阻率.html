@@ -1347,12 +1347,9 @@ const labSizes=new ResizeObserver(requestLabLayout);labSizes.observe($('#hud'));
 const toolPositions=new MutationObserver(requestLabLayout);toolPositions.observe($('#hintLamp'),{attributes:true,attributeFilter:['style']});
 function demoVisible(rect){
  if(state.autoPaused||Date.now()<viewportHoldUntil)return;
- const top=12,bottom=Math.min(innerHeight-12,$('.toolbar').getBoundingClientRect().top-10),height=rect.bottom-rect.top;
- if(rect.top>=top&&rect.bottom<=bottom)return;
- const desired=height<bottom-top?top+(bottom-top-height)/2:top;
- window.scrollBy({top:rect.top-desired,behavior:'auto'});
+ revealDemo(rect.top,rect.bottom);
 }
-function demoSceneVisible(...points){resize();const b=canvas.getBoundingClientRect(),end=state.lab.view==='micro'?480:state.lab.view==='ruler'?500:550;demoVisible({top:b.top+Math.min(0,...points.map(p=>p.y-18)),bottom:b.top+Math.max(end,...points.map(p=>p.y+18))});}
+function demoSceneVisible(from=state.cursor,to=from){resize();if(!from)return;const top=canvas.getBoundingClientRect().top;demoVisible({top:top+from.y,bottom:top+to.y});}
 canvas.addEventListener('pointerdown',()=>{if(state.autoPlaying)viewportHoldUntil=Date.now()+2000;},{passive:true});
 canvas.addEventListener('pointermove',e=>{if(state.autoPlaying&&e.buttons)viewportHoldUntil=Date.now()+2000;},{passive:true});
 canvas.addEventListener('wheel',()=>{if(state.autoPlaying)viewportHoldUntil=Date.now()+2000;},{passive:true});
@@ -1445,6 +1442,30 @@ async function demoDrag(name,to,token,duration=AUTO_DEMO_TIMING.actionMotion){co
 async function demoTap(name,token){const p=hotspot(name);demoSceneVisible(p);state.cursor={...p,down:false};await wait(AUTO_DEMO_TIMING.buttonAim,token);state.demoAction=true;begin(name,p);state.demoAction=false;state.drag=null;state.cursor={...p,down:true};await wait(AUTO_DEMO_TIMING.cursorPress,token);state.cursor.down=false;await wait(180,token);}
 async function demoButton(id,token,values={}){panel(controlDock,false);await wait(AUTO_DEMO_TIMING.panelReveal,token);for(const[k,v]of Object.entries(values))$('#'+k).value=v;const e=$('#'+id),nodes=[e,...Object.keys(values).map(k=>$('#'+k))],rects=nodes.map(n=>n.getBoundingClientRect());demoVisible({top:Math.min(...rects.map(r=>r.top))-12,bottom:Math.max(...rects.map(r=>r.bottom))+12});const r=e.getBoundingClientRect(),c=canvas.getBoundingClientRect();state.cursor={x:r.left+r.width/2-c.left,y:r.top+r.height/2-c.top,down:false,target:id};await wait(AUTO_DEMO_TIMING.buttonAim,token);const before=totalRecords();state.demoAction=true;const good=invoke(id);state.demoAction=false;if(!good)throw new Error('AUTO_ACTION_REJECTED:'+id);if(['recordD','recordL','recordUI'].includes(id)&&totalRecords()!==before+1)throw new Error('AUTO_RECORD_NOT_PERSISTED:'+id);await wait(AUTO_DEMO_TIMING.recordConfirm,token);panel(controlDock,true);}
 async function demoTurn(kind,gap,token){const p=hotspot(kind),factor=kind==='coarse'?.005:.0005;await demoDrag(kind,{x:p.x,y:p.y-(gap-state.lab.micro.gap)/factor},token);}
+function revealDemo(target, end = target) {
+  const inset = 20;
+  const toolbar = document.querySelector('.toolbar');
+  const toolbarTop = getComputedStyle(toolbar).position === 'fixed' ? toolbar.getBoundingClientRect().top - 10 : innerHeight;
+  const bottomEdge = Math.min(innerHeight - inset, toolbarTop);
+  let top, bottom;
+  if (typeof target === 'number') {
+    top = Math.min(target, end) - 10;
+    bottom = Math.max(target, end) + 10;
+    if (bottom - top > bottomEdge - inset) {
+      top = target - 10;
+      bottom = target + 10;
+    }
+  } else {
+    const rect = target.getBoundingClientRect();
+    top = rect.top;
+    bottom = rect.bottom;
+  }
+  const delta = top < inset ? top - inset : Math.max(0, bottom - bottomEdge);
+  // Keep automatic movement in this document and above the explanation.
+  const maxTop = Math.max(0, scrollY + stage.getBoundingClientRect().bottom - bottomEdge);
+  const nextTop = Math.min(maxTop, Math.max(0, scrollY + delta));
+  if (Math.abs(nextTop - scrollY) >= 1) window.scrollTo({ top: nextTop, behavior: 'instant' });
+}
 async function autoDemo(){if(state.autoPlaying){reset();return;}if(state.freeMode)return;reset();state.autoPlaying=true;const token=++state.autoRunId;sync();try{
  await demoTurn('coarse',.03,token);await demoTurn('fine',-.005,token);await demoButton('zeroBtn',token,{zeroInput:'0.000'});
  for(const pos of[.3,.5,.7]){await demoTurn('coarse',state.lab.d+.10,token);const g=geometry.micro;await demoDrag('wire',{x:g.strip.left+(pos-.2)/.6*(g.strip.right-g.strip.left),y:40},token);await demoTurn('coarse',state.lab.d+.03,token);await demoTurn('fine',state.lab.d-.005,token);await demoTap('lock',token);await demoButton('recordD',token,{dInput:state.lab.d.toFixed(3)});await demoTap('lock',token);}

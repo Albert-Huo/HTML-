@@ -1381,7 +1381,7 @@ canvas.addEventListener('lostpointercapture',e=>{if(viewportPan?.pointerId===e.p
 const timing={aim:360,motion:820,observe:800,record:700,step:500};
 function followDemo(p){
  const y=stage.getBoundingClientRect().top+p.y;
- if(y<90||y>window.innerHeight-110)window.scrollBy(0,y-window.innerHeight*.45);
+ revealDemo(y);
 }
 async function beat(ms,id){let left=ms;while(left>0){if(id!==state.autoRunId||!state.autoPlaying)throw Error('AUTO_CANCELLED');await new Promise(r=>setTimeout(r,20));if(id!==state.autoRunId||!state.autoPlaying)throw Error('AUTO_CANCELLED');if(!state.autoPaused)left-=20;}}
 async function demoDrag(kind,from,to,id,extra={}){
@@ -1402,11 +1402,35 @@ function safeStop(){
  state.tipRest={red:{...state.layout.home.red},black:{...state.layout.home.black}};
  state.drag=null;state.cursor=null;state.zoom=false;state.readingFocus=null;sync();draw();
 }
+function revealDemo(target, end = target) {
+  const inset = 20;
+  const toolbar = document.querySelector('.toolbar');
+  const toolbarTop = getComputedStyle(toolbar).position === 'fixed' ? toolbar.getBoundingClientRect().top - 10 : innerHeight;
+  const bottomEdge = Math.min(innerHeight - inset, toolbarTop);
+  let top, bottom;
+  if (typeof target === 'number') {
+    top = Math.min(target, end) - 10;
+    bottom = Math.max(target, end) + 10;
+    if (bottom - top > bottomEdge - inset) {
+      top = target - 10;
+      bottom = target + 10;
+    }
+  } else {
+    const rect = target.getBoundingClientRect();
+    top = rect.top;
+    bottom = rect.bottom;
+  }
+  const delta = top < inset ? top - inset : Math.max(0, bottom - bottomEdge);
+  // Keep automatic movement in this document and above the explanation.
+  const maxTop = Math.max(0, scrollY + stage.getBoundingClientRect().bottom - bottomEdge);
+  const nextTop = Math.min(maxTop, Math.max(0, scrollY + delta));
+  if (Math.abs(nextTop - scrollY) >= 1) window.scrollTo({ top: nextTop, behavior: 'instant' });
+}
 async function autoDemo(){
  if(state.autoPlaying){state.autoRunId++;state.autoPlaying=false;state.autoPaused=false;resetFlow({internal:true});return;}if(state.freeMode)return;resetFlow({internal:true});const id=++state.autoRunId;state.autoPlaying=true;state.autoPaused=false;setPanelCollapsed(controlDock,false);sync();
  const calibrate=async()=>{await demoDrag('probe',endpoint('probe','red'),endpoint('probe','black'),id,{color:'red'});const p=state.layout.ohmZero;await demoDrag('ohm',p,{x:p.x+(1-state.lab.g)/.003,y:p.y},id);};
  const connect=async()=>{for(const [color,target]of [['red','L'],['black','R']])await demoDrag('probe',endpoint('probe',color),state.layout.terminals[target],id,{color});};
- const observeMeter=async(label)=>{const g=state.layout,r=stage.getBoundingClientRect();state.readingFocus=label;window.scrollBy(0,r.top+g.meter.y+119-window.innerHeight*.44);state.cursor={x:g.scale.x,y:g.scale.y-65};draw();await beat(1400,id);state.readingFocus=null;};
+ const observeMeter=async(label)=>{const g=state.layout,r=stage.getBoundingClientRect();state.readingFocus=label;revealDemo(r.top+g.scale.y-g.scale.r,r.top+g.scale.y+44);state.cursor={x:g.scale.x,y:g.scale.y-65};draw();await beat(1400,id);state.readingFocus=null;};
  try{
   let g=state.layout;await demoDrag('mechanical',g.zero,{x:g.zero.x-35,y:g.zero.y},id);for(const color of ['red','black'])await demoDrag('plug',endpoint('plug',color),state.layout.ports[color==='red'?'plus':'minus'],id,{color});await demoButton('prepareBtn',id,'prepare');
   await demoStage('selector',state.layout.selectorTargets.x1,id,{id:'x1'});await calibrate();await connect();await observeMeter('R1');$('#readingInput').value='13';await demoButton('runBtn',id,'record',{q:$('#readingInput').value,unit:'Ω'});
