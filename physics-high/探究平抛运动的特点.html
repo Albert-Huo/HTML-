@@ -1,0 +1,2856 @@
+<!DOCTYPE html>
+<html data-middle-task-layout="v1" lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1" />
+  <title>探究平抛运动的特点</title>
+  <style>
+    :root{
+      --bg:#1a1a1a;
+      --ink:#ffffff;
+      --card-bg:rgba(255,255,255,0.08);
+      --panel-bg:rgba(15,15,15,0.55);
+      --line:rgba(255,255,255,0.12);
+      --accent:#3ddc97;
+      --warn:#ffb74d;
+      --error:#ff6b6b;
+      --drawer-collapsed-width:164px;
+      --drawer-stack-offset:26px;
+      --shell-tool-size:13px;
+      --shell-tool-ink:#d9e8f8;
+      --shell-tool-bg:rgba(255,255,255,.075);
+      --shell-title-size:20px;
+      --shell-title-ink:#9bd3ff;
+      --shell-copy-size:15px;
+      --shell-copy-ink:#e8f4ff;
+    }
+    *{ box-sizing:border-box; }
+    body{
+      margin:0;
+      padding:10px;
+      background:var(--bg);
+      color:var(--ink);
+      font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Arial,sans-serif;
+      display:flex;
+      flex-direction:column;
+      align-items:center;
+    }
+    #app{
+      width:100%;
+      max-width:980px;
+      display:flex;
+      flex-direction:column;
+      align-items:center;
+    }
+    #spectrum{
+      position:relative;
+      width:100%;
+      max-width:980px;
+      height:24px;
+      border-radius:10px;
+      overflow:hidden;
+      box-shadow:0 0 15px rgba(255,255,255,0.12);
+      margin:0 0 12px;
+      background:#050505;
+    }
+    #spectrum::before{
+      content:"";
+      position:absolute;
+      inset:0;
+      background-image:linear-gradient(90deg,#ff4c4c 0%,#ff9a3d 5.5%,#f7e94c 11%,#54e86d 17%,#40e0d0 24%,#4aa3ff 31%,#8757ff 38%,#ec5cff 44%,#ff4c4c 50%,#ff9a3d 55.5%,#f7e94c 61%,#54e86d 67%,#40e0d0 74%,#4aa3ff 81%,#8757ff 88%,#ec5cff 94%,#ff4c4c 100%);
+      background-size:200% 100%;
+      background-repeat:repeat;
+      filter:saturate(1.18) brightness(1.04);
+      opacity:.96;
+      animation:flowRainbow 8s linear infinite;
+    }
+    @keyframes flowRainbow{
+      0%{ background-position:0 0; }
+      100%{ background-position:-100% 0; }
+    }
+    .task-card{
+      width:100%;
+      max-width:980px;
+      background:var(--card-bg);
+      border:1px solid var(--line);
+      border-radius:12px;
+      padding:12px 14px;
+      backdrop-filter:blur(6px);
+      display:grid;
+      grid-template-columns:auto 1fr auto;
+      align-items:center;
+      gap:10px;
+      transition:opacity .2s, filter .2s;
+    }
+    .task-card.free-mode{
+      opacity:.42;
+      filter:grayscale(.86) saturate(.42);
+    }
+    .task-step{
+      background:rgba(255,255,255,0.15);
+      border-radius:8px;
+      padding:6px 10px;
+      font-weight:700;
+      white-space:nowrap;
+    }
+    .task-hint{ font-size:12px; color:#ffd54f; opacity:.95; }
+    .progress-dots{ display:flex; gap:6px; }
+    .dot{
+      width:10px;
+      height:10px;
+      border-radius:50%;
+      background:rgba(255,255,255,0.26);
+      outline:2px solid rgba(255,255,255,0.12);
+    }
+    .dot.active{ background:var(--warn); }
+    .dot.done{ background:var(--accent); outline-color:rgba(61,220,151,0.5); }
+    .quiz-card{
+      width:100%;
+      max-width:980px;
+      min-height:64px;
+      margin-top:10px;
+      padding:12px 14px;
+      border:1px solid rgba(255,255,255,.12);
+      border-radius:12px;
+      background:rgba(255,255,255,.055);
+      color:#dce9f8;
+    }
+    .quiz-card[hidden]{ display:none !important; }
+    .quiz-prompt{
+      display:flex;
+      align-items:center;
+      gap:10px;
+      min-height:38px;
+      font-size:15px;
+      line-height:1.55;
+    }
+    .quiz-row{
+      display:grid;
+      grid-template-columns:repeat(3,minmax(0,1fr));
+      gap:10px;
+      margin-top:10px;
+    }
+    .quiz-row:empty{ display:none; }
+    .quiz-row button{
+      min-height:46px;
+      padding:10px 12px;
+      border:1px solid rgba(255,255,255,.14);
+      border-radius:9px;
+      background:rgba(255,255,255,.07);
+      color:#f3f8ff;
+      font-size:14px;
+      line-height:1.45;
+      font-weight:800;
+    }
+    #stage{
+      width:100%;
+      max-width:980px;
+      height:66vh;
+      max-height:660px;
+      min-height:500px;
+      margin-top:10px;
+      position:relative;
+      overflow:hidden;
+      border-radius:12px;
+      background:#0b0f14;
+      box-shadow:0 8px 24px rgba(0,0,0,0.35);
+      border:1px solid rgba(255,255,255,0.08);
+      touch-action:none;
+      background-image:
+        radial-gradient(circle at 70% 25%, rgba(255,255,255,0.05), transparent 38%),
+        radial-gradient(circle at 25% 75%, rgba(0,255,255,0.05), transparent 44%);
+    }
+    .hud{
+      position:absolute;
+      left:10px;
+      top:10px;
+      z-index:20;
+      display:flex;
+      gap:8px;
+      flex-wrap:wrap;
+      align-items:center;
+      padding:6px 8px;
+      border-radius:10px;
+      border:1px solid var(--line);
+      background:var(--panel-bg);
+      font-size:12px;
+    }
+    .tag{
+      border:1px solid rgba(255,255,255,.26);
+      border-radius:999px;
+      padding:3px 9px;
+      font-weight:700;
+      color:#dce9ff;
+      background:rgba(255,255,255,.06);
+    }
+    .mode-strip{
+      border-color:rgba(61,220,151,.58);
+      color:#effff7;
+      box-shadow:0 0 12px rgba(61,220,151,.14);
+    }
+    .lab-area{
+      position:absolute;
+      inset:54px 10px 10px;
+      border-radius:10px;
+      border:1px solid rgba(255,255,255,.08);
+      background:rgba(5,10,16,.82);
+      overflow:hidden;
+    }
+    .playfield{
+      position:absolute;
+      inset:0;
+      z-index:1;
+    }
+    .node{
+      position:absolute;
+      left:0;
+      top:0;
+      width:86px;
+      height:86px;
+      border-radius:50%;
+      border:1px solid rgba(255,255,255,0.28);
+      box-shadow:0 8px 22px rgba(0,0,0,0.35);
+      display:flex;
+      align-items:center;
+      justify-content:center;
+      font-weight:700;
+      color:#071328;
+      user-select:none;
+      touch-action:none;
+      cursor:grab;
+      transform:translate(-9999px,-9999px);
+    }
+    .node.dragging{ cursor:grabbing; box-shadow:0 18px 40px rgba(0,0,0,0.5); }
+    .mobile-tabs,.sheet-close{ display:none; }
+    .drawer{
+      position:absolute;
+      right:12px;
+      z-index:30;
+      width:min(270px, calc(100% - 24px));
+      border:1px solid rgba(255,255,255,.14);
+      border-radius:10px;
+      overflow:hidden;
+      background:rgba(9,21,33,.94);
+      box-shadow:0 14px 36px rgba(0,0,0,.42);
+      transition:width .18s ease, box-shadow .18s ease, border-color .18s ease;
+    }
+    .drawer.control{ top:68px; }
+    .drawer.data{ top:calc(68px + var(--drawer-stack-offset)); }
+    .dock-header{
+      display:flex;
+      align-items:center;
+      justify-content:space-between;
+      gap:10px;
+      min-height:42px;
+      padding:8px 10px;
+      background:rgba(255,255,255,.06);
+      font-size:13px;
+      font-weight:800;
+    }
+    .dock-body{
+      display:grid;
+      gap:8px;
+      padding:10px;
+      background:rgba(3,10,16,.42);
+    }
+    .drawer.collapsed .dock-body{ display:none; }
+    .drawer.collapsed{
+      width:var(--drawer-collapsed-width);
+      background:rgba(15,18,22,.92);
+      border-color:rgba(255,255,255,.16);
+    }
+    .drawer.collapsed .dock-header{
+      min-height:42px;
+      cursor:pointer;
+    }
+    .drawer button{ padding:8px 10px; }
+    .empty{ color:#aebfd0; font-size:12px; line-height:1.5; }
+    .toolbar{
+      width:100%;
+      max-width:980px;
+      margin-top:12px;
+      display:flex;
+      flex-wrap:wrap;
+      align-items:center;
+      gap:9px;
+    }
+    button{
+      border:none;
+      border-radius:8px;
+      padding:10px 16px;
+      color:#fff;
+      background:#444;
+      cursor:pointer;
+      transition:background .2s, transform .05s, opacity .2s;
+    }
+    button:hover{ background:#5a5a5a; }
+    button:active{ transform:scale(.98); }
+    button:disabled{ opacity:.5; cursor:not-allowed; }
+    .primary{ background:#2e7d32; }
+    .toolbar button{
+      border:1px solid rgba(255,255,255,.09);
+      padding:9px 12px;
+      background:var(--shell-tool-bg);
+      color:var(--shell-tool-ink);
+      font-size:var(--shell-tool-size);
+      font-weight:800;
+      box-shadow:inset 0 1px 0 rgba(255,255,255,.035);
+    }
+    .toolbar button:hover{
+      border-color:rgba(155,211,255,.22);
+      background:rgba(255,255,255,.11);
+    }
+    .checkmark{
+      position:absolute;
+      left:50%;
+      top:20%;
+      width:120px;
+      height:120px;
+      border-radius:50%;
+      transform:translate(-50%,-50%) scale(.6);
+      border:3px solid var(--accent);
+      background:rgba(61,220,151,.15);
+      box-shadow:0 0 40px rgba(61,220,151,.45), inset 0 0 20px rgba(61,220,151,.25);
+      z-index:30;
+      display:none;
+      align-items:center;
+      justify-content:center;
+      pointer-events:none;
+      animation:pop .55s ease-out;
+    }
+    .checkmark.active{ display:flex; }
+    .checkmark > div{
+      width:60px;
+      height:30px;
+      border-left:8px solid var(--accent);
+      border-bottom:8px solid var(--accent);
+      transform:rotate(-45deg) translateY(-6px);
+    }
+    @keyframes pop{
+      0%{ transform:translate(-50%,-50%) scale(.4); opacity:.2; }
+      60%{ transform:translate(-50%,-50%) scale(1.08); opacity:1; }
+      100%{ transform:translate(-50%,-50%) scale(1); }
+    }
+    .toast{
+      position:fixed;
+      left:50%;
+      bottom:24px;
+      transform:translateX(-50%) translateY(20px);
+      background:rgba(0,0,0,0.8);
+      color:#fff;
+      padding:10px 14px;
+      border-radius:10px;
+      font-size:14px;
+      opacity:0;
+      pointer-events:none;
+      transition:opacity .25s, transform .25s;
+      z-index:90;
+    }
+    .toast.show{ opacity:1; transform:translateX(-50%) translateY(0); }
+    .modal-mask{
+      position:fixed;
+      inset:0;
+      display:none;
+      align-items:center;
+      justify-content:center;
+      z-index:100;
+      background:rgba(0,0,0,.5);
+    }
+    .modal{
+      width:min(90vw, 360px);
+      border-radius:14px;
+      border:1px solid rgba(255,255,255,.15);
+      background:#111;
+      color:#fff;
+      padding:18px 16px;
+      text-align:center;
+    }
+    .modal h3{ margin:8px 0 6px; font-size:20px; }
+    .modal p{ margin-top:0; color:#cfd8dc; }
+    .modal .ok{ margin-top:12px; background:var(--accent); color:#081a12; font-weight:700; }
+    .explanation{
+      width:100%;
+      max-width:980px;
+      margin:14px 0 20px;
+      line-height:1.65;
+      color:var(--shell-copy-ink);
+      font-size:var(--shell-copy-size);
+    }
+    .explanation h2{
+      margin:0 0 8px;
+      color:var(--shell-title-ink);
+      font-size:var(--shell-title-size);
+      line-height:1.35;
+      letter-spacing:.01em;
+    }
+    @media (max-width:720px){
+      #spectrum{ height:20px; margin-bottom:10px; }
+      .task-card{ grid-template-columns:1fr; }
+      .task-step{ position:absolute; width:1px; min-width:1px; max-width:1px; height:1px; padding:0; margin:-1px; overflow:hidden; clip:rect(0 0 0 0); clip-path:inset(50%); white-space:nowrap; border:0; }
+      .quiz-card{ padding:12px; }
+      .quiz-row{ grid-template-columns:1fr; }
+      .quiz-row button{ min-height:48px; font-size:15px; }
+      #stage{ height:58vh; min-height:500px; max-height:560px; }
+      .lab-area{ inset:96px 8px 10px; }
+      .node{ width:74px; height:74px; }
+      .mobile-tabs{
+        position:absolute;
+        left:12px;
+        right:12px;
+        bottom:8px;
+        z-index:44;
+        display:grid;
+        grid-template-columns:1fr 1fr;
+        gap:6px;
+        padding:5px;
+        border:1px solid rgba(91,188,255,.24);
+        border-radius:11px;
+        background:rgba(9,12,16,.9);
+        box-shadow:0 12px 30px rgba(0,0,0,.42);
+      }
+      .mobile-tabs.attached{
+        border-top:0;
+        border-radius:0 0 12px 12px;
+        background:linear-gradient(180deg,rgba(9,21,33,.96),rgba(6,14,23,.96));
+      }
+      .mobile-tab{
+        border:0;
+        border-radius:8px;
+        padding:9px 10px;
+        background:rgba(255,255,255,.04);
+        color:#cfe4ff;
+        font-weight:900;
+      }
+      .mobile-tab.active{
+        background:rgba(61,220,151,.16);
+        color:#effff7;
+        box-shadow:inset 0 0 0 1px rgba(61,220,151,.56);
+      }
+      .drawer{
+        top:auto;
+        left:12px;
+        right:12px;
+        bottom:56px;
+        width:auto;
+        border-radius:12px 12px 0 0;
+      }
+      .drawer.control,.drawer.data{ top:auto; }
+      .drawer .dock-header{ display:none; }
+      .drawer.collapsed{ display:none; }
+      .drawer .dock-body{
+        grid-template-columns:minmax(0,1fr) 36px;
+        align-items:center;
+        max-height:188px;
+        overflow:auto;
+        padding:8px;
+      }
+      .drawer .sheet-close{
+        display:inline-grid;
+        grid-column:2;
+        grid-row:1;
+        place-items:center;
+        width:36px;
+        height:36px;
+        padding:0;
+        border-radius:50%;
+        background:rgba(255,255,255,.055);
+        color:#e3f0ff;
+      }
+      .drawer .primary,.drawer .empty{ grid-column:1; grid-row:1; }
+      .toolbar{
+        display:grid;
+        grid-template-columns:repeat(3, minmax(0,1fr));
+        gap:7px;
+      }
+      .toolbar button{ min-width:0; padding:8px 6px; font-size:12px; font-weight:800; }
+    }
+  </style>
+  <style>
+    #hintLamp{border:1px solid rgba(150,170,190,.38);border-radius:8px;background:rgba(100,120,140,.13);color:#ffd54f;cursor:pointer}
+    #hintPop{display:none;padding:10px 12px;border:1px solid rgba(255,209,102,.36);border-radius:10px;background:rgba(16,18,20,.94);color:#f4efe2;font-size:13px;line-height:1.55}
+    #hintPop.open{display:block}
+  </style>
+<style id="codex-theme-pilot-style">
+    :root[data-theme="dark"]{color-scheme:dark}
+    .theme-app-contents{display:contents}
+    @property --codex-mode-ring-angle{syntax:"<angle>";inherits:false;initial-value:0deg}
+    body #app #stage#stage :is(#modeTag,#modeChip){
+      position:relative!important;isolation:isolate!important;min-width:158px!important;width:auto!important;max-width:none!important;
+      box-sizing:border-box!important;border:2px solid transparent!important;border-radius:999px!important;padding:4px 12px!important;
+      font-weight:900!important;color:#fff!important;white-space:nowrap!important;text-align:center!important;overflow:hidden!important;text-overflow:clip!important;
+      background:linear-gradient(rgba(6,10,14,.94),rgba(6,10,14,.94)) padding-box,
+        conic-gradient(from var(--codex-mode-ring-angle),#ff4c4c 0deg 45deg,#ff9a3d 45deg 90deg,#f7e94c 90deg 135deg,#54e86d 135deg 180deg,#40e0d0 180deg 225deg,#4aa3ff 225deg 270deg,#8757ff 270deg 315deg,#ec5cff 315deg 360deg) border-box!important;
+      box-shadow:0 0 13px rgba(75,216,255,.20)!important;
+      animation:codexModeRingTurn 8s linear infinite!important;
+    }
+    body #app #stage#stage :is(#modeTag,#modeChip)::before,
+    body #app #stage#stage :is(#modeTag,#modeChip)::after{content:none!important;display:none!important}
+    @keyframes codexModeRingTurn{to{--codex-mode-ring-angle:1turn}}
+    :root[data-theme="light"]{
+      color-scheme:light;
+      --theme-page:#f6f7fb;
+      --theme-surface:#fff;
+      --theme-surface-soft:#eef1f6;
+      --theme-text:#20242c;
+      --theme-muted:#667085;
+      --theme-border:#d7dce5;
+      --theme-accent:#155e75;
+    }
+    .theme-spectrum-row{
+      width:100%;max-width:980px;display:grid;grid-template-columns:minmax(0,1fr) 44px;
+      align-items:center;gap:8px;margin:0 0 12px;
+    }
+    .theme-spectrum-row #spectrum{grid-column:1;grid-row:1;width:100%!important;max-width:none!important;margin:0!important}
+    .theme-toolbar{
+      grid-column:2;grid-row:1;width:44px;max-width:none;min-height:44px;margin:0;
+      display:flex;align-items:center;justify-content:flex-end;
+    }
+    .theme-toggle{
+      width:44px;height:44px;padding:0;display:grid;place-items:center;
+      border:1px solid transparent;border-radius:999px;background:transparent;
+      color:#cbd5e1;cursor:pointer;touch-action:manipulation;
+      transition:color .18s ease,background .18s ease,border-color .18s ease,transform .08s ease;
+    }
+    .theme-toggle:hover{background:rgba(255,255,255,.08);border-color:rgba(255,255,255,.12)}
+    .theme-toggle:active{transform:scale(.96)}
+    .theme-toggle:focus-visible{outline:3px solid #5bbcff;outline-offset:3px}
+    .theme-icon{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
+    :root[data-theme="dark"] .theme-icon-moon,
+    :root[data-theme="light"] .theme-icon-sun{display:none}
+    :root[data-theme="light"] .theme-toggle{color:#5f6170}
+    :root[data-theme="light"] .theme-toggle:hover{background:#eef1f6;border-color:#d7dce5}
+    :root[data-theme="light"] body{background:var(--theme-page)!important;color:var(--theme-text)!important}
+    :root[data-theme="light"] body #app .task-card{
+      background:rgba(255,255,255,.94)!important;border-color:var(--theme-border)!important;
+      color:var(--theme-text)!important;box-shadow:0 10px 28px rgba(31,41,55,.08)!important;
+    }
+    :root[data-theme="light"] body #app .task-card .task-step{
+      background:var(--theme-surface-soft)!important;border-color:#cbd3de!important;color:var(--theme-text)!important;
+    }
+    :root[data-theme="light"] body #app .task-card .task-text{color:var(--theme-text)!important}
+    :root[data-theme="light"] body #app .task-card .task-hint,
+    :root[data-theme="light"] body #app .task-card #taskHint{color:#7a4d00!important}
+    :root[data-theme="light"] body #app .task-card .dot:not(.active):not(.done):not(.warn){
+      background:#98a2b3!important;outline-color:#667085!important;
+    }
+    :root[data-theme="light"] body #app .task-card .dot{position:relative}
+    :root[data-theme="light"] body #app .task-card .dot::after{
+      content:"";position:absolute;inset:-4px;border:1px solid #475467;border-radius:inherit;pointer-events:none;
+    }
+    :root[data-theme="light"] body #app #stage{color:var(--theme-stage-ink,var(--ink,var(--fg,#eaf2ff)))!important}
+    :root[data-theme="light"] body #app .toolbar{
+      background:rgba(255,255,255,.78)!important;border-color:var(--theme-border)!important;
+      box-shadow:0 8px 24px rgba(31,41,55,.06)!important;
+    }
+    :root[data-theme="light"] body #app .toolbar button{
+      background:#e5eaf1!important;color:#253041!important;border:1px solid #cbd3de!important;
+    }
+    :root[data-theme="light"] body #app .toolbar button:hover{background:#d9e1eb!important}
+    :root[data-theme="light"] body #app .explanation{
+      background:var(--theme-surface)!important;border-color:var(--theme-border)!important;
+      color:var(--theme-text)!important;box-shadow:0 10px 28px rgba(31,41,55,.07)!important;
+    }
+    :root[data-theme="light"] body #app .explanation :where(p,ul,ol,li,dl,dt,dd){color:var(--theme-text)!important}
+    :root[data-theme="light"] body #app .explanation .formula,
+    :root[data-theme="light"] body #app .explanation .formula *{color:var(--theme-text)!important}
+    :root[data-theme="light"] body #app .explanation h2{color:var(--theme-accent)!important}
+    :root[data-theme="light"] body #app #stage #controlDock,
+    :root[data-theme="light"] body #app #stage #dataDock{
+      background:rgba(255,255,255,.94)!important;border-color:#cbd3de!important;
+      color:var(--theme-text)!important;box-shadow:0 16px 38px rgba(31,41,55,.18)!important;
+    }
+    :root[data-theme="light"] body #app #stage #controlDock .dockHead,
+    :root[data-theme="light"] body #app #stage #dataDock .dockHead,
+    :root[data-theme="light"] body #app #stage #controlDock .dock-header,
+    :root[data-theme="light"] body #app #stage #dataDock .dock-header,
+    :root[data-theme="light"] body #app #stage #controlDock .drawer-header,
+    :root[data-theme="light"] body #app #stage #dataDock .drawer-header,
+    :root[data-theme="light"] body #app #stage #controlDock .panelHead,
+    :root[data-theme="light"] body #app #stage #dataDock .resultsHead{
+      background:rgba(238,241,246,.96)!important;border-color:#d7dce5!important;color:#20242c!important;
+    }
+    :root[data-theme="light"] body #app #stage #controlDock .dockTitle,
+    :root[data-theme="light"] body #app #stage #dataDock .dockTitle,
+    :root[data-theme="light"] body #app #stage #controlDock .dock-title,
+    :root[data-theme="light"] body #app #stage #dataDock .dock-title,
+    :root[data-theme="light"] body #app #stage #controlDock .drawer-title,
+    :root[data-theme="light"] body #app #stage #dataDock .drawer-title,
+    :root[data-theme="light"] body #app #stage #controlDock .panelHead .title,
+    :root[data-theme="light"] body #app #stage #dataDock .resultsHead .title{
+      color:#20242c!important;
+    }
+    :root[data-theme="light"] body #app #stage #controlDock .dockBody,
+    :root[data-theme="light"] body #app #stage #dataDock .dockBody,
+    :root[data-theme="light"] body #app #stage #controlDock .dock-body,
+    :root[data-theme="light"] body #app #stage #dataDock .dock-body,
+    :root[data-theme="light"] body #app #stage #controlDock .drawer-body,
+    :root[data-theme="light"] body #app #stage #dataDock .drawer-body,
+    :root[data-theme="light"] body #app #stage #controlDock .panelBody,
+    :root[data-theme="light"] body #app #stage #dataDock .resultsBody{
+      background:rgba(255,255,255,.92)!important;color:#20242c!important;
+    }
+    :root[data-theme="light"] body #app #stage #controlDock label,
+    :root[data-theme="light"] body #app #stage #dataDock label,
+    :root[data-theme="light"] body #app #stage #controlDock h3,
+    :root[data-theme="light"] body #app #stage #dataDock h3,
+    :root[data-theme="light"] body #app #stage #controlDock h4,
+    :root[data-theme="light"] body #app #stage #dataDock h4,
+    :root[data-theme="light"] body #app #stage #controlDock .source-line,
+    :root[data-theme="light"] body #app #stage #dataDock .source-line,
+    :root[data-theme="light"] body #app #stage #controlDock .mini,
+    :root[data-theme="light"] body #app #stage #dataDock .mini{color:#475467!important}
+    :root[data-theme="light"] body #app #stage #controlDock .secTitle,
+    :root[data-theme="light"] body #app #stage #dataDock .secTitle{color:#475467!important}
+    :root[data-theme="light"] body #app #stage #controlDock .status-grid .pill,
+    :root[data-theme="light"] body #app #stage #dataDock .status-grid .pill{background:#e5eaf1!important;border-color:#cbd3de!important;color:#344054!important}
+    :root[data-theme="light"] body #app #stage #controlDock .pill,
+    :root[data-theme="light"] body #app #stage #dataDock .pill,
+    :root[data-theme="light"] body #app #stage #controlDock .pill-box,
+    :root[data-theme="light"] body #app #stage #dataDock .pill-box{background:#e5eaf1!important;border-color:#cbd3de!important;color:#344054!important}
+    :root[data-theme="light"] body #app #stage #controlDock .pill *,
+    :root[data-theme="light"] body #app #stage #dataDock .pill *,
+    :root[data-theme="light"] body #app #stage #controlDock .pill-box *,
+    :root[data-theme="light"] body #app #stage #dataDock .pill-box *{color:inherit!important}
+    :root[data-theme="light"] body #app #stage #controlDock span:not([class]),
+    :root[data-theme="light"] body #app #stage #dataDock span:not([class]),
+    :root[data-theme="light"] body #app #stage #controlDock .lab-hint,
+    :root[data-theme="light"] body #app #stage #dataDock .lab-hint,
+    :root[data-theme="light"] body #app #stage #controlDock .cardTitle,
+    :root[data-theme="light"] body #app #stage #dataDock .cardTitle,
+    :root[data-theme="light"] body #app #stage #controlDock small,
+    :root[data-theme="light"] body #app #stage #dataDock small,
+    :root[data-theme="light"] body #app #stage #controlDock .val,
+    :root[data-theme="light"] body #app #stage #dataDock .val{color:#344054!important}
+    :root[data-theme="light"] body #app #stage #controlDock b,
+    :root[data-theme="light"] body #app #stage #dataDock b{color:inherit!important}
+    :root[data-theme="light"] body #app #stage #controlDock .codex-panel-note,
+    :root[data-theme="light"] body #app #stage #dataDock .codex-panel-note{background:#eef1f6!important;border-color:#cbd3de!important;color:#344054!important}
+    :root[data-theme="light"] body #app #stage #controlDock button:not(.main):not(.sub):not(.danger):not(.warn):not(.good),
+    :root[data-theme="light"] body #app #stage #dataDock button:not(.main):not(.sub):not(.danger):not(.warn):not(.good){
+      background:#e5eaf1!important;border-color:#cbd3de!important;color:#253041!important;
+    }
+    :root[data-theme="light"] body #app #stage #controlDock button.active:not(.main):not(.sub):not(.danger):not(.warn):not(.good),
+    :root[data-theme="light"] body #app #stage #dataDock button.active:not(.main):not(.sub):not(.danger):not(.warn):not(.good){
+      background:#d9f5e8!important;border-color:#6fcf9f!important;color:#14532d!important;
+    }
+    :root[data-theme="light"] body #app #stage #controlDock button.main,
+    :root[data-theme="light"] body #app #stage #dataDock button.main{background:#2e7d32!important;color:#fff!important}
+    :root[data-theme="light"] body #app #stage #controlDock button.sub,
+    :root[data-theme="light"] body #app #stage #dataDock button.sub{background:#475467!important;border-color:#475467!important;color:#fff!important}
+    :root[data-theme="light"] body #app #stage #controlDock .analysisBox,
+    :root[data-theme="light"] body #app #stage #dataDock .analysisBox{background:#f5f7fa!important;color:#344054!important}
+    :root[data-theme="light"] body #app #stage .analysis.ok{background:#f5f7fa!important;border-color:#6fcf9f!important;color:#344054!important}
+    :root[data-theme="light"] body #app #stage .record-cue.ready,
+    :root[data-theme="light"] body #app #stage .record-cue.done{background:#d9f5e8!important;border-color:#6fcf9f!important;color:#14532d!important}
+    :root[data-theme="light"] body #app #stage .record-cue.warn{background:#fff4d6!important;border-color:#e0a44c!important;color:#7a4d00!important}
+    :root[data-theme="light"] body #app #stage #dataNotice,
+    :root[data-theme="light"] body #app #stage .dataNotice,
+    :root[data-theme="light"] body #app #stage .dockNotice,
+    :root[data-theme="light"] body #app #stage .notice-badge,
+    :root[data-theme="light"] body #app #stage .dock-badge,
+    :root[data-theme="light"] body #app #stage #dataDock .badge,
+    :root[data-theme="light"] body #app #stage .mobile-badge{background:#b42318!important;color:#fff!important}
+    :root[data-theme="light"] body #app #stage #controlDock input,
+    :root[data-theme="light"] body #app #stage #controlDock select,
+    :root[data-theme="light"] body #app #stage #dataDock input,
+    :root[data-theme="light"] body #app #stage #dataDock select{
+      background:#fff!important;border-color:#cbd3de!important;color:#20242c!important;
+    }
+    :root[data-theme="light"] body #app #stage .record-cue:not(.ready):not(.warn):not(.done),
+    :root[data-theme="light"] body #app #stage .empty,
+    :root[data-theme="light"] body #app #stage .analysis:not(.ok){
+      background:#f5f7fa!important;border-color:#d7dce5!important;color:#344054!important;
+    }
+    :root[data-theme="light"] body #app #stage #controlDock .iconBtn,
+    :root[data-theme="light"] body #app #stage #dataDock .iconBtn,
+    :root[data-theme="light"] body #app #stage #controlDock .mini:not(div),
+    :root[data-theme="light"] body #app #stage #dataDock .mini:not(div),
+    :root[data-theme="light"] body #app #stage #controlDock .sheet-close,
+    :root[data-theme="light"] body #app #stage #dataDock .sheet-close{
+      background:#e5eaf1!important;border-color:#cbd3de!important;color:#253041!important;
+    }
+    :root[data-theme="light"] body #app #stage #dataDock table,
+    :root[data-theme="light"] body #app #stage #dataDock table th,
+    :root[data-theme="light"] body #app #stage #dataDock table td,
+    :root[data-theme="light"] body #app #stage #dataDock table.record,
+    :root[data-theme="light"] body #app #stage #dataDock table.record th,
+    :root[data-theme="light"] body #app #stage #dataDock table.record td,
+    :root[data-theme="light"] body #app #stage #dataDock table.table,
+    :root[data-theme="light"] body #app #stage #dataDock table.table th,
+    :root[data-theme="light"] body #app #stage #dataDock table.table td{
+      border-color:#d7dce5!important;color:#344054!important;
+    }
+    :root[data-theme="light"] body #app #stage #dataDock table th,
+    :root[data-theme="light"] body #app #stage #dataDock table.record th,
+    :root[data-theme="light"] body #app #stage #dataDock table.table th{
+      background:#eef1f6!important;color:#20242c!important;
+    }
+    :root[data-theme="light"] body #app #stage .chartWrap{
+      background:#101722!important;border-color:#334155!important;color:#eaf2ff!important;
+    }
+    :root[data-theme="light"] body #app #stage .mobile-tabs{
+      background:rgba(255,255,255,.94)!important;border-color:#cbd3de!important;
+    }
+    :root[data-theme="light"] body #app #stage .mobile-tab{background:#eef1f6!important;color:#344054!important}
+    :root[data-theme="light"] body #app #stage .mobile-tab.active{
+      background:#d9f5e8!important;color:#14532d!important;box-shadow:inset 0 0 0 1px #6fcf9f!important;
+    }
+    :root[data-theme="light"] body #app .modal{
+      background:#fff!important;border-color:#d7dce5!important;color:#20242c!important;
+    }
+    :root[data-theme="light"] body #app .modal h3{color:#155e75!important}
+    :root[data-theme="light"] body #app .modal p{color:#475467!important}
+    :root[data-theme="light"] body #app .toast{
+      background:#fff!important;border-color:#cbd3de!important;color:#20242c!important;
+    }
+    :root[data-theme="light"] body #app #stage .hint-pop,
+    :root[data-theme="light"] body #app #stage .helpCard{
+      background:#fff!important;border-color:#d7dce5!important;color:#20242c!important;
+    }
+    :root[data-theme="light"] body #app #stage .hint-pop b,
+    :root[data-theme="light"] body #app #stage .helpCard b{color:#155e75!important}
+    @media(min-width:721px){
+      body #app #stage:is(#stage) [data-codex-desktop-panel="1"]{
+        width:164px!important;min-width:164px!important;max-width:164px!important;
+        left:var(--codex-panel-left)!important;top:var(--codex-panel-top)!important;
+        right:auto!important;bottom:auto!important;z-index:var(--codex-panel-z)!important;
+        overflow:visible!important;background:transparent!important;box-shadow:none!important;transition:none!important;
+      }
+      body #app #stage:is(#stage) [data-codex-desktop-panel="1"] [data-codex-panel-header="1"]{
+        width:164px!important;min-width:164px!important;max-width:164px!important;
+        height:44px!important;min-height:44px!important;max-height:44px!important;box-sizing:border-box!important;
+        display:flex!important;align-items:center!important;flex-flow:row nowrap!important;gap:8px!important;
+        padding-top:0!important;padding-bottom:0!important;padding-left:10px!important;padding-right:10px!important;overflow:hidden!important;
+        position:relative!important;z-index:2!important;
+        touch-action:none!important;border:1px solid rgba(148,163,184,.32)!important;border-radius:12px!important;
+        background:rgba(15,23,42,.90)!important;box-shadow:0 8px 22px rgba(0,0,0,.28)!important;
+      }
+      body #app #stage:is(#stage) [data-codex-desktop-panel="1"] [data-codex-panel-header="1"]>*{min-height:0!important;max-height:40px!important;box-sizing:border-box!important}
+      body #app #stage:is(#stage) [data-codex-desktop-panel="1"] [data-codex-panel-header="1"]>*:first-child{flex:1 1 auto!important;min-width:0!important;white-space:nowrap!important;overflow:hidden!important;text-overflow:ellipsis!important}
+      body #app #stage:is(#stage) [data-codex-desktop-panel="1"] [data-codex-panel-header="1"]>*:last-child{flex:0 0 auto!important}
+      body #app #stage:is(#stage) [data-codex-desktop-panel="1"] [data-codex-panel-header="1"] button{max-height:40px!important}
+      body #app #stage:is(#stage) [data-codex-desktop-panel="1"] [data-codex-panel-header="1"]:has(#dataNotice):has(> :last-child > button:nth-of-type(2)){
+        gap:4px!important;
+        padding-left:6px!important;padding-right:6px!important;
+      }
+      body #app #stage:is(#stage) [data-codex-desktop-panel="1"] [data-codex-panel-header="1"]:has(#dataNotice):has(> :last-child > button:nth-of-type(2)) > :first-child{
+        gap:2px!important;overflow:visible!important;text-overflow:clip!important;font-size:12px!important;
+      }
+      body #app #stage:is(#stage) [data-codex-desktop-panel="1"] [data-codex-panel-header="1"]:has(#dataNotice):has(> :last-child > button:nth-of-type(2)) #dataNotice{
+        position:relative!important;z-index:3!important;flex:0 0 auto!important;
+        min-width:14px!important;height:16px!important;padding:0 2px!important;
+        font-size:10px!important;line-height:16px!important;box-sizing:border-box!important;pointer-events:auto!important;
+      }
+      body #app #stage:is(#stage) [data-codex-desktop-panel="1"] [data-codex-panel-header="1"]:has(#dataNotice):has(> :last-child > button:nth-of-type(2)) > :last-child{
+        gap:3px!important;min-width:0!important;
+      }
+      body #app #stage:is(#stage) [data-codex-desktop-panel="1"] [data-codex-panel-header="1"]:has(#dataNotice):has(> :last-child > button:nth-of-type(2)) > :last-child > button{
+        min-width:0!important;padding-left:4px!important;padding-right:4px!important;font-size:10px!important;
+      }
+      body #app #stage:is(#stage) [data-codex-desktop-panel="1"] [data-codex-panel-body="1"]{
+        position:absolute!important;z-index:1!important;display:none!important;box-sizing:border-box!important;
+        width:var(--codex-panel-body-width)!important;max-width:var(--codex-panel-body-width)!important;
+        max-height:var(--codex-panel-body-height)!important;overflow:auto!important;
+        border:1px solid rgba(148,163,184,.32)!important;border-radius:12px!important;
+        background:rgba(15,23,42,.88)!important;box-shadow:0 16px 38px rgba(0,0,0,.34)!important;
+      }
+      body #app #stage:is(#stage) [data-codex-desktop-panel="1"][data-codex-panel-open="1"] [data-codex-panel-body="1"]{display:block!important}
+      body #app #stage:is(#stage) [data-codex-desktop-panel="1"][data-codex-panel-x="right"] [data-codex-panel-body="1"]{left:0!important;right:auto!important}
+      body #app #stage:is(#stage) [data-codex-desktop-panel="1"][data-codex-panel-x="left"] [data-codex-panel-body="1"]{left:auto!important;right:0!important}
+      body #app #stage:is(#stage) [data-codex-desktop-panel="1"][data-codex-panel-y="down"] [data-codex-panel-body="1"]{top:100%!important;bottom:auto!important}
+      body #app #stage:is(#stage) [data-codex-desktop-panel="1"][data-codex-panel-y="up"] [data-codex-panel-body="1"]{top:auto!important;bottom:100%!important}
+      body #app #stage:is(#stage) [data-codex-desktop-panel="1"][data-codex-panel-dragging="1"] [data-codex-panel-body="1"]{pointer-events:none!important}
+      body #app #stage:is(#stage) #controlDock[data-codex-desktop-panel="1"]~#dataDock[data-codex-desktop-panel="1"]{opacity:1!important;pointer-events:auto!important;transform:none!important}
+      body #app #stage:is(#stage) #controlDrawer.open~#dataDrawer{opacity:1!important;pointer-events:auto!important;transform:none!important}
+      :root[data-theme="light"] body #app #stage:is(#stage) [data-codex-desktop-panel="1"]{background:transparent!important;box-shadow:none!important}
+      :root[data-theme="light"] body #app #stage:is(#stage) [data-codex-desktop-panel="1"] [data-codex-panel-header="1"]{background:rgba(255,255,255,.92)!important;color:#20242c!important;border-color:#cbd3de!important}
+      :root[data-theme="light"] body #app #stage:is(#stage) [data-codex-desktop-panel="1"] [data-codex-panel-body="1"]{background:rgba(255,255,255,.90)!important;color:#20242c!important;border-color:#cbd3de!important}
+      :root[data-theme="light"] body #app #stage:is(#stage) [data-codex-desktop-panel="1"] button:not(.main):not(.sub):not(.danger):not(.warn):not(.good){
+        background:#e5eaf1!important;border-color:#cbd3de!important;color:#253041!important;
+      }
+      :root[data-theme="light"] body #app #stage:is(#stage) [data-codex-desktop-panel="1"] button.active:not(.main):not(.sub):not(.danger):not(.warn):not(.good){
+        background:#d9f5e8!important;border-color:#6fcf9f!important;color:#14532d!important;
+      }
+      :root[data-theme="light"] body #app #stage:is(#stage) [data-codex-desktop-panel="1"] button.main{
+        background:#2e7d32!important;color:#fff!important;
+      }
+      :root[data-theme="light"] body #app #stage:is(#stage) [data-codex-desktop-panel="1"] button.sub{
+        background:#475467!important;border-color:#475467!important;color:#fff!important;
+      }
+    }
+    @media(max-width:720px){
+      .theme-spectrum-row{gap:6px;margin-bottom:10px}
+      .theme-toolbar{min-height:44px;margin:0}
+      .theme-toggle{width:44px;height:44px}
+      :root[data-theme="light"] body #app #stage #controlDock.mobile-sheet,
+      :root[data-theme="light"] body #app #stage #dataDock.mobile-sheet{
+        background:rgba(255,255,255,.94)!important;border-color:#cbd3de!important;
+      }
+      :root[data-theme="light"] body #app #stage #controlDock.mobile-sheet .dock-body,
+      :root[data-theme="light"] body #app #stage #dataDock.mobile-sheet .dock-body,
+      :root[data-theme="light"] body #app #stage #controlDock.mobile-sheet .drawer-body,
+      :root[data-theme="light"] body #app #stage #dataDock.mobile-sheet .drawer-body,
+      :root[data-theme="light"] body #app #stage #controlDock.mobile-sheet .panelBody,
+      :root[data-theme="light"] body #app #stage #dataDock.mobile-sheet .resultsBody{
+        background:rgba(255,255,255,.92)!important;color:#20242c!important;
+      }
+    }
+    @media(prefers-reduced-motion:reduce){
+      .theme-toggle,
+      body,.task-card,.toolbar,.explanation,#controlDock,#dataDock{transition:none!important}
+      body #app #stage#stage :is(#modeTag,#modeChip){animation:none!important;--codex-mode-ring-angle:0deg}
+    }
+  </style><style id="projectileApparatusStyle">#stage{height:660px;max-height:none;min-height:660px;touch-action:pan-y pinch-zoom}
+.lab-area{inset:100px 10px 12px;border:0;background:transparent}
+#scene{display:block;width:100%;height:100%;touch-action:none;user-select:none;overflow:hidden}
+#scene [data-tool]{cursor:grab}#scene [data-tool]:active{cursor:grabbing}
+#scene text{pointer-events:none}
+.hud{max-width:calc(100% - 20px);padding:4px 6px;gap:5px;background:rgba(9,17,25,.65)}
+.hud .tag{font-size:12px}.dot.warn{background:var(--error);outline-color:#ff6b6b88}
+.dock-body .actions{display:grid;gap:8px}.actions label{display:grid;gap:4px;font-size:12px;color:#cbdce8}
+.actions select,.actions input{min-width:0;width:100%;padding:9px;border:1px solid #64849b77;border-radius:7px;background:#152532;color:#f1f7ff;font-size:14px}
+.actions .pair{display:grid;grid-template-columns:1fr 1fr;gap:6px}.actions button{min-height:36px;font-weight:700}
+.actions [hidden],#sceneReadout[hidden],#analysisText[hidden]{display:none!important}
+.action-note{font-size:12px;line-height:1.5;color:#b5cddd}.action-note:empty{display:none}
+#analysisText{font-size:13px;line-height:1.6;color:#a5edcc;margin:0}
+#dataContent{max-height:350px;overflow:auto;font-size:12px;line-height:1.5;min-width:0}
+#dataContent h4{margin:8px 0 5px;color:#abd5ee}table.record{width:100%;border-collapse:collapse}table.record td,table.record th{padding:6px 5px;border-bottom:1px solid #ffffff22;text-align:left;white-space:nowrap}table.record th{color:#a9c7da}
+#dataContent button{font-size:11px;padding:5px 7px;min-height:28px}.record-caption{color:#a8c8d8;margin:6px 0}.unread{display:inline-grid;place-items:center;min-width:17px;height:17px;padding:0 4px;border-radius:20px;background:#f04c59;color:white;font-size:10px;animation:noticePulse .9s ease-in-out infinite}.unread[hidden]{display:none}
+@keyframes noticePulse{50%{box-shadow:0 0 0 4px #ff526333}}
+.mobile-tab{position:relative}#dataTabBadge{vertical-align:super;margin-left:3px}
+#hintLamp{background:transparent!important;border:0!important;font-size:23px!important;width:36px;height:36px;padding:0!important}
+#hintPop{max-width:340px;z-index:70;box-sizing:border-box}#demoCursor{position:absolute;z-index:68;pointer-events:none;width:20px;height:20px;border-radius:50%;border:2px solid #fff;background:#46b8ef88;box-shadow:0 0 0 6px #41c2ff22;transform:translate(-50%,-50%)}#demoCursor[hidden]{display:none}#demoCursor.press{background:#ffd166aa;box-shadow:0 0 0 10px #ffd16622}
+#sceneReadout{position:absolute;left:14px;bottom:12px;color:#c7dce9;font-size:12px;line-height:1.6;max-width:calc(100% - 28px);pointer-events:none}
+.formula{color:#9bd3ff}.formula sub{font-size:.8em}.drawer{background:rgba(9,21,33,.82)}.drawer.collapsed{background:rgba(15,18,22,.72)}
+@media(max-width:720px){
+ #stage{height:680px;min-height:680px;max-height:none}.lab-area{inset:108px 8px 60px}.hud{right:8px;left:8px;width:fit-content;max-width:calc(100% - 16px)}
+ .drawer .dock-body{grid-template-columns:minmax(0,1fr) 30px;max-height:230px;align-items:start}.drawer .actions,.drawer #dataContent{grid-column:1;grid-row:1}.drawer .sheet-close{grid-column:2;grid-row:1;width:30px;height:30px}
+ .actions .primary{grid-area:auto}.actions .pair{gap:5px}.actions button{font-size:12px;padding:8px 7px}.actions label{font-size:11px}.actions input,.actions select{padding:7px;font-size:13px}
+ #dataContent{max-height:200px}.data table.record,.data table.record tbody{display:block}.data table.record thead{display:none}.data table.record tr{display:grid;grid-template-columns:1fr 1fr;border:1px solid #ffffff20;margin-bottom:5px;border-radius:7px;padding:4px}.data table.record td{border:0;white-space:normal;font-size:11px;padding:3px}.data table.record td::before{content:attr(data-label);display:block;font-size:10px;color:#98bdce}
+ #sceneReadout{bottom:61px;font-size:11px}.task-hint{line-height:1.5}.task-card{gap:7px;padding:10px 12px}.explanation{font-size:15px}
+}
+</style><style id="codex-mobile-panel-chevron-v3">
+@media (max-width:720px){
+  #stage .mobile-tab{display:flex!important;align-items:center!important;justify-content:center!important;gap:9px!important}
+  #stage .mobile-tab::after{content:""!important;width:7px!important;height:7px!important;flex:0 0 auto!important;border-right:2px solid currentColor!important;border-bottom:2px solid currentColor!important;transform:translateY(2px) rotate(225deg)!important;transition:transform .18s ease!important}
+  #stage .mobile-tab:is(.active,[aria-expanded="true"])::after{transform:translateY(-2px) rotate(45deg)!important}
+  body #app #stage#stage :is(#controlDock,#dataDock,#controlDrawer,#dataDrawer) .sheet-close{display:none!important}
+  body #app #stage#stage :is(#controlDock,#dataDock,#controlDrawer,#dataDrawer) :is(#controlBody,#panelBody,#dataBody,#resultsBody,.panelBody,.resultsBody,.dockBody,.dock-body,.drawer-body){grid-template-columns:minmax(0,1fr)!important}
+  body #app #stage#stage :is(#controlDrawer,#dataDrawer).mobile-open .drawer-body{padding-top:10px!important}
+}
+</style>
+<style id="codex-mobile-observation-clearance">
+  @media (max-width:720px){
+
+    body #app #stage#stage .hud{
+      left:10px !important; right:10px !important; top:10px !important;
+      width:auto !important; max-width:none !important; min-width:0 !important;
+      display:flex !important; flex-wrap:wrap !important; gap:4px 6px !important;
+    }
+    body #app #stage#stage :is(#modeTag,#modeChip){
+      min-width:0 !important; max-width:100% !important;
+      padding:4px 8px !important; white-space:normal !important; font-size:11px !important;
+    }
+    body #app #stage#stage :is(#statusTag,#stateChip){
+      min-width:0 !important; max-width:100% !important; white-space:normal !important;
+      overflow:visible !important; text-overflow:clip !important; overflow-wrap:anywhere;
+      line-height:1.35 !important; font-size:11px !important;
+    }
+    #stage > #hintLamp{ left:10px !important; right:auto !important; }
+    #stage .hint-lamp-wrap{ left:14px !important; right:auto !important; }
+    #stage #audioToggle{ left:52px !important; right:auto !important; }
+    #stage .hint-lamp-wrap .hint-pop{ left:0 !important; right:auto !important; }
+  }
+</style>
+<style id="codex-mobile-global-toolbar-row-v1">
+  @media (max-width:720px){
+    body #app > .toolbar{
+      display:grid !important;
+      grid-template-columns:repeat(3,minmax(0,1fr)) !important;
+      flex-wrap:nowrap !important;
+    }
+    body #app > .toolbar > button{
+      flex:none !important;
+      width:100% !important;
+      min-width:0 !important;
+      max-width:100% !important;
+      min-height:44px !important;
+      padding:8px 4px !important;
+      font-size:12px !important;
+      white-space:nowrap !important;
+    }
+  }
+</style>
+<style id="high-middle-page-adapter">
+
+  #stage {height:calc(660px + var(--projectile-tools-extra,0px));}
+  #projectileSettings {position:absolute;left:12px;right:12px;top:56px;z-index:22;margin:0;inline-size:auto;gap:6px 12px;}
+  #projectileSettings :is(#traceTools,#freeTools) {display:flex;flex-wrap:wrap;align-items:end;gap:6px;}
+  #projectileSettings label {color:inherit;}
+  #projectileSettings select {width:auto;min-height:40px;}
+  #projectileSettings .pair {display:flex;flex-wrap:wrap;gap:6px;}
+  #projectileSettings button {padding-inline:9px;}
+  #taskCard [data-task-actions] > .panel-grip {display:none!important;}
+  #taskCard #measureTools {display:flex;flex-wrap:wrap;gap:6px;align-items:end;}
+  #taskCard #measureTools[hidden] {display:none!important;}
+  #taskCard #measureTools .pair {display:flex;flex-wrap:wrap;}
+  #taskCard #readingInput {inline-size:14ch;max-inline-size:100%;}
+  #dataDock .dock-body {display:block;}
+  :root[data-theme="light"] #projectileSettings select {background:#fff;color:#25374d;}
+  :root[data-theme="light"] #taskCard .actions label {color:#34495c;}
+  :root[data-theme="light"] #dataDock #analysisText {color:#265560;}
+  @media(max-width:720px){
+    #stage {height:calc(680px + var(--projectile-tools-extra,0px));}
+    #projectileSettings {left:8px;right:8px;padding:6px 8px;}
+    #projectileSettings :is(button,select) {font-size:12px;min-height:36px;}
+    #projectileSettings label {display:flex;align-items:center;flex-wrap:wrap;}
+    #dataTab {min-height:44px;}
+    #dataTabBadge {position:absolute;top:0;left:calc(50% + 15px);}
+  }
+</style>
+</head>
+<body>
+<script id="codex-lab-sound-bus" data-native-audio="false">
+(() => {
+  'use strict';
+  if (window.labSoundBus) return;
+  const nativeAudio = document.currentScript.dataset.nativeAudio === 'true';
+  let ctx = null, master = null, muted = false, held = false, unlocked = false, outputTarget = null;
+  let button = null, warned = false;
+  const voices = new Map();
+  const lastSounds = new Map();
+  const patterns = {
+    tap: { peak:.018, duration:.055, notes:[[440,0,.045]] },
+    hint: { peak:.035, duration:.18, notes:[[783.99,0,.08],[987.77,.09,.07]] },
+    record: { peak:.04, duration:.13, notes:[[554.37,0,.09]] },
+    warn: { peak:.045, duration:.22, notes:[[220,0,.09],[164.81,.1,.09]] },
+    step: { peak:.055, duration:.24, notes:[[523.25,0,.11],[659.25,.085,.13]] },
+    finish: { peak:.07, duration:.65, notes:[[392,0,.12],[523.25,.14,.14],[659.25,.3,.24]] },
+  };
+  function report(error) {
+    if (!warned) { warned = true; console.warn('[lab-audio] 无法播放音效', error); }
+  }
+  function syncButton() {
+    if (!button || nativeAudio) return;
+    button.textContent = muted ? '🔇' : '🔊';
+    button.setAttribute('aria-pressed', String(!muted));
+    button.setAttribute('aria-label', muted ? '开启音效' : '关闭音效');
+    button.title = muted ? '开启音效' : '关闭音效';
+    button.classList.toggle('muted', muted);
+  }
+  function paused() {
+    const mode = document.querySelector('#modeTag,#modeChip')?.textContent || '';
+    return (mode.includes('演示模式') && mode.includes('已暂停')) || document.querySelector('#resetBtn')?.textContent.trim() === '继续演示';
+  }
+  function applyGate() {
+    if (!master) return;
+    const target = muted || held || document.hidden || paused() ? 0 : 1;
+    if (target === outputTarget) return;
+    outputTarget = target;
+    const now = ctx.currentTime;
+    master.gain.cancelScheduledValues(now);
+    master.gain.setTargetAtTime(target, now, .008);
+  }
+  function stopVoices() {
+    for (const [voice, stop] of voices) {
+      try { stop(ctx.currentTime); } catch (error) { report(error); }
+      voices.delete(voice);
+    }
+  }
+  function hush() {
+    held = true; stopVoices(); applyGate();
+    window.dispatchEvent(new Event('lab-audio-silence'));
+  }
+  function unlock(event) {
+    if (!event?.isTrusted || document.hidden) return null;
+    if (event.type === 'keydown' && !['Enter',' ','Spacebar'].includes(event.key)) return ctx;
+    if (held) stopVoices();
+    held = false;
+    const Audio = window.AudioContext || window.webkitAudioContext;
+    if (!Audio) {
+      if (button) { button.disabled = true; button.title = '当前浏览器不支持声音'; }
+      return null;
+    }
+    try {
+      if (!ctx) {
+        ctx = new Audio();
+        master = ctx.createGain(); master.gain.value = 0; master.connect(ctx.destination);
+        // Track scheduled one-shot voices so mute cannot revive their old tails.
+        // Continuous apparatus oscillators stay alive behind the output gate.
+        const createOscillator = ctx.createOscillator.bind(ctx);
+        ctx.createOscillator = () => {
+          const voice = createOscillator(); const stop = voice.stop.bind(voice);
+          voice.stop = when => { voices.set(voice, stop); return stop(when); };
+          voice.addEventListener('ended', () => voices.delete(voice), { once:true });
+          return voice;
+        };
+      }
+      unlocked = ctx.state === 'running';
+      if (ctx.state === 'suspended') ctx.resume().then(() => {
+        unlocked = ctx.state === 'running';
+      }).catch(error => { unlocked = false; report(error); });
+      applyGate(); return ctx;
+    } catch (error) { report(error); return null; }
+  }
+  function setMuted(value) {
+    const next = Boolean(value);
+    if (next === muted) return;
+    muted = next;
+    if (muted) { stopVoices(); window.dispatchEvent(new Event('lab-audio-silence')); }
+    applyGate(); syncButton();
+  }
+  function play(kind) {
+    if (!unlocked || !ctx || muted || held || document.hidden || paused() || ctx.state !== 'running') return false;
+    const nowMs = performance.now();
+    if (nowMs - (lastSounds.get(kind) ?? -Infinity) < (kind === 'finish' ? 650 : 100)) return false;
+    const pattern = patterns[kind] || patterns.hint;
+    lastSounds.set(kind, nowMs);
+    const start = ctx.currentTime + .005;
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(.0001, start);
+    gain.gain.linearRampToValueAtTime(pattern.peak, start + .008);
+    gain.gain.exponentialRampToValueAtTime(.0001, start + pattern.duration);
+    gain.connect(master);
+    let remaining = pattern.notes.length;
+    for (const [frequency, offset, duration] of pattern.notes) {
+      const voice = ctx.createOscillator(); voice.type = 'sine';
+      voice.frequency.value = frequency; voice.connect(gain);
+      voice.addEventListener('ended', () => { voice.disconnect(); if (--remaining === 0) gain.disconnect(); }, { once:true });
+      voice.start(start + offset); voice.stop(start + offset + duration);
+    }
+    window.dispatchEvent(new CustomEvent('lab-ui-sound', { detail:{kind} }));
+    return true;
+  }
+  window.labSoundBus = {
+    unlock, play, setMuted, hush,
+    getContext: () => unlocked && ctx?.state === 'running' ? ctx : null,
+    getInput: () => master,
+    get muted() { return muted; },
+    get unlocked() { return unlocked && ctx?.state === 'running'; },
+    get held() { return held; },
+  };
+  document.addEventListener('pointerdown', unlock, { capture:true, passive:true });
+  document.addEventListener('keydown', unlock, { capture:true });
+  document.addEventListener('visibilitychange', () => { if (document.hidden) hush(); });
+  window.addEventListener('pagehide', hush);
+  function mount() {
+    const stage = document.querySelector('#stage'); if (!stage) return;
+    button = stage.querySelector('#audioToggle');
+    if (!button) {
+      button = document.createElement('button'); button.id = 'audioToggle';
+      button.type = 'button'; button.className = 'audio-toggle'; stage.appendChild(button);
+    }
+    if (nativeAudio) {
+      const syncNativeMute = () => setMuted(button.getAttribute('aria-pressed') === 'false' || button.classList.contains('muted'));
+      new MutationObserver(syncNativeMute).observe(button, { attributes:true, attributeFilter:['aria-pressed','class'] });
+      syncNativeMute();
+    } else {
+      window.labAudio = window.labSoundBus;
+      syncButton();
+      button.addEventListener('click', event => {
+        event.stopPropagation(); if (!event.isTrusted) return;
+        setMuted(!muted); if (!muted) { held = false; applyGate(); play('hint'); }
+      });
+    }
+    const lamp = stage.querySelector('#hintLamp,.hint-lamp');
+    const mode = stage.querySelector('#modeTag,#modeChip');
+    if (mode) new MutationObserver(applyGate).observe(mode, { childList:true, characterData:true, subtree:true });
+    let quietUntil = 0;
+    let beginRound = () => {};
+    let acceptRecordClear = () => {};
+    document.addEventListener('click', event => {
+      const clicked = event.target.closest?.('button');
+      if (!clicked || clicked.disabled || clicked === button) return;
+      if (event.isTrusted && ((clicked.id === 'resetBtn' && /重置/.test(clicked.textContent)) || clicked.id === 'autoDemoBtn')) beginRound();
+      if (event.isTrusted && clicked.id === 'clearBtn') setTimeout(acceptRecordClear, 0);
+      if (/reset|autoDemo|freeBtn/i.test(clicked.id) && /暂停|退出|重置|自由/.test(clicked.textContent)) {
+        hush(); quietUntil = performance.now() + 300; return;
+      }
+      if (!nativeAudio) play(clicked === lamp ? 'hint' : 'tap');
+    }, { capture:true });
+    if (nativeAudio) return;
+    // Observe accepted state, never infer success from a button's name.
+    const snapshot = () => {
+      const body = document.querySelector('#recordBody,#dataBody,#dataDock tbody,#dataDrawer tbody');
+      const records = [...(body?.querySelectorAll('tr') || [])].filter(row =>
+        row.querySelectorAll('td').length > 1 && !row.querySelector('td[colspan]'))
+        .map(row => row.dataset.recordId || row.textContent.trim());
+      const dots = document.querySelector('#dots,#progress,.progress-dots');
+      const done = dots?.querySelectorAll('.done').length || 0;
+      const warning = Boolean(dots?.querySelector('.warning,.warn,.error') || lamp?.classList.contains('flash'));
+      const mode = stage.querySelector('#modeTag,#modeChip')?.textContent || '';
+      const modal = document.querySelector('#doneMask,#doneModal,.modal-mask');
+      const finished = Boolean(modal && getComputedStyle(modal).display !== 'none' && getComputedStyle(modal).visibility !== 'hidden');
+      return { records, done, warning, finished, free:mode.includes('自由'), mode };
+    };
+    let previous = snapshot();
+    const seenRecords = new Set(previous.records);
+    let maxDone = previous.done;
+    let finishAnnounced = previous.finished;
+    acceptRecordClear = () => {
+      // Clear only after the experiment accepted the action; completion stays announced.
+      if (snapshot().records.length === 0) seenRecords.clear();
+    };
+    beginRound = () => {
+      seenRecords.clear(); maxDone = 0; finishAnnounced = false;
+      quietUntil = performance.now() + 300;
+    };
+    const feedbackChanges = new MutationObserver(() => {
+      const current = snapshot();
+      if (performance.now() >= quietUntil && current.free === previous.free) {
+        if (!current.free && current.finished && !finishAnnounced) play('finish');
+        else if (!current.free && current.done > maxDone) play('step');
+        else if (!current.free && current.warning && !previous.warning) play('warn');
+        else if (current.records.some(record => !seenRecords.has(record))) play('record');
+      }
+      current.records.forEach(record => seenRecords.add(record));
+      maxDone = Math.max(maxDone, current.done);
+      finishAnnounced ||= current.finished;
+      previous = current;
+    });
+    // Observe only feedback surfaces; apparatus animation updates every frame.
+    for (const node of [document.querySelector('#recordBody,#dataBody,#dataDock tbody,#dataDrawer tbody'), document.querySelector('#dots,#progress,.progress-dots'), lamp, stage.querySelector('#modeTag,#modeChip'), document.querySelector('#doneMask,#doneModal,.modal-mask')].filter(Boolean)) {
+      feedbackChanges.observe(node, { subtree:true, childList:true, characterData:true, attributes:true, attributeFilter:['class','style'] });
+    }
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', mount, { once:true });
+  else mount();
+})();
+</script>
+  <div id="app">
+  <div class="theme-spectrum-row">
+  <div class="theme-toolbar">
+    <button class="theme-toggle" id="themeToggle" type="button" data-theme-module="pilot-v1" aria-label="切换到白天模式" aria-pressed="false" title="切换到白天模式">
+      <svg class="theme-icon theme-icon-sun" viewBox="0 0 24 24" aria-hidden="true">
+        <circle cx="12" cy="12" r="4"></circle>
+        <path d="M12 2v2M12 20v2M4.93 4.93l1.42 1.42M17.65 17.65l1.42 1.42M2 12h2M20 12h2M4.93 19.07l1.42-1.42M17.65 6.35l1.42-1.42"></path>
+      </svg>
+      <svg class="theme-icon theme-icon-moon" viewBox="0 0 24 24" aria-hidden="true">
+        <path d="M21 12.8A9 9 0 1 1 11.2 3 7 7 0 0 0 21 12.8Z"></path>
+      </svg>
+    </button>
+  </div>
+  <div id="spectrum"></div>
+  </div>
+
+  <div class="task-card" id="taskCard">
+    <div class="task-step" id="taskStep">关卡 1 / 3</div>
+    <div class="task-text">
+      <div id="taskText">TASK_1_TEXT</div>
+      <div class="task-hint" id="taskHint">TASK_1_HINT</div>
+    </div>
+    <div class="progress-dots" id="dots"></div>
+  </div>
+
+  <div class="quiz-card" id="quizCard" aria-live="polite" hidden>
+    <div class="quiz-prompt">
+      <span aria-hidden="true">🧠</span>
+      <span id="quizText">完成观察后显示结论小测。</span>
+    </div>
+    <div class="quiz-row" id="quizRow"></div>
+  </div>
+
+  <main id="stage" aria-label="物理实验台">
+    <div class="hud" id="hud">
+      <span class="tag mode-strip" id="modeTag">模式：闯关模式 · 关卡 1/3</span>
+      <span class="tag" id="statusTag">状态：待操作</span>
+    </div>
+    <button class="hint-lamp" id="hintLamp" type="button" data-stage-hint="page" aria-label="查看提示" aria-controls="hintPop" aria-expanded="false">💡</button>
+    <div class="hint-pop" id="hintPop" role="status"></div>
+    <section data-task-observations id="projectileSettings" class="actions" aria-label="实验器材设置">
+      <div id="freeTools" hidden><label>探索装置<select id="sceneSelect"><option value="dual">双球同步释放</option><option value="trace">斜槽描迹测量</option></select></label><label id="traceViewLabel" hidden>操作视图<select id="traceViewSelect"><option value="apparatus">装置 · 调节与采点</option><option value="measure">量尺 · 读数与分析</option></select></label></div>
+      <div id="dualTools"><label>共同高度（球底离地）<select id="heightSelect"><option value="0.2">20 cm</option><option value="0.3" selected>30 cm</option><option value="0.4">40 cm</option></select></label></div>
+      <div id="traceTools" hidden><label>释放位置（课件标定初速）<select id="markSelect"><option value="0">刻线Ⅰ · 0.4 m/s</option><option value="1" selected>刻线Ⅱ · 0.5 m/s</option><option value="2">刻线Ⅲ · 0.7 m/s</option></select></label><div class="pair"><button id="tiltBtn">N：向纸侧倾 ✓</button><button id="paperBtn">复写纸：就位 ✓</button></div></div>
+      <button id="prepareBtn">重新放球</button>
+      <div id="measureSelection" hidden><label>量哪一段<select id="measureSelect"><option value="0">累计 y₁：O → P₁</option><option value="1">累计 y₂：O → P₂</option><option value="2">累计 y₃：O → P₃</option><option value="3">累计 y₄：O → P₄</option><option value="4">相邻 Δx₁：O → P₁</option><option value="5">相邻 Δx₂：P₁ → P₂</option><option value="6">相邻 Δx₃：P₂ → P₃</option><option value="7">相邻 Δx₄：P₃ → P₄</option></select></label></div>
+    </section>
+    <div class="lab-area" id="labArea">
+      <svg id="scene" role="img" aria-label="可操作的双球释放与斜槽描迹实验装置"></svg>
+    </div>
+
+    <div class="mobile-tabs" id="mobileTabs" role="group" aria-label="实验数据面板切换">
+      <button class="mobile-tab active" id="experimentTab" type="button" aria-controls="controlDock" aria-expanded="true">实验面板</button>
+      <button class="mobile-tab" id="dataTab" type="button" aria-controls="dataDock" aria-expanded="false">数据面板<b class="unread" id="dataTabBadge" hidden></b></button>
+    </div>
+
+    <section class="dock drawer control collapsed" id="controlDock" aria-label="实验面板">
+      <div class="dock-header">
+        <span>实验面板</span>
+        <button id="controlToggleBtn" type="button">收起</button>
+      </div>
+      <div class="dock-body">
+        <div class="actions">
+
+
+
+<button id="runBtn" class="primary">确认观察</button>
+<div id="measureTools" hidden><label>尺读数 / cm（估读到0.01 cm）<input id="readingInput" type="number" step="0.01" min="0" max="50" inputmode="decimal" placeholder="读尺后输入" /></label><div class="pair"><button id="recordBtn">记录读数</button><button id="analyzeBtn" class="primary">分析结论</button></div></div>
+<p id="analysisText" hidden></p></div>
+        <button class="sheet-close" id="controlSheetCloseBtn" type="button" aria-label="收起实验面板" title="收起">⌄</button>
+      </div>
+    </section>
+
+    <section class="dock drawer data collapsed" id="dataDock" aria-label="数据面板">
+      <div class="dock-header">
+        <span>数据面板 <b class="unread" id="unreadBadge" hidden></b></span>
+        <button id="dataToggleBtn" type="button" aria-controls="dataDock" aria-expanded="false">展开</button>
+      </div>
+      <div class="dock-body">
+        <div id="dataContent" class="empty">暂无记录。</div>
+        <button class="sheet-close" id="dataSheetCloseBtn" type="button" aria-label="收起数据面板" title="收起">⌄</button>
+      </div>
+    </section>
+
+    <div id="demoCursor" hidden></div><div id="sceneReadout" aria-live="polite"></div><div class="checkmark" id="checkmark"><div></div></div>
+  </main>
+
+  <div class="toolbar">
+    <button id="resetBtn">重置关卡</button>
+    <button id="autoDemoBtn">演示模式</button>
+    <button id="freeBtn">自由模式</button>
+  </div>
+
+  <div class="toast" id="toast">提示</div>
+
+  <div class="modal-mask" id="doneMask">
+    <div class="modal">
+      <h3>实验完成</h3>
+      <p>你已用两套装置分别探究平抛运动的两个分运动。</p>
+      <button id="okBtn" class="ok">OK</button>
+    </div>
+  </div>
+
+  <div class="explanation">
+    <h2>实验名：探究平抛运动的特点</h2>
+    <ul>
+      <li><b>操作与观察：</b>拉回小锤敲击金属片，同步释放两球，改变击打力度与共同高度；再调竖直背景板、调平斜槽末端，从同一刻线静止释放小球，改变挡板 N 高度，压纸留下轨迹点。</li><li><b>测量方法：</b>O 取斜槽出口处球心的投影。用毫米尺分别测累计 y 和相邻 Δx；尺量程 0–50 cm、分度 1 mm，估读到 0.01 cm。先用累计高度判断时间间隔，再比较水平段长。</li><li><b>仿真条件：</b>忽略空气阻力，g = 9.8 m/s²，动画为 4 倍慢放。高度、初速与测量容差是课件参数，滚行采用标定出口速度；显示耗时不是秒表实测。</li>
+      <li id="verticalConclusion" hidden><b>竖直结论：</b>同高同步释放两球，在不同力度与高度下仍同时落地，支持平抛的竖直分运动是自由落体。双球实验不能单独证明水平匀速。</li><li id="horizontalConclusion" hidden><b>水平结论：</b>累计 y 约为 1:4:9:16，对应从 O 起等时间间隔；相邻 Δx 在读尺误差范围内近似相等，支持水平匀速。相邻竖直间距的比例是 1:3:5:7。</li>
+    </ul>
+  </div>
+  </div>
+
+  <!-- Runtime bundle slot: inline files selected from assets/runtime/manifest.js here. -->
+  <script id="physicsRuntimeBundle">
+    
+  </script>
+
+  <script id="projectilePhysicsModel">(function(root,factory){const api=factory();if(typeof module==='object'&&module.exports)module.exports=api;else root.ProjectilePhysics=api;})(globalThis,function(){
+'use strict';
+const G=9.8,R=.005,SLOW=4,HEIGHTS=[2,8,18,32],SPEEDS=[.4,.5,.7],MARKS=[.60,.35,.10];
+const clone=x=>JSON.parse(JSON.stringify(x)),clamp=(v,a,b)=>Math.max(a,Math.min(b,v)),finite=Number.isFinite;
+const ok=(extra={})=>({ok:true,...extra}),fail=reason=>({ok:false,reason});
+// Ball-center path; the contact surface is offset by the common normal.
+function chute(q){q=clamp(q,0,1);const u=Math.max(0,1-q/.8),dx=.14,dy=.175*u,n=Math.hypot(dx,dy);return{x:-.14*(1-q),y:-.07*u*u,nx:dy/n,ny:-dx/n};}
+function arc(start){let length=0,p=chute(start);const a=[{q:start,s:0}];for(let k=1;k<=100;k++){const q=start+(1-start)*k/100,next=chute(q);length+=Math.hypot(next.x-p.x,next.y-p.y);a.push({q,s:length});p=next;}return{length,a};}
+function atDistance(table,d){const i=table.a.findIndex(p=>p.s>=d);if(i<0)return 1;if(i===0)return table.a[0].q;const a=table.a[i-1],b=table.a[i];return a.q+(b.q-a.q)*(d-a.s)/(b.s-a.s);}
+function initial(){return{mode:'guided',currentTask:0,completed:false,subExperiment:'dual',phase:'ready',running:false,runId:0,nextId:1,h:.3,strength:1,v0:.9,t:0,elapsed:0,pull:0,impact:false,releaseAt:null,landAt:null,xA:0,y:0,dualRecords:[],boardAngle:5,exitAngle:4,boardChecked:false,exitChecked:false,boardTouched:false,exitTouched:false,releaseMark:1,nHeight:2,nTilt:true,paper:true,groupId:null,groups:[],trace:null,q:MARKS[1],ballPlace:'tray',pending:null,events:[],analysis:null,readings:[],measureIndex:0,ruler:{zero:1,cursor:0,zeroMoved:false,cursorMoved:false},lastMessage:''};}
+function create(saved){let s=saved?clone(saved):initial();const snapshot=()=>clone(s),invalidate=()=>{s.analysis=null;s.completed=false;};
+ const group=()=>s.groups.find(g=>g.id===s.groupId);
+ const config=()=>({mode:s.mode,g:G,r:R,releaseMark:s.releaseMark,v0:SPEEDS[s.releaseMark],boardAngle:s.boardAngle,exitAngle:s.exitAngle,boardChecked:s.boardChecked,exitChecked:s.exitChecked,nTilt:s.nTilt,paper:s.paper});
+ const key=()=>JSON.stringify([s.mode,s.releaseMark,SPEEDS[s.releaseMark],s.boardAngle,s.exitAngle,G,R]);
+ function ensureGroup(){const k=key();let g=group();if(!g||g.key!==k){g={id:s.nextId++,key:k,conditions:config(),points:[]};s.groups.push(g);s.groupId=g.id;}return g;}
+ function selectedPoints(){const g=group();return HEIGHTS.map(h=>g?.points.find(p=>Math.abs(p.y-h)<.051&&p.valid));}
+ function measurement(index=s.measureIndex){const points=selectedPoints(),i=index%4,p=points[i];if(!p)return null;const vertical=index<4,prev=i?points[i-1]:{id:'O',x:0,y:0};if(!prev)return null;return{index,i,kind:vertical?'y':'dx',start:vertical?0:prev.x,end:vertical?p.y:p.x,expected:vertical?p.y:p.x-prev.x,from:vertical?'O':prev.id,to:p.id,groupId:s.groupId};}
+ function prepare(){s.running=false;s.phase='ready';s.t=0;s.elapsed=0;s.impact=false;s.pull=0;s.releaseAt=null;s.landAt=null;s.xA=0;s.y=0;s.trace=null;s.pending=null;s.ballPlace='tray';s.q=MARKS[s.releaseMark];s.runId++;return ok();}
+ function configure(name,value){if(s.running)return fail('先等待当前运动停止');
+  if(name==='h'){if(![.2,.3,.4].includes(value))return fail('共同高度只能选20、30、40 cm');s.h=value;prepare();}
+  else if(name==='releaseMark'){if(![0,1,2].includes(value))return fail('请选择有效释放刻线');s.releaseMark=value;prepare();s.groupId=null;invalidate();}
+  else if(name==='boardAngle'||name==='exitAngle'){if(!finite(value)||Math.abs(value)>12)return fail('调节角度超出范围');s[name]=Math.abs(value)<=.5?0:value;s[name==='boardAngle'?'boardChecked':'exitChecked']=false;s[name==='boardAngle'?'boardTouched':'exitTouched']=true;s.groupId=null;invalidate();}
+  else if(name==='nHeight'){if(!finite(value)||value<1||value>34)return fail('挡板范围为1–34 cm');s.nHeight=Math.round(value*10)/10;}
+  else if(name==='nTilt'||name==='paper'){s[name]=!!value;invalidate();}
+  else return fail('未知器材调节');return ok();
+ }
+ function checkBoard(){s.boardChecked=s.boardTouched&&s.boardAngle===0;return s.boardChecked?ok():fail('拖动板下端蓝色手柄，使板边与铅垂线平行');}
+ function strike(pull){if(s.running)return fail('等待两球落地');if(!(pull>.04))return fail('向左拉回小锤，再松手');prepare();s.pull=clamp(pull,0,1);s.strength=pull<.34?0:pull<.72?1:2;s.v0=[.6,.9,1.2][s.strength];s.phase='striking';s.running=true;return ok();}
+ function testExit(){if(s.running)return fail('小球仍在运动');s.ballPlace='exit';s.q=1;if(!s.exitTouched||s.exitAngle!==0){s.exitChecked=false;s.phase='invalid';return fail('末端未调水平，小球不能保持静止');}s.elapsed=0;s.phase='testing';s.running=true;return ok();}
+ function release(mark){if(s.running)return fail('小球仍在运动');if(![0,1,2].includes(mark))return fail('请放在一条释放刻线后松手');if(mark!==s.releaseMark){s.releaseMark=mark;s.groupId=null;invalidate();}
+  if(!s.boardChecked||s.boardAngle!==0)return fail('背景板尚未用铅垂线检查竖直');if(!s.exitChecked||s.exitAngle!==0)return fail('先调平末端并放球检查静止');
+  const g=ensureGroup();s.runId++;s.t=0;s.elapsed=0;s.pending=null;s.q=MARKS[mark];s.ballPlace='chute';s.phase='rolling';s.running=true;const path=arc(s.q);s.trace={runId:s.runId,groupId:g.id,conditions:config(),nHeight:s.nHeight,mark,fromRest:true,v0:SPEEDS[mark],path,rollDuration:2*path.length/SPEEDS[mark],events:['released-from-rest'],x:chute(s.q).x,y:chute(s.q).y,v:0};invalidate();return ok();
+ }
+ function advance(displayDt){if(!s.running||!finite(displayDt)||displayDt<0)return;const dt=displayDt/SLOW;s.elapsed+=displayDt;
+  if(s.phase==='striking'){if(s.elapsed>=.32){s.phase='dual-flight';s.impact=true;s.releaseAt={A:0,B:0};s.t=0;s.elapsed=0;s.events.push({runId:s.runId,event:'hammer-C-contact'});}return;}
+  if(s.phase==='dual-flight'){s.t=Math.min(Math.sqrt(2*s.h/G),s.t+dt);s.y=G*s.t*s.t/2;s.xA=s.v0*s.t;if(s.t>=Math.sqrt(2*s.h/G)){s.y=s.h;s.phase='landed';s.running=false;s.landAt={A:s.t,B:s.t};const r={id:s.nextId++,mode:s.mode,runId:s.runId,g:G,r:R,h:s.h,strength:s.strength,v0:s.v0,releaseAt:clone(s.releaseAt),landAt:clone(s.landAt),xA:s.xA,y:s.y,observation:'同时落地'};s.dualRecords.push(r);s.lastMessage='两球同时落地';}return;}
+  if(s.phase==='testing'){if(s.elapsed>=.85){s.running=false;s.exitChecked=true;s.phase='tested';s.lastMessage='球在水平末端保持静止';}return;}
+  const tr=s.trace;if(!tr)return;
+  if(s.phase==='rolling'){s.t=Math.min(tr.rollDuration,s.t+dt);const f=s.t/tr.rollDuration;s.q=atDistance(tr.path,tr.path.length*f*f);const p=chute(s.q);tr.x=p.x;tr.y=p.y;tr.v=tr.v0*f;if(f>=1){s.phase='trace-flight';s.t=0;s.elapsed=0;tr.x=0;tr.y=0;tr.v=tr.v0;tr.events.push('horizontal-exit');}return;}
+  if(s.phase==='trace-flight'){const hit=Math.sqrt(2*tr.nHeight/100/G);s.t=Math.min(hit,s.t+dt);tr.x=tr.v0*s.t;tr.y=G*s.t*s.t/2;if(s.t>=hit){tr.y=tr.nHeight/100;s.phase='N-contact';s.elapsed=0;tr.events.push('N-contact');s.pending={x:tr.x*100,y:tr.y*100,t:s.t};}return;}
+  if(s.phase==='N-contact'&&s.elapsed>=.28){if(!tr.conditions.nTilt){s.running=false;s.phase='invalid';s.lastMessage='N未向纸侧倾，未压纸留点';return;}s.phase='paper-contact';s.elapsed=0;tr.events.push('guided-toward-paper');return;}
+  if(s.phase==='paper-contact'&&s.elapsed>=.34){s.running=false;if(!tr.conditions.paper){s.phase='invalid';s.lastMessage='复写纸未就位，未产生印点';return;}s.phase='marked';tr.events.push('paper-contact','marked');let g=s.groups.find(a=>a.id===tr.groupId);if(g&&g.conditions.mode!==s.mode){g=ensureGroup();tr.groupId=g.id;tr.conditions={...tr.conditions,mode:s.mode};}if(g&&s.pending){g.points.push({id:s.nextId++,runId:tr.runId,groupId:g.id,...s.pending,valid:true,conditions:clone(tr.conditions),nHeight:tr.nHeight,fromRest:tr.fromRest,events:clone(tr.events)});s.pending=null;s.lastMessage='压纸留下一个新印点';}return;}
+ }
+ function compareDual(){const a=s.dualRecords.filter(r=>r.mode===s.mode);return a.length>=3&&a.some(p=>a.some(q=>p.h===q.h&&p.strength!==q.strength))&&a.some(p=>a.some(q=>p.strength===q.strength&&p.h!==q.h));}
+ function check(index=s.currentTask){if(index===0)return s.dualRecords.some(r=>r.mode===s.mode);if(index===1)return compareDual();if(index===2)return s.boardChecked&&s.exitChecked;if(index===3)return selectedPoints().every(Boolean);return !!s.analysis?.valid;}
+ function confirm(){if(s.mode==='free')return ok();if(!check())return fail(['先拖锤并观察两球落地','需要同高换力度、同力度换高度，共至少3条观察','先调竖直、调水平，再实放小球检验','同一释放条件下收齐2、8、18、32 cm四个印点','完成8项尺读数再分析'][s.currentTask]);if(s.currentTask<4){s.currentTask++;if(s.currentTask===2){prepare();s.subExperiment='trace';}if(s.currentTask===4)selectMeasure(0);return ok({advanced:true});}s.completed=true;return ok({completed:true});}
+ function selectMeasure(index){if(!Number.isInteger(index)||index<0||index>7)return fail('无效测量项');s.measureIndex=index;const m=measurement();s.ruler={zero:(m?.start||0)+1,cursor:(m?.end||3)-1.3,zeroMoved:false,cursorMoved:false};invalidate();return ok();}
+ function moveRuler(which,value){if(!finite(value))return fail('尺位置无效');if(which==='zero'){const m=measurement();s.ruler.zero=m&&Math.abs(value-m.start)<.16?m.start:clamp(value,-5,50);s.ruler.zeroMoved=true;}else if(which==='cursor'){s.ruler.cursor=clamp(value,-5,55);s.ruler.cursorMoved=true;}else return fail('未知尺部件');invalidate();return ok();}
+ function recordReading(value){invalidate();const m=measurement(),r=s.ruler;if(!m)return fail('先获得对应的有效印点');if(group()?.conditions.mode!==s.mode)return fail('历史组只读；请在当前模式重新采集');if(!finite(value)||value<=0||value>50)return fail('输入0–50 cm内的有限正数');if(!r.zeroMoved||Math.abs(r.zero-m.start)>.05)return fail('先拖尺零线，对准本段起点');if(!r.cursorMoved||Math.abs(r.cursor-m.end)>.05)return fail('再拖读线对准终点；可在放大窗细调');if(Math.abs(value-(r.cursor-r.zero))>.05||Math.abs(value-m.expected)>.05)return fail('读数与毫米尺不符，请估读到0.01 cm');const row={id:s.nextId++,mode:s.mode,groupId:s.groupId,index:m.index,kind:m.kind,from:m.from,to:m.to,value,zero:r.zero,cursor:r.cursor,division:.1,estimated:.01,tolerance:.05};s.readings.push(row);return ok({row:clone(row)});}
+ function readings(){return Array.from({length:8},(_,index)=>s.readings.filter(r=>r.groupId===s.groupId&&r.mode===s.mode&&r.index===index).at(-1));}
+ function analyze(){invalidate();const pts=selectedPoints();if(!s.boardChecked||!s.exitChecked||s.boardAngle||s.exitAngle||!s.nTilt||!s.paper)return fail('装置调校条件已改变，重新检查后采集');if(!pts.every(Boolean))return fail('同组四个不同目标高度的印点尚未齐全');if(pts.some(p=>!p.valid||!p.fromRest||!p.events.includes('paper-contact')||p.groupId!==s.groupId))return fail('印点条件或接触链无效');const rows=readings();if(!rows.every(Boolean))return fail('还需记录四个累计y及四段相邻Δx，共8项');if(rows.some((r,i)=>!finite(r.value)||r.value<=0||r.value>50||r.to!==pts[i%4].id))return fail('读数无效或测量端点已改变');const y=rows.slice(0,4).map(r=>r.value),dx=rows.slice(4).map(r=>r.value);const ratio=y.every((v,i)=>Math.abs(v-(i+1)**2*y[0])<=((i+1)**2+1)*.05+1e-10),range=Math.max(...dx)-Math.min(...dx);if(!ratio)return fail('累计高度不符合1:4:9:16，请检查O与读尺');if(range>.1+1e-10)return fail('相邻水平位移差异超出0.10 cm，请检查读尺与释放条件');s.analysis={valid:true,groupId:s.groupId,readingIds:rows.map(r=>r.id),y,dy:y.map((v,i)=>v-(y[i-1]||0)),dx,range,t:y.map(v=>Math.sqrt(2*v/100/G)),text:'累计y约为1:4:9:16，得到等时间间隔；四段Δx在本课件读尺误差范围内近似相等，支持水平方向做匀速直线运动。'};return ok({analysis:clone(s.analysis)});}
+ function removePoint(id){const g=group();if(!g)return fail('没有当前轨迹');g.points=g.points.filter(p=>p.id!==id);invalidate();return ok();}
+ function selectGroup(id){if(s.running)return fail('等待本次运动结束');const g=s.groups.find(g=>g.id===id&&g.conditions.mode===s.mode);if(!g)return fail('请选择当前模式的轨迹组');s.groupId=g.id;s.releaseMark=g.conditions.releaseMark;invalidate();selectMeasure(0);return ok();}
+ function switchScene(scene){if(s.mode!=='free')return fail('完成当前关卡后切换装置');if(!['dual','trace'].includes(scene))return fail('未知装置');prepare();s.subExperiment=scene;return ok();}
+ function setMode(mode){s.mode=mode;}
+ function restore(saved){s=clone(saved);}
+ return{snapshot,configure,checkBoard,strike,testExit,release,advance,prepare,check,confirm,compareDual,selectedPoints:()=>clone(selectedPoints()),measurement:()=>clone(measurement()),selectMeasure,moveRuler,recordReading,readings:()=>clone(readings()),analyze,removePoint,selectGroup,switchScene,setMode,restore,invalidate};
+}
+return Object.freeze({G,R,SLOW,HEIGHTS,SPEEDS,MARKS,chute,arc,create});
+});
+</script><script id="projectileLabApp">(()=>{
+'use strict';
+const M=ProjectilePhysics,$=s=>document.querySelector(s),copy=x=>JSON.parse(JSON.stringify(x)),clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+const stage=$('#stage'),svg=$('#scene'),control=$('#controlDock'),data=$('#dataDock'),lab=M.create();
+const ui={free:false,auto:false,paused:false,autoRun:0,drag:null,entry:null,traceView:'apparatus',freeArchive:[],warning:false,status:'拉回小锤后松手',unread:0,lastCount:0,frame:0,previous:0,view:null,cursor:null,input:'',panelKey:'',dataKey:'',hint:false,doneDismissed:false,toastTimer:0,checkTimer:0};
+const AUTO_DEMO_TIMING={cursorPress:220,panelReveal:180,buttonAim:360,dragSoft:720,actionMotion:820,observePrimary:780,observeSecondary:760,recordConfirm:420,stepTransition:460,analysisLead:620,actionSettle:120};
+const tasks=[
+ ['用一次锤击，同步释放两球','向左拉回小锤并松手，观察两球落地。','拖动锤头向左拉回，再松手。锤头碰到固定的弹性金属片 C 后，A 水平抛出、B 从静止下落。落地后在任务卡确认观察。'],
+ ['改变力度与共同高度，重复比较','同高换力度，再保持力度改变高度。','保留第一条观察。重新放球后改变拉锤距离；再改变共同高度，并使用相同力度。至少三次形成两组控制变量对比。'],
+ ['调竖直、调水平，并实放小球检验','拖蓝色手柄，再把小球放到出口 O。','先拖背景板下端手柄，使板边与固定铅垂线平行；再拖斜槽 M 的蓝色调平手柄到水平。把小球拖到末端 O，松手检查是否静止。O 是球心投影，不是球底。'],
+ ['同一位置释放，改变挡板 N 留四点','N 调到累计 y＝2、8、18、32 cm。','沿右侧导轨上下拖 N；高度以出口球心 O 向下累计。把小球拖回同一释放刻线，松手从静止滚下。球碰 N 后被引向复写纸，压纸才留下印点；飞行时不擦纸。'],
+ ['读毫米尺，比较等时间的水平位移','测四个累计 y，再测四段相邻 Δx。','在实验台选择测量项。下方量尺台把端点沿所选方向投影到尺上：先拖尺零线对齐左起点，再拖橙色读线对准右终点，可在放大窗细调。估读并输入读数，记录八项后分析。']
+];
+function notify(message,error=false){ui.status=message;if(!ui.free&&error)ui.warning=true;$('#toast').textContent=message;$('#toast').classList.toggle('error',error);$('#toast').classList.add('show');clearTimeout(ui.toastTimer);ui.toastTimer=setTimeout(()=>$('#toast').classList.remove('show'),1800);renderUI();}
+function result(r){if(!r.ok)notify(r.reason,true);else{ui.warning=false;renderUI();}return r.ok;}
+function counts(s){return s.dualRecords.length+s.groups.reduce((n,g)=>n+g.points.length,0)+s.readings.length;}
+function pointCount(){return lab.snapshot().groups.reduce((n,g)=>n+g.points.length,0);}
+function sound(kind='tap'){window.labSoundBus?.play?.(kind);}
+function openPanel(panel,open){if(open&&stage.clientWidth<=720)(panel===control?data:control).classList.add('collapsed');panel.classList.toggle('collapsed',!open);if(panel===data&&open)ui.unread=0;syncPanels();}
+function syncPanels(){const c=!control.classList.contains('collapsed'),d=!data.classList.contains('collapsed');$('#experimentTab').classList.toggle('active',c);$('#dataTab').classList.toggle('active',d);$('#experimentTab').setAttribute('aria-expanded',String(c));$('#dataTab').setAttribute('aria-expanded',String(d));$('#controlToggleBtn').textContent=c?'收起':'展开';$('#dataToggleBtn').textContent=d?'收起':'展开';$('#mobileTabs').classList.toggle('attached',stage.clientWidth<=720&&d);$('#dataToggleBtn').setAttribute('aria-expanded',String(d));for(const n of [$('#unreadBadge'),$('#dataTabBadge')]){n.hidden=!ui.unread;n.textContent=String(ui.unread);}}
+function panelSnapshot(){return [control,data].map(p=>({id:p.id,collapsed:p.classList.contains('collapsed'),style:p.getAttribute('style'),moved:p.dataset.moved,anchor:p.dataset})).map(x=>({...x,anchor:{...x.anchor}}));}
+function isMeasuring(s=lab.snapshot()){return s.subExperiment==='trace'&&(ui.free?ui.traceView==='measure':s.currentTask===4);}
+function capturePanelRuntime(){const detail={value:null};document.dispatchEvent(new CustomEvent('projectile:panels-capture',{detail}));return copy(detail.value);}
+function captureEntry(){return{physical:lab.snapshot(),view:{traceView:isMeasuring()?'measure':'apparatus',status:ui.status,warning:ui.warning,unread:ui.unread,lastCount:ui.lastCount,input:$('#readingInput').value,hint:Boolean($('#currentTaskHint:not([hidden])')),done:$('#doneMask').style.display,doneDismissed:ui.doneDismissed,panelRuntime:capturePanelRuntime(),panels:panelSnapshot()}};}
+function restoreEntry(free){const e=ui.entry;if(!e)return;stopGesture();lab.restore(e.physical);lab.setMode(free?'free':'guided');ui.traceView=e.view.traceView;ui.status=e.view.status;ui.warning=e.view.warning;ui.unread=e.view.unread;ui.lastCount=counts(lab.snapshot());ui.input=e.view.input;$('#readingInput').value=e.view.input;ui.hint=e.view.hint;if($('#currentTaskHint')&&Boolean($('#currentTaskHint:not([hidden])'))!==ui.hint)$('#hintLamp').click();ui.doneDismissed=e.view.doneDismissed;$('#doneMask').style.display=free?'none':e.view.done;for(const p of e.view.panels){const n=$('#'+p.id);n.classList.toggle('collapsed',p.collapsed);if(p.style===null)n.removeAttribute('style');else n.setAttribute('style',p.style);if(p.moved===undefined)delete n.dataset.moved;else n.dataset.moved=p.moved;for(const [k,v]of Object.entries(p.anchor))n.dataset[k]=v;}ui.previous=performance.now();ui.dataKey='';ui.panelKey='';renderUI();draw();syncPanels();document.dispatchEvent(new CustomEvent('projectile:panels-restore',{detail:{value:e.view.panelRuntime,free}}));}
+function setFree(on){if(ui.auto)return;if(on){ui.entry=captureEntry();ui.traceView=ui.entry.view.traceView;stopGesture();ui.free=true;lab.setMode('free');ui.status='自由探索';$('#doneMask').style.display='none';}else{ui.freeArchive.push(lab.snapshot());ui.free=false;restoreEntry(false);ui.entry=null;}ui.panelKey='';renderUI();draw();}
+function stopGesture(){ui.drag=null;ui.cursor=null;$('#demoCursor').hidden=true;}
+function reset(user=true){ui.autoRun++;ui.auto=false;ui.paused=false;stopGesture();clearTimeout(ui.toastTimer);clearTimeout(ui.checkTimer);$('#toast').classList.remove('show');$('#checkmark').classList.remove('active');$('#doneMask').style.display='none';lab.restore(M.create().snapshot());ui.free=false;ui.entry=null;ui.traceView='apparatus';ui.warning=false;ui.status='拉回小锤后松手';ui.unread=0;ui.lastCount=0;ui.input='';$('#readingInput').value='';ui.dataKey='';ui.panelKey='';ui.hint=false;if($('#currentTaskHint:not([hidden])'))$('#hintLamp').click();if(user){openPanel(control,false);openPanel(data,false);}ui.previous=performance.now();renderUI();draw();}
+function allowed(internal=false){return !ui.auto||internal;}
+function confirm(internal=false){if(!allowed(internal))return;const before=lab.snapshot().currentTask,r=lab.confirm();if(!result(r))return;const s=lab.snapshot();if(s.currentTask!==before){ui.status=tasks[s.currentTask][1];ui.panelKey='';$('#checkmark').classList.add('active');clearTimeout(ui.checkTimer);ui.checkTimer=setTimeout(()=>$('#checkmark').classList.remove('active'),520);}if(s.completed){$('#doneMask').style.display='flex';ui.doneDismissed=false;}renderUI();draw();}
+function measureRecord(internal=false){if(!allowed(internal))return;const raw=$('#readingInput').value,r=lab.recordReading(raw.trim()===''?NaN:Number(raw));if(result(r)){ui.status='读数已保存；选择下一测量项';renderRecords();renderUI();}}
+function analyze(internal=false){if(!allowed(internal))return;const r=lab.analyze();if(result(r)){if(!ui.free)confirm(internal);ui.status='根据记录完成比较';openPanel(data,true);}renderUI();draw();}
+function renderUI(){const s=lab.snapshot(),t=tasks[s.currentTask];$('#taskStep').textContent=`关卡 ${s.currentTask+1} / 5`;$('#taskText').textContent=t[0];$('#taskHint').textContent=t[1];$('#taskCard').classList.toggle('free-mode',ui.free);$('#taskCard').dataset.mode=ui.free?'free':'challenge';$('#dots').innerHTML=tasks.map((_,i)=>`<span class="dot ${i<s.currentTask||s.completed?'done':i===s.currentTask?(ui.warning&&!ui.free?'warn':'active'):''}"></span>`).join('');$('#modeTag').textContent=ui.auto?(ui.paused?'演示模式 · 已暂停':'演示模式 · 自动运行'):ui.free?'自由模式 · 自主探索':s.completed?'闯关模式 · 已通关':`闯关模式 · 关卡 ${s.currentTask+1}/5`;$('#statusTag').textContent='状态：'+(ui.paused?'演示已暂停':ui.status);
+ $('#resetBtn').textContent=ui.auto?(ui.paused?'继续演示':'暂停演示'):ui.free?'重置操作':'重置关卡';$('#autoDemoBtn').textContent=ui.auto?'退出演示':'演示模式';$('#autoDemoBtn').disabled=ui.free;$('#freeBtn').textContent=ui.free?'退出自由模式':'自由模式';$('#freeBtn').disabled=ui.auto;
+ $('#hintPop').textContent=ui.free?'自由探索：可切换装置和操作视图；重置恢复入口、退出回原关卡。'+tasks[s.subExperiment==='dual'?0:isMeasuring(s)?4:!s.boardChecked||!s.exitChecked?2:3][2]:t[2];
+ const measure=isMeasuring(s);
+ $('#freeTools').hidden=!ui.free;$('#traceViewLabel').hidden=s.subExperiment!=='trace';$('#traceViewSelect').value=ui.traceView;$('#dualTools').hidden=s.subExperiment!=='dual';$('#traceTools').hidden=s.subExperiment!=='trace';$('#measureTools').hidden=!measure;$('#measureSelection').hidden=!measure;$('#prepareBtn').hidden=measure&&!ui.free;$('#runBtn').hidden=s.currentTask===4||ui.free;
+ $('#runBtn').textContent=s.currentTask<2?'确认观察':s.currentTask===2?'确认装置检查':'完成描迹，开始量尺';$('#heightSelect').value=String(s.h);$('#markSelect').value=String(s.releaseMark);$('#sceneSelect').value=s.subExperiment;$('#measureSelect').value=String(s.measureIndex);$('#tiltBtn').textContent=s.nTilt?'N：向纸侧倾 ✓':'N：未向纸侧倾';$('#paperBtn').textContent=s.paper?'复写纸：就位 ✓':'复写纸：未就位';
+ for(const id of ['heightSelect','markSelect','sceneSelect','traceViewSelect','tiltBtn','paperBtn','prepareBtn','runBtn','measureSelect','readingInput','recordBtn','analyzeBtn'])$('#'+id).disabled=ui.auto;
+ $('#analysisText').hidden=!s.analysis;$('#analysisText').textContent=s.analysis?.text||'';$('#verticalConclusion').hidden=!lab.compareDual()&&!s.completed;$('#horizontalConclusion').hidden=!s.analysis?.valid;
+ const c=counts(s);if(c>ui.lastCount){if(data.classList.contains('collapsed'))ui.unread+=c-ui.lastCount;ui.lastCount=c;}else if(c<ui.lastCount)ui.lastCount=c;syncPanels();renderRecords();
+ const r=s.ruler,m=lab.measurement();$('#sceneReadout').textContent=s.subExperiment==='dual'?`A：平抛球　B：自由落体球　h＝${Math.round(s.h*100)} cm　4 倍慢放`:measure&&m?`尺量程 0–50 cm · 分度 1 mm · 估读 0.01 cm　已记录 ${lab.readings().filter(Boolean).length}/8 项`:`板${s.boardChecked?'已检竖直':'待调竖直'} · 末端${s.exitChecked?'静止检验通过':'待实放检验'} · N累计 y＝${s.nHeight.toFixed(1)} cm`;layout();
+}
+function pointLabel(p,i){const index=M.HEIGHTS.findIndex(y=>Math.abs(y-p.y)<.051);return index>=0?'P'+(index+1):'点'+(i+1);}
+function renderRecords(){const s=lab.snapshot(),k=JSON.stringify([s.dualRecords,s.groups,s.readings,s.analysis,s.groupId]);if(k===ui.dataKey)return;ui.dataKey=k;const row=(values,labels)=>'<tr>'+values.map((v,i)=>`<td data-label="${labels[i]}">${v}</td>`).join('')+'</tr>';let html='';if(s.dualRecords.length)html='<h4>双球观察</h4><table class="record"><thead><tr><th>高度</th><th>力度</th><th>观察</th><th>模式</th></tr></thead><tbody>'+s.dualRecords.map(r=>row([Math.round(r.h*100)+' cm',['小','中','大'][r.strength],r.observation,r.mode==='guided'?'闯关':'自由'],['高度','力度','观察','模式'])).join('')+'</tbody></table>';
+ for(const g of s.groups){html+=`<h4>轨迹组 ${g.id} · 刻线${['Ⅰ','Ⅱ','Ⅲ'][g.conditions.releaseMark]} · ${g.conditions.mode==='free'?'自由':'闯关'}</h4>`;html+=`<p class="record-caption">${g.points.length} 次压纸 · <button data-group="${g.id}">查看此组</button></p>`;if(g.points.length)html+='<table class="record"><thead><tr><th>印点</th><th>N累计y</th><th>接触</th><th>操作</th></tr></thead><tbody>'+g.points.map((p,i)=>row([pointLabel(p,i),p.nHeight.toFixed(1)+' cm','N → 纸',`<button data-remove="${p.id}" data-owner="${g.id}">删除</button>`],['印点','N累计y','留点事件','操作'])).join('')+'</tbody></table>';}
+ const readings=lab.readings();if(readings.some(Boolean))html+='<h4>当前组尺读数 / cm</h4><table class="record"><thead><tr><th>点序</th><th>累计 y</th><th>相邻 Δx</th></tr></thead><tbody>'+[0,1,2,3].map(i=>row(['P'+(i+1),readings[i]?.value.toFixed(2)||'—',readings[i+4]?.value.toFixed(2)||'—'],['点序','累计y / cm','相邻Δx / cm'])).join('')+'</tbody></table>';
+ if(s.analysis)html+=`<p class="record-caption">Δx 极差 ${s.analysis.range.toFixed(2)} cm；时间由测得的 y 推算。</p>`;$('#dataContent').innerHTML=html||'暂无记录。';}
+function layout(){
+ const box=stage.getBoundingClientRect(),hud=$('#hud').getBoundingClientRect(),settings=$('#projectileSettings');
+ const settingsTop=Math.ceil(hud.bottom-box.top+8);
+ if(settings.style.top!==settingsTop+'px')settings.style.top=settingsTop+'px';
+ const top=Math.max(91,Math.ceil(settings.getBoundingClientRect().bottom-box.top+8));
+ stage.style.setProperty('--projectile-tools-extra',Math.max(0,top-108)+'px');
+ $('#labArea').style.top=top+'px';
+ $('#labArea').style.bottom=((stage.clientWidth<=720?60:12)+$('#sceneReadout').getBoundingClientRect().height+8)+'px';
+}
+function geometry(){const s=lab.snapshot(),b=svg.getBoundingClientRect(),w=b.width,h=b.height,measure=isMeasuring(s);
+ if(s.subExperiment==='dual'){const floor=h-65,scale=Math.min((w*.60-30)/.36,(h-150)/.4),r=Math.max(w<500?7:9,scale*M.R),mx=w*.34,cy=floor-r-s.h*scale,hy=cy-42;const approach=s.phase==='striking'?clamp(s.elapsed/.32,0,1):0,contact=s.phase==='dual-flight'?13*(1-clamp((s.elapsed-.10)/.24,0,1)):13*approach;const hammerX=mx-26-(ui.drag?.tool==='hammer'?ui.drag.pull:s.phase==='striking'?s.pull*(1-approach):0)*Math.min(65,w*.18)+contact;return{w,h,scale,r,floor,mx,cy,hy,hammerX,xB:mx-30,xA:mx+18,tools:{hammer:{x:hammerX,y:hy},height:{x:w-20,y:cy}},screen:p=>({x:p.x,y:p.y})};}
+ const measureH=measure?180:0,paperBottom=h-48-measureH,scale=Math.max(220,Math.min((w-40)/.36,(paperBottom-40)/.42)),originY=40+.07*scale,left=Math.max(20,(w-.36*scale-160)/2),ox=left+.14*scale,oy=originY,r=Math.max(3.8,M.R*scale),point=p=>({x:ox+p.x*scale,y:oy+p.y*scale});
+ const boardBottom=oy+.34*scale;const boardHandle={x:ox-12+Math.tan(s.boardAngle*Math.PI/180)*(.34*scale),y:boardBottom+4};const chuteHandle={x:ox-48,y:oy+25+s.exitAngle*2};const n={x:Math.min(w-19,ox+.20*scale+28),y:oy+s.nHeight/100*scale+r};const tray={x:24,y:Math.min(boardBottom-10,oy+80)};let bp=tray;if(s.ballPlace==='exit')bp={x:ox,y:oy};if(s.trace&&(s.running||s.phase==='marked'||s.phase==='invalid'))bp=point({x:s.trace.x,y:s.trace.y});if(ui.drag?.tool==='ball')bp=ui.drag.at;
+ const measureY=h-168,ms=(w-36)/50,measureMap=v=>18+v*ms;const m=lab.measurement();const zoomCenter=s.ruler.cursor,zoomScale=(w-42)/3,zoomMap=v=>21+(v-zoomCenter+1.5)*zoomScale;const tools={board:boardHandle,exit:chuteHandle,N:n,ball:bp,ruler:{x:measureMap(s.ruler.zero),y:measureY+57},cursor:{x:measureMap(s.ruler.cursor),y:measureY+24},fine:{x:zoomMap(s.ruler.cursor),y:measureY+127}};
+ const sideX=Math.max(12,ox-.14*scale),sideY=Math.max(oy+119,boardBottom-86),sideW=Math.max(67,.14*scale-18),sideR=4,paperX=sideX+sideW-10,paperLeft=paperX-2,a={x:sideX+11,y:sideY+41},edgeB={x:paperLeft,y:sideY+46},slope=(edgeB.y-a.y)/(edgeB.x-a.x),length=Math.hypot(edgeB.x-a.x,edgeB.y-a.y),normal={x:(edgeB.y-a.y)/length,y:-(edgeB.x-a.x)/length};const centerAt=x=>({x:x+normal.x*sideR,y:a.y+(x-a.x)*slope+normal.y*sideR}),start=centerAt(a.x+4),end=centerAt(paperLeft-sideR-normal.x*sideR);const f=s.phase==='paper-contact'?clamp(s.elapsed/.34,0,1):s.phase==='marked'?1:0,sideBall={x:start.x+(end.x-start.x)*f,y:start.y+(end.y-start.y)*f};if(!['N-contact','paper-contact','marked'].includes(s.phase))sideBall.y-=s.phase==='trace-flight'?18*(1-clamp(s.trace.y/(s.trace.nHeight/100),0,1)):18;const side={x:sideX,y:sideY,w:sideW,h:78,r:sideR,a,b:edgeB,normal,start,end,ball:sideBall,paperX,paperLeft};
+ return{w,h,measure,ox,oy,r,scale,side,boardBottom,point,boardHandle,chuteHandle,n,tray,bp,tools,measureY,ms,measureMap,zoomCenter,zoomScale,zoomMap,m,marks:M.MARKS.map(q=>point(M.chute(q))),origin:{x:ox,y:oy},exitSurface:{x:ox,y:oy+r}};
+}
+const escape=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+function draw(){const s=lab.snapshot(),v=geometry();ui.view=v;if(!v.w||!v.h)return;svg.setAttribute('viewBox',`0 0 ${v.w} ${v.h}`);let out='<defs><radialGradient id="steel" cx="28%" cy="25%" r="75%"><stop stop-color="#fff"/><stop offset=".26" stop-color="#d9e9f2"/><stop offset=".7" stop-color="#849dac"/><stop offset="1" stop-color="#2c4355"/></radialGradient><linearGradient id="metal"><stop stop-color="#6d7c87"/><stop offset=".5" stop-color="#d4e1e9"/><stop offset="1" stop-color="#5d7483"/></linearGradient><linearGradient id="wood" x2="0" y2="1"><stop stop-color="#9b7452"/><stop offset="1" stop-color="#533f2b"/></linearGradient></defs>';
+ const add=(tag,a={},text='')=>{out+=`<${tag} ${Object.entries(a).map(([k,v])=>`${k}="${escape(v)}"`).join(' ')}>${escape(text)}</${tag}>`;};
+ const line=(x1,y1,x2,y2,color='#8da5b5',width=1,dash='')=>add('line',{x1,y1,x2,y2,stroke:color,'stroke-width':width,'stroke-dasharray':dash});
+ const txt=(text,x,y,fill='#bdcfdb',size=12,anchor='start')=>add('text',{x,y,fill,'font-size':size,'text-anchor':anchor,'font-family':'-apple-system,BlinkMacSystemFont,Arial,sans-serif'},text);
+ const handle=(tool,p,label,color='#6dccf1',rad=16)=>{out+=`<g data-tool="${tool}" tabindex="0" role="slider" aria-label="${label}">`;add('circle',{cx:p.x,cy:p.y,r:rad,fill:color+'25',stroke:color,'stroke-width':1.5});line(p.x-5,p.y,p.x+5,p.y,color,2);line(p.x,p.y-5,p.x,p.y+5,color,2);add('circle',{cx:p.x,cy:p.y,r:Math.max(20,rad),fill:'transparent'});out+='</g>';};
+ const ball=(p,r,label,tool)=>{out+=tool?`<g data-tool="${tool}" tabindex="0" role="button" aria-label="拖动小球到出口或释放刻线">`:'<g>';add('circle',{cx:p.x,cy:p.y,r,fill:'url(#steel)',stroke:'#d4e9f2','stroke-width':.8});line(p.x-r*.5,p.y-r*.25,p.x+r*.5,p.y+r*.25,'#406079',1);if(tool)add('circle',{cx:p.x,cy:p.y,r:20,fill:'transparent'});out+='</g>';if(label)txt(label,p.x,p.y-r-8,'#e8f4fa',12,'middle');};
+ if(s.subExperiment==='dual'){
+  const {w,h,floor,scale,r,mx,cy,hy,hammerX,xA,xB}=v;txt('双球同步释放装置',14,20,'#91bdd9',13);txt('锤头接触 C，才释放两球',14,40,'#97abbc',11);
+  add('rect',{x:12,y:floor,width:w-24,height:13,rx:2,fill:'url(#wood)'});line(12,floor,w-12,floor,'#dcc7a6',2);txt('地面',w-18,floor+29,'#a0b1bd',11,'end');
+  line(mx-6,hy-17,mx-6,floor,'#425868',9);add('rect',{x:mx-29,y:floor-4,width:53,height:7,rx:3,fill:'#71818a'});
+  const deflect=s.phase==='dual-flight'?Math.max(0,1-s.elapsed/.2)*4:0;
+  add('path',{d:`M${mx-6} ${hy-12}L${mx} ${hy-12}Q${mx+deflect} ${hy+12} ${mx} ${cy+5}L${xA-r} ${cy+5}`,fill:'none',stroke:'#e1c990','stroke-width':4});
+  const armed=!s.impact;if(armed){line(xB-9,cy+r+2,xB+9,cy+r+2,'#d8c794',4);line(xB+9,cy+r+2,mx,cy+r+2,'#9da9b0',3);}else{line(mx-8,cy+r+2,mx,cy+r+2,'#6c7479',4);}line(xA-r-2,cy+r+2,xA+r+2,cy+r+2,'#d8c794',3);
+  if(!armed){line(xB+8,cy+r+3,xB+15,cy+r+13,'#6b7880',3);}
+  txt('弹性金属片 C',mx+16,hy-18,'#e5ce93',11);line(mx+7,hy-13,mx+2,hy,'#e5ce93');
+  out+='<g data-tool="hammer" role="button" tabindex="0" aria-label="向左拉回小锤，松手敲击金属片">';line(hammerX-2,hy+2,hammerX-17,hy+49,'#bd8f60',9);line(hammerX-2,hy+2,hammerX-17,hy+49,'#e5bd88',3);add('rect',{x:hammerX-13,y:hy-10,width:26,height:20,rx:4,fill:'url(#metal)',stroke:'#c8d9e4'});add('rect',{x:hammerX-22,y:hy-18,width:44,height:74,fill:'transparent'});out+='</g>';
+  const yy=cy+s.y*scale;ball({x:xB,y:yy},r,'B');ball({x:xA+s.xA*scale,y:yy},r,'A');
+  if(s.impact){line(xB,cy,xB,yy,'#8ac8eb',1,'4 5');if(s.t>0){let path='';for(let i=0;i<=28;i++){const t=s.t*i/28;path+=`${i?'L':'M'}${xA+s.v0*t*scale},${cy+M.G*t*t/2*scale}`;}add('path',{d:path,stroke:'#ffce83',fill:'none','stroke-width':1.5,'stroke-dasharray':'4 5'});}line(xB-r-4,yy,xA+s.xA*scale+r+4,yy,'#6ed7ba55',1,'4 4');}
+  line(w-20,floor-r-.4*scale,w-20,floor-r-.2*scale,'#4f7590',2);for(const a of [.2,.3,.4]){const y=floor-r-a*scale;line(w-25,y,w-15,y,'#bdd5df');txt(Math.round(a*100)+'',w-31,y+4,'#a8c4d6',10,'end');}handle('height',v.tools.height,'拖动共同高度');txt('cm',w-20,floor-r-.2*scale+24,'#a0b5c4',10,'middle');
+  const pull=ui.drag?.tool==='hammer'?ui.drag.pull:s.pull;txt(`向左拉锤 ←　力度：${pull>.04?['小','中','大'][pull<.34?0:pull<.72?1:2]:'待拉回'}`,14,h-29,'#e1c69b',12);
+  if(s.phase==='landed'){add('ellipse',{cx:xB,cy:floor,rx:15,ry:3,fill:'#65e0b777'});add('ellipse',{cx:xA+s.xA*scale,cy:floor,rx:15,ry:3,fill:'#65e0b777'});txt('同时接地 · 两球都已停止',w/2,floor+47,'#9ee4ca',12,'middle');}
+ }else{
+  const {w,h,scale,ox,oy,r,boardBottom,point}=v;txt('M 斜槽 → 背景板描迹',12,15,'#91bdd9',12);
+  const tilt=Math.tan(s.boardAngle*Math.PI/180)*(.34*scale),right=Math.min(w-31,ox+.20*scale+8);
+  add('path',{d:`M${ox-12} ${oy-14}L${right} ${oy-14}L${right+tilt} ${boardBottom+13}L${ox-12+tilt} ${boardBottom+13}Z`,fill:'#40535c',stroke:'#71848b','stroke-width':3});
+  add('path',{d:`M${ox-5} ${oy-7}L${right-7} ${oy-7}L${right-7+tilt} ${boardBottom+7}L${ox-5+tilt} ${boardBottom+7}Z`,fill:'#ddd7c7',stroke:'#f6edd7'});
+  add('path',{d:`M${right-7} ${oy-7}l-14 0 14 15Z`,fill:'#4f667a'});txt('纸',right-13,oy+23,'#556473',10,'end');
+  line(ox-18,oy-20,ox-18,boardBottom-12,'#c9d3d8',1.2);line(ox-27,oy-20,ox-10,oy-20,'#8ba1b0',4);add('path',{d:`M${ox-18} ${boardBottom-12}l-5 10 5 8 5-8Z`,fill:'#a8b6be',stroke:'#dae7eb'});
+  if(s.boardAngle===0){line(ox,oy,ox,boardBottom,'#537382',1,'4 4');line(ox,oy,right-8,oy,'#537382',1,'4 4');txt('x →',right-8,oy-13,'#b8d1df',11,'end');txt('y ↓',ox+7,boardBottom-5,'#536c77',11);}
+  let track='';for(let i=0;i<=60;i++){const q=i/60,c=M.chute(q),a=s.exitAngle*Math.PI/180,x=c.x*Math.cos(a)-c.y*Math.sin(a),y=c.x*Math.sin(a)+c.y*Math.cos(a),p=point({x:x-M.R*c.nx,y:y-M.R*c.ny});track+=`${i?'L':'M'}${p.x},${p.y}`;}
+  for(const q of [.18,.78]){const p=point(M.chute(q));line(p.x,p.y+r+3,p.x,oy+42,'#687b88',5);add('rect',{x:p.x-11,y:oy+40,width:22,height:4,rx:2,fill:'#516574'});}
+  add('path',{d:track,fill:'none',stroke:'#354e61','stroke-width':7,'stroke-linecap':'round'});add('path',{d:track,fill:'none',stroke:'#c4d6df','stroke-width':3});
+  v.marks.forEach((p,i)=>{line(p.x-3,p.y+r+2,p.x+4,p.y+r+2,i===s.releaseMark?'#ffe393':'#b3babc',3);txt(['Ⅰ','Ⅱ','Ⅲ'][i],p.x-2,p.y-11,i===s.releaseMark?'#ffe393':'#a6b8c7',11,'middle');});
+  add('circle',{cx:ox,cy:oy,r:3,fill:'#e9a76e'});txt('O',ox+7,oy-6,'#6d4a2a',12);if(!v.measure){handle('exit',v.chuteHandle,'拖动斜槽末端调平');txt(s.exitAngle.toFixed(1)+'°',v.chuteHandle.x-22,v.chuteHandle.y+4,'#9ad9ee',10,'end');handle('board',v.boardHandle,'拖板边与铅垂线平行');}
+  line(v.n.x,oy+7,v.n.x,boardBottom+5,'#78919f',4);for(let y=2;y<=34;y+=2){const cy=oy+y/100*scale;line(v.n.x-5,cy,v.n.x+3,cy,'#c6d6dd',1);}
+  const nY=v.n.y;add('path',{d:`M${ox+3} ${nY}L${v.n.x} ${nY}L${v.n.x-8} ${nY+9}L${ox+3} ${nY+9}Z`,fill:'#b58d42',stroke:'#f5cb6a','stroke-width':1.4});line(ox+3,nY,v.n.x,nY,'#ffe6a6',2);if(!v.measure)handle('N',v.n,'上下移动挡板N','#f5ce7c',13);txt('N',v.n.x,nY+4,'#18212a',11,'middle');
+  const pts=lab.selectedPoints();const group=s.groups.find(g=>g.id===s.groupId);if(pts.every(Boolean)){let d=`M${ox},${oy}`;const arr=[{x:0,y:0},...pts.map(p=>({x:p.x/100,y:p.y/100}))];for(let i=0;i<arr.length-1;i++){const a=arr[i],b=arr[i+1],previous=arr[Math.max(0,i-1)],next=arr[Math.min(arr.length-1,i+2)],c1=point({x:a.x+(b.x-previous.x)/6,y:a.y+(b.y-previous.y)/6}),c2=point({x:b.x-(next.x-a.x)/6,y:b.y-(next.y-a.y)/6}),end=point(b);d+=`C${c1.x},${c1.y} ${c2.x},${c2.y} ${end.x},${end.y}`;}add('path',{d,fill:'none',stroke:'#945b42','stroke-width':1.7});}
+  (group?.points||[]).forEach((p,i)=>{const pos=point({x:p.x/100,y:p.y/100});add('circle',{cx:pos.x,cy:pos.y,r:2.5,fill:'#5f3044'});txt(pointLabel(p,i),pos.x+6,pos.y+4,'#684849',10);});
+  if(!v.measure||ui.drag?.tool==='ball'){ball(v.bp,r,'',s.running?null:'ball');if(s.ballPlace==='tray'&&!s.running)txt('小球',v.tray.x,v.tray.y+25,'#a9c6d5',11,'middle');}
+  if(s.phase==='paper-contact'||s.phase==='marked'){const p=point({x:s.trace.x,y:s.trace.y});add('circle',{cx:p.x,cy:p.y,r:r+4,fill:'none',stroke:'#df7e93','stroke-width':1.5});}
+  // One synchronized side view makes the flight/recording depth unambiguous.
+  const side=v.side;add('rect',{x:side.x,y:side.y,width:side.w,height:side.h,rx:7,fill:'#142430dd',stroke:'#42596b'});txt('同一球 · 侧视',side.x+5,side.y+13,'#9dbccf',9);line(side.paperX,side.y+20,side.paperX,side.y+59,'#e4d6b7',4);txt('纸',side.paperX,side.y+71,'#c9bd9f',9,'middle');
+  add('path',{d:`M${side.a.x},${side.a.y}L${side.b.x},${side.b.y}L${side.b.x},${side.b.y+5}L${side.a.x},${side.a.y+5}Z`,fill:'#c59b4f',stroke:'#e0b85d','stroke-width':1});ball(side.ball,side.r,'');
+  txt(s.phase==='marked'?'压纸留印':s.phase==='paper-contact'?'沿 N 向纸':s.phase==='N-contact'?'接触 N':s.phase==='trace-flight'?'离纸飞行':'N 向纸侧倾',side.x+4,side.y+66,'#e7c186',9);
+  if(!v.measure)txt(`N 累计 y = ${s.nHeight.toFixed(1)} cm`,12,h-25,'#e2c78f',12);else drawRuler(v,s,add,line,txt,handle);
+ }
+ svg.innerHTML=out;
+ if(ui.cursor){const sr=svg.getBoundingClientRect(),st=stage.getBoundingClientRect();$('#demoCursor').hidden=false;$('#demoCursor').style.left=(sr.left-st.left+ui.cursor.x)+'px';$('#demoCursor').style.top=(sr.top-st.top+ui.cursor.y)+'px';}else $('#demoCursor').hidden=true;
+}
+function drawRuler(v,s,add,line,txt,handle){const m=lab.measurement();if(!m)return;const y=v.measureY,map=v.measureMap;txt(`${m.kind==='y'?'累计 y':'相邻 Δx'}${m.i+1} · 端点沿测量方向投影`,12,y-8,'#bcd7e8',11);line(map(m.start),y+3,map(m.end),y+3,'#d4a56a',2);for(const [x,label]of [[m.start,'起点'],[m.end,'终点']]){line(map(x),y-1,map(x),y+25,'#e8be7d',2);txt(label,map(x),y+37,'#e6c68b',9,'middle');}
+ add('rect',{x:12,y:y+45,width:v.w-24,height:39,rx:3,fill:'#e2d8bd',stroke:'#f4e4c7'});
+ for(let i=0;i<=500;i++){const cm=i/10,x=map(cm+s.ruler.zero);if(x<12||x>v.w-12)continue;line(x,y+46,x,y+46+(i%10===0?14:i%5===0?10:6),'#53616a',.8);if(i%50===0)txt(cm.toFixed(0),x,y+77,'#344b5c',10,'middle');}
+ handle('ruler',{x:map(s.ruler.zero),y:y+65},'拖动刻度尺零线','#438b96',13);txt('0',map(s.ruler.zero),y+58,'#243e46',10,'middle');line(map(s.ruler.cursor),y+10,map(s.ruler.cursor),y+84,'#ef9a5f',2);handle('cursor',{x:map(s.ruler.cursor),y:y+23},'拖动读线对准终点','#ffbd7d',12);
+ const zy=y+96;add('rect',{x:12,y:zy,width:v.w-24,height:58,rx:6,fill:'#e5dcc4',stroke:'#7baac1'});txt('局部放大 · 仍为1 mm分度',17,zy+12,'#384e59',9);
+ const z=v.zoomMap;for(let k=Math.floor((s.ruler.cursor-s.ruler.zero-1.5)*10);k<=Math.ceil((s.ruler.cursor-s.ruler.zero+1.5)*10);k++){if(k<0||k>500)continue;const x=z(k/10+s.ruler.zero);if(x<14||x>v.w-14)continue;line(x,zy+18,x,zy+(k%10===0?40:k%5===0?33:28),'#3e5260',1);if(k%5===0)txt((k/10).toFixed(1),x,zy+51,'#384e59',10,'middle');}
+ const end=z(m.end);if(end>14&&end<v.w-14)line(end,zy+15,end,zy+55,'#8b3d6d',2);const cx=z(s.ruler.cursor);line(cx,zy+17,cx,zy+55,'#d8793d',2);handle('fine',{x:cx,y:zy+32},'放大窗中拖动读线细调','#d58348',12);
+}
+function inputDown(tool,p,internal=false){if(!allowed(internal)||ui.drag)return false;const s=lab.snapshot();if(s.running){notify('等待当前运动停止后再操作',true);return false;}if(!ui.free&&tool==='ball'&&s.currentTask<2)return false;if(!ui.free&&['ruler','cursor','fine'].includes(tool)&&s.currentTask<4){notify('先完成四点描迹',true);return false;}ui.drag={inputValue:$('#readingInput').value,tool,start:p,at:p,view:geometry(),saved:s,pull:0,moved:false};return true;}
+function inputMove(p){const d=ui.drag;if(!d)return;d.at=p;if(Math.hypot(p.x-d.start.x,p.y-d.start.y)>2)d.moved=true;const s=d.saved,v=d.view;
+ if(d.tool==='hammer')d.pull=clamp((d.start.x-p.x)/Math.min(65,v.w*.18),0,1);
+ else if(d.tool==='height'){const h=clamp((v.floor-v.r-p.y)/v.scale,.2,.4);lab.configure('h',Math.round(h*10)/10);}
+ else if(d.tool==='board')lab.configure('boardAngle',clamp(Math.atan2(p.x-(v.ox-12),.34*v.scale)*180/Math.PI,-12,12));
+ else if(d.tool==='exit')lab.configure('exitAngle',clamp((p.y-(v.oy+25))/2,-12,12));
+ else if(d.tool==='N')lab.configure('nHeight',clamp((p.y-v.oy-v.r)/v.scale*100,1,34));
+ else if(d.tool==='ruler')lab.moveRuler('zero',s.ruler.zero+(p.x-d.start.x)/v.ms);
+ else if(d.tool==='cursor')lab.moveRuler('cursor',s.ruler.cursor+(p.x-d.start.x)/v.ms);
+ else if(d.tool==='fine')lab.moveRuler('cursor',s.ruler.cursor+(p.x-d.start.x)/v.zoomScale);
+ if(['ruler','cursor','fine'].includes(d.tool)){$('#readingInput').value='';ui.input='';}draw();}
+function inputUp(cancel=false){const d=ui.drag;if(!d)return;ui.drag=null;if(cancel){lab.restore(d.saved);$('#readingInput').value=d.inputValue;ui.input=d.inputValue;ui.status='已取消，器材恢复原位';renderUI();draw();return;}const s=lab.snapshot();if(d.tool==='hammer'){if(result(lab.strike(d.pull)))ui.status='锤头向金属片接近';}
+ else if(d.tool==='board'){result(lab.checkBoard());if(lab.snapshot().boardChecked)ui.status='背景板已与铅垂线平行';}
+ else if(d.tool==='exit')ui.status=s.exitAngle===0?'末端已调水平，放球检验静止':'继续调节末端水平';
+ else if(d.tool==='ball'){const v=geometry(),p=d.at;if(!d.moved){notify('拖小球到出口 O 检验，或到释放刻线再松手',true);}else if(Math.hypot(p.x-v.ox,p.y-v.oy)<23){if(result(lab.testExit()))ui.status='观察末端小球是否保持静止';}else{const distances=v.marks.map(a=>Math.hypot(a.x-p.x,a.y-p.y)),i=distances.indexOf(Math.min(...distances));if(distances[i]>25){lab.restore(d.saved);notify('请把球放回同一释放刻线',true);}else if(!ui.free&&s.currentTask===2){notify('这一关先把球放在出口 O 检查静止',true);}else if(result(lab.release(i)))ui.status='小球从静止滚下';}}
+ else if(d.tool==='N')ui.status=`N 已移到累计 y＝${s.nHeight.toFixed(1)} cm`;
+ renderUI();draw();}
+function local(e){const b=svg.getBoundingClientRect();return{x:e.clientX-b.left,y:e.clientY-b.top};}
+svg.addEventListener('pointerdown',e=>{if(!e.isPrimary)return;const tool=e.target.closest('[data-tool]')?.dataset.tool;if(!tool){if(e.pointerType==='touch')ui.pan={id:e.pointerId,y:e.clientY,scroll:window.scrollY};return;}if(inputDown(tool,local(e))){e.preventDefault();svg.setPointerCapture(e.pointerId);ui.drag.pointerId=e.pointerId;}});
+svg.addEventListener('pointermove',e=>{if(ui.pan?.id===e.pointerId){window.scrollTo(0,ui.pan.scroll+ui.pan.y-e.clientY);return;}if(ui.drag?.pointerId===e.pointerId){e.preventDefault();inputMove(local(e));}});
+svg.addEventListener('pointerup',e=>{if(ui.pan?.id===e.pointerId)ui.pan=null;if(ui.drag?.pointerId===e.pointerId)inputUp();});
+svg.addEventListener('pointercancel',e=>{ui.pan=null;if(ui.drag?.pointerId===e.pointerId)inputUp(true);});svg.addEventListener('lostpointercapture',e=>{if(ui.drag?.pointerId===e.pointerId)inputUp(true);});
+svg.addEventListener('keydown',e=>{if(!allowed())return;const tool=e.target.closest('[data-tool]')?.dataset.tool;if(!tool||!['ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(e.key))return;e.preventDefault();const d=['ArrowRight','ArrowDown'].includes(e.key)?1:-1,s=lab.snapshot();if(tool==='cursor'||tool==='fine')lab.moveRuler('cursor',s.ruler.cursor+d*.01);else if(tool==='ruler')lab.moveRuler('zero',s.ruler.zero+d*.01);else if(tool==='N')lab.configure('nHeight',clamp(s.nHeight+d*.1,1,34));else if(tool==='board'){lab.configure('boardAngle',clamp(s.boardAngle+d,-12,12));lab.checkBoard();}else if(tool==='exit')lab.configure('exitAngle',clamp(s.exitAngle+d,-12,12));renderUI();draw();});
+for(const id of ['dataToggleBtn','dataTab'])$('#'+id).addEventListener('click',()=>openPanel(data,data.classList.contains('collapsed')));
+$('#dataSheetCloseBtn').onclick=()=>openPanel(data,false);$('#okBtn').onclick=()=>{$('#doneMask').style.display='none';ui.doneDismissed=true;};
+$('#heightSelect').onchange=e=>{if(allowed())result(lab.configure('h',Number(e.target.value)));draw();};$('#markSelect').onchange=e=>{if(allowed())result(lab.configure('releaseMark',Number(e.target.value)));draw();};$('#sceneSelect').onchange=e=>{if(allowed()){ui.traceView='apparatus';result(lab.switchScene(e.target.value));}draw();};$('#traceViewSelect').onchange=e=>{if(!allowed())return;const s=lab.snapshot();if(s.running){notify('先等待当前运动结束',true);}else if(e.target.value==='measure'&&!lab.selectedPoints().every(Boolean)){notify('同组四个目标高度齐全后，再切换量尺',true);}else{ui.traceView=e.target.value;if(ui.traceView==='measure'&&!lab.measurement())lab.selectMeasure(0);}renderUI();draw();};
+$('#prepareBtn').onclick=()=>{if(!allowed())return;lab.prepare();ui.status=lab.snapshot().subExperiment==='dual'?'重新装好双球；再次拉锤':'小球已收回；同处静止释放';renderUI();draw();};
+$('#tiltBtn').onclick=()=>{if(allowed())result(lab.configure('nTilt',!lab.snapshot().nTilt));draw();};$('#paperBtn').onclick=()=>{if(allowed())result(lab.configure('paper',!lab.snapshot().paper));draw();};$('#runBtn').onclick=()=>confirm();
+$('#measureSelect').onchange=e=>{if(!allowed())return;lab.selectMeasure(Number(e.target.value));$('#readingInput').value='';renderUI();draw();};$('#readingInput').oninput=e=>{ui.input=e.target.value;lab.invalidate();$('#analysisText').hidden=true;$('#horizontalConclusion').hidden=true;};$('#recordBtn').onclick=()=>measureRecord();$('#analyzeBtn').onclick=()=>analyze();
+$('#dataContent').onclick=e=>{if(!allowed())return;const b=e.target.closest('button');if(!b)return;const s=lab.snapshot();if(b.dataset.group){result(lab.selectGroup(Number(b.dataset.group)));}else if(b.dataset.remove){if(s.groupId!==Number(b.dataset.owner)){notify('先查看此组，再删除点');return;}if(s.groups.find(g=>g.id===s.groupId)?.conditions.mode!==s.mode){notify('历史组只读；请在当前模式重新采集',true);return;}lab.removePoint(Number(b.dataset.remove));if(!ui.free&&s.currentTask>3){const a=lab.snapshot();a.currentTask=3;lab.restore(a);}}renderUI();draw();};
+$('#freeBtn').onclick=()=>setFree(!ui.free);$('#resetBtn').onclick=()=>{if(ui.auto){ui.paused=!ui.paused;ui.previous=performance.now();renderUI();return;}if(ui.free){restoreEntry(true);return;}reset();};$('#autoDemoBtn').onclick=()=>{if(ui.auto){reset();return;}autoDemo();};
+async function wait(ms,id){let left=ms,prev=performance.now();while(left>0){await new Promise(r=>setTimeout(r,16));if(id!==ui.autoRun||!ui.auto)throw new Error('AUTO_CANCELLED');const now=performance.now();if(!ui.paused)left-=Math.min(now-prev,40);prev=now;}}
+async function gesture(tool,to,id,duration=AUTO_DEMO_TIMING.actionMotion){openPanel(control,false);openPanel(data,false);await wait(AUTO_DEMO_TIMING.panelReveal,id);const v=geometry(),from=v.tools[tool];svg.scrollIntoView({block:'nearest'});ui.cursor=copy(from);draw();await wait(AUTO_DEMO_TIMING.cursorPress,id);const rect=svg.getBoundingClientRect(),hit=document.elementFromPoint(rect.left+from.x,rect.top+from.y)?.closest('[data-tool]')?.dataset.tool;if(hit!==tool)throw new Error('AUTO_HIT_MISMATCH:'+tool+':'+hit);if(!inputDown(hit,from,true))throw new Error('AUTO_INPUT_REJECTED:'+tool);$('#demoCursor').classList.add('press');let elapsed=0;while(elapsed<duration){await wait(16,id);elapsed+=16;const t=Math.min(1,elapsed/duration),p={x:from.x+(to.x-from.x)*t,y:from.y+(to.y-from.y)*t};ui.cursor=p;inputMove(p);}inputUp();$('#demoCursor').classList.remove('press');await wait(AUTO_DEMO_TIMING.actionSettle,id);}
+async function click(id,run,fn){await wait(AUTO_DEMO_TIMING.panelReveal,run);const element=$('#'+id);element.scrollIntoView({block:'nearest',inline:'nearest'});await wait(60,run);const b=element.getBoundingClientRect(),r=svg.getBoundingClientRect(),x=b.left+b.width/2,y=b.top+b.height/2;ui.cursor={x:x-r.left,y:y-r.top};draw();await wait(AUTO_DEMO_TIMING.buttonAim,run);const style=getComputedStyle(element),hit=document.elementFromPoint(x,y);if(style.display==='none'||style.visibility!=='visible'||Number(style.opacity)===0||b.width<=0||b.height<=0||x<0||y<0||x>innerWidth||y>innerHeight||!(hit===element||element.contains(hit)))throw new Error('AUTO_CONTROL_HIT_MISMATCH:'+id+':'+(hit?.id||hit?.tagName||'none'));$('#demoCursor').classList.add('press');fn();await wait(AUTO_DEMO_TIMING.cursorPress,run);$('#demoCursor').classList.remove('press');await wait(AUTO_DEMO_TIMING.recordConfirm,run);}
+async function settled(id){while(lab.snapshot().running)await wait(30,id);await wait(AUTO_DEMO_TIMING.observePrimary,id);}
+function assertion(before,after,kind){if(after<=before)throw new Error('AUTO_RECORD_NOT_PERSISTED:'+kind);}
+async function autoDemo(){if(ui.free||ui.auto)return;reset(false);ui.auto=true;const id=++ui.autoRun;ui.status='演示中';renderUI();try{
+ await wait(AUTO_DEMO_TIMING.stepTransition,id);
+ for(let k=0;k<3;k++){if(k){lab.prepare();if(k===2){const v=geometry();await gesture('height',{x:v.w-20,y:v.floor-v.r-.4*v.scale},id);}await wait(AUTO_DEMO_TIMING.stepTransition,id);}const before=lab.snapshot().dualRecords.length,v=geometry(),pull=k===0?.52:.90;await gesture('hammer',{x:v.tools.hammer.x-pull*Math.min(65,v.w*.18),y:v.tools.hammer.y},id);await settled(id);assertion(before,lab.snapshot().dualRecords.length,'dual');if(k===0||k===2)await click('runBtn',id,()=>confirm(true));}
+ openPanel(control,false);await wait(AUTO_DEMO_TIMING.stepTransition,id);let v=geometry();await gesture('board',{x:v.ox-12,y:v.boardBottom+4},id);v=geometry();await gesture('exit',{x:v.ox-48,y:v.oy+25},id);v=geometry();await gesture('ball',v.origin,id);await settled(id);await click('runBtn',id,()=>confirm(true));openPanel(control,false);
+ for(const h of M.HEIGHTS){await wait(AUTO_DEMO_TIMING.stepTransition,id);lab.prepare();v=geometry();await gesture('N',{x:v.n.x,y:v.oy+h/100*v.scale+v.r},id);const before=pointCount();v=geometry();await gesture('ball',v.marks[1],id);await settled(id);assertion(before,pointCount(),'trace');const s=lab.snapshot(),last=s.groups.find(g=>g.id===s.groupId)?.points.at(-1);if(!last||last.groupId!==s.trace.groupId||last.runId!==s.trace.runId)throw new Error('AUTO_RECORD_ID_MISMATCH');}
+ await click('runBtn',id,()=>confirm(true));openPanel(control,false);await wait(AUTO_DEMO_TIMING.stepTransition,id);
+ for(let i=0;i<8;i++){await click('measureSelect',id,()=>{lab.selectMeasure(i);$('#readingInput').value='';renderUI();draw();});openPanel(control,false);await wait(AUTO_DEMO_TIMING.panelReveal,id);v=geometry();const m=lab.measurement();await gesture('ruler',{x:v.measureMap(m.start),y:v.tools.ruler.y},id);v=geometry();await gesture('cursor',{x:v.measureMap(m.end),y:v.tools.cursor.y},id);await wait(AUTO_DEMO_TIMING.observePrimary,id);const before=lab.snapshot().readings.length;
+ // Read the instrument after the actual zero/cursor gestures; analysis never uses model coordinates.
+ await click('readingInput',id,()=>{const s=lab.snapshot();$('#readingInput').value=(s.ruler.cursor-s.ruler.zero).toFixed(2);ui.input=$('#readingInput').value;});await click('recordBtn',id,()=>measureRecord(true));assertion(before,lab.snapshot().readings.length,'measurement');openPanel(control,false);}
+ await wait(AUTO_DEMO_TIMING.analysisLead,id);await click('analyzeBtn',id,()=>analyze(true));if(!lab.snapshot().completed)throw new Error('AUTO_FINAL_CHECK_FAILED');
+ }catch(error){if(error.message!=='AUTO_CANCELLED'){console.error('[projectile auto]',error);if(id===ui.autoRun){reset(false);notify('演示中断：'+error.message,true);}}}finally{if(id===ui.autoRun){ui.auto=false;ui.paused=false;ui.drag=null;ui.cursor=null;$('#demoCursor').hidden=true;renderUI();draw();}}}
+function tick(now){const dt=Math.min((now-ui.previous)/1000,.04)||0;ui.previous=now;const before=lab.snapshot();if(!ui.paused)lab.advance(dt);const s=lab.snapshot();if(before.phase!==s.phase){if(s.phase==='dual-flight')ui.status='C 同时推 A、撤去 B 承托';else if(s.phase==='trace-flight')ui.status='小球水平离槽，飞行时与纸保持间隙';else if(s.phase==='N-contact')ui.status='小球先碰到 N';else if(s.phase==='paper-contact')ui.status='N 导向复写纸，正在压印';else if(['marked','landed','tested','invalid'].includes(s.phase))ui.status=s.lastMessage||'检查器材条件';renderUI();}if(s.running||before.running||ui.drag||ui.cursor)draw();ui.frame=requestAnimationFrame(tick);}
+let resizeTimer;window.addEventListener('resize',()=>{clearTimeout(resizeTimer);resizeTimer=setTimeout(()=>{if(ui.drag)inputUp(true);layout();draw();syncPanels();},120);});window.addEventListener('pagehide',()=>{ui.autoRun++;ui.auto=false;ui.paused=false;cancelAnimationFrame(ui.frame);clearTimeout(resizeTimer);clearTimeout(ui.toastTimer);clearTimeout(ui.checkTimer);stopGesture();});
+window.ProjectileLabReview=Object.freeze({snapshot:()=>copy({physical:lab.snapshot(),view:{traceView:isMeasuring()?'measure':'apparatus',free:ui.free,auto:ui.auto,paused:ui.paused,status:ui.status,warning:ui.warning,unread:ui.unread,input:$('#readingInput').value,hint:Boolean($('#currentTaskHint:not([hidden])')),done:$('#doneMask').style.display,panels:panelSnapshot(),cursor:ui.cursor},entry:ui.entry,freeArchive:ui.freeArchive}),geometry:()=>{const v=geometry();return copy(Object.fromEntries(Object.entries(v).filter(([k,x])=>typeof x!=='function')));}});
+openPanel(control,false);openPanel(data,false);renderUI();draw();ui.previous=performance.now();ui.frame=requestAnimationFrame(tick);requestAnimationFrame(()=>requestAnimationFrame(()=>{layout();draw();}));
+})();
+</script>
+<script id="codex-theme-pilot-runtime">
+    (() => {
+      const themeKey = "xingnian.physics.theme";
+      const root = document.documentElement;
+      const button = document.getElementById("themeToggle");
+      if (!button) {
+        console.warn("[theme-pilot] theme toggle button was not found");
+        return;
+      }
+      const normalizeTheme = (value) => value === "light" ? "light" : "dark";
+      const stage = document.getElementById("stage");
+      if (stage) {
+        const activeTheme = normalizeTheme(root.dataset.theme);
+        try {
+          root.dataset.theme = "dark";
+          stage.style.setProperty("--theme-stage-ink", getComputedStyle(stage).color);
+        } finally {
+          root.dataset.theme = activeTheme;
+        }
+      }
+      const syncButton = (theme) => {
+        const lightEnabled = theme === "light";
+        const nextLabel = lightEnabled ? "切换到黑夜模式" : "切换到白天模式";
+        button.setAttribute("aria-pressed", String(lightEnabled));
+        button.setAttribute("aria-label", nextLabel);
+        button.title = nextLabel;
+      };
+      const applyTheme = (value, persist) => {
+        const theme = normalizeTheme(value);
+        root.dataset.theme = theme;
+        syncButton(theme);
+        if (persist) {
+          try {
+            localStorage.setItem(themeKey, theme);
+          } catch (error) {
+            console.warn("[theme-pilot] failed to save theme", error);
+          }
+        }
+      };
+      const panelStandardVersion = "physics-middle-panel-v1";
+      const desktopBreakpoint = 720;
+      const panelWidth = 164;
+      const panelHeaderHeight = 44;
+      const panelSafe = 6;
+      const bodySafe = 8;
+      const panelBodyMinWidth = 280;
+      const panelBodyMaxWidth = 520;
+      const panelBodyMinAvailableWidth = 120;
+      const panelBodyMinHeight = 80;
+      const panelBodyMaxHeight = 420;
+      const panelBodyMinAvailableHeight = 64;
+      const panelHeaderSelector = "[data-drag-handle],.dock-header,.dockHead,.dock-head,.drawer-header,.drawer-head,.panelHead,.resultsHead";
+      const panelBodySelector = ".dock-body,.dockBody,.drawer-body,.panelBody,.resultsBody";
+      const panelVariants = [
+        {
+          kind:"dock",
+          panels:[
+            { id:"controlDock", toggleSelector:"#controlToggleBtn" },
+            { id:"dataDock", toggleSelector:"#dataToggleBtn" },
+          ],
+        },
+        {
+          kind:"drawer63",
+          panels:[
+            { id:"controlDrawer", toggleSelector:"[data-drawer=\"controlDrawer\"]" },
+            { id:"dataDrawer", toggleSelector:"[data-drawer=\"dataDrawer\"]" },
+          ],
+        },
+      ];
+      let desktopPanels = [];
+      let desktopActive = false;
+      let desktopInitialized = false;
+      let panelCoordinatorInstalled = false;
+      let panelMutationFrame = 0;
+      let panelResizeTimer = 0;
+      let panelToggleGeneration = 0;
+      let panelToggleTransaction = null;
+      let panelToggleFrame = 0;
+      let panelToggleTimer = 0;
+      let panelLastTransaction = null;
+      const panelToggleSettleMs = 280;
+      let mutationObserver = null;
+      let positionedParentObserver = null;
+      let resizeObserver = null;
+      let lifecycleObserver = null;
+      const panelCleanupCallbacks = [];
+
+      const clampPanelValue = (value, minimum, maximum) => Math.min(maximum, Math.max(minimum, value));
+      const getStageSize = () => {
+        if (!stage) return { width:0, height:0 };
+        const rect = stage.getBoundingClientRect();
+        return {
+          width:stage.clientWidth || rect.width,
+          height:stage.clientHeight || rect.height,
+        };
+      };
+      const desktopPanelMutationAllowed = () => {
+        if (!desktopActive) return false;
+        const { width } = getStageSize();
+        if (width && width <= desktopBreakpoint) {
+          syncDesktopPanelMode();
+          return false;
+        }
+        return true;
+      };
+      const resolveDesktopPanels = () => {
+        if (!stage) {
+          panelVariants.forEach((variant) => variant.panels.forEach((panel) => {
+            console.warn("[desktop-panels] stage was not found for panel", panel.id);
+          }));
+          return null;
+        }
+        const presentVariants = panelVariants.filter((variant) => variant.panels.some(({ id }) =>
+          document.querySelectorAll(`[id="${id}"]`).length > 0));
+        if (!presentVariants.length) {
+          panelVariants.forEach((variant) => variant.panels.forEach((panel) => {
+            console.warn("[desktop-panels] panel shell was not found", panel.id);
+          }));
+          return null;
+        }
+        if (presentVariants.length > 1) {
+          presentVariants.forEach((variant) => variant.panels.forEach((panel) => {
+            console.warn("[desktop-panels] ambiguous panel variant", panel.id);
+          }));
+          return null;
+        }
+        const variant = presentVariants[0];
+        let valid = true;
+        const panels = variant.panels.map((definition, index) => {
+          const panel = { id:definition.id };
+          const wrappers = Array.from(document.querySelectorAll(`[id="${definition.id}"]`));
+          const toggles = Array.from(document.querySelectorAll(definition.toggleSelector));
+          const wrapper = wrappers.length === 1 ? wrappers[0] : null;
+          const headerMatches = wrapper
+            ? Array.from(wrapper.children).filter((child) => child.matches(panelHeaderSelector))
+            : [];
+          const bodyMatches = wrapper
+            ? Array.from(wrapper.children).filter((child) => child.matches(panelBodySelector))
+            : [];
+          const toggle = toggles.length === 1 ? toggles[0] : null;
+          const issues = [];
+          if (!wrapper) issues.push(`wrapper count ${wrappers.length}`);
+          if (headerMatches.length !== 1) issues.push(`direct header count ${headerMatches.length}`);
+          if (bodyMatches.length !== 1) issues.push(`direct body count ${bodyMatches.length}`);
+          if (headerMatches[0] && headerMatches[0] === bodyMatches[0]) issues.push("header and body are the same element");
+          if (!toggle || !toggle.matches("button") || !wrapper?.contains(toggle)) {
+            issues.push(`contained toggle count ${toggles.length}`);
+          }
+          if (issues.length) {
+            valid = false;
+            console.warn("[desktop-panels] invalid panel", panel.id, issues.join(", "));
+            return null;
+          }
+          return {
+            id:definition.id,
+            kind:variant.kind,
+            index,
+            wrapper,
+            header:headerMatches[0],
+            body:bodyMatches[0],
+            toggle,
+            originalMoved:null,
+            anchor:null,
+            zIndex:index === 0 ? 36 : 30,
+            drag:null,
+            measureFrame:0,
+            measureRetried:false,
+            measureWarned:false,
+          };
+        });
+        return valid ? panels : null;
+      };
+      const panelIsOpen = (panel) => panel.kind === "dock"
+        ? !panel.wrapper.classList.contains("collapsed")
+        : panel.wrapper.classList.contains("open");
+      const setPanelOpen = (panel, open) => {
+        if (panel.kind === "dock") panel.wrapper.classList.toggle("collapsed", !open);
+        else panel.wrapper.classList.toggle("open", open);
+        panel.body.classList.toggle("collapsed", !open);
+      };
+      const setPanelDragging = (panel, dragging) => {
+        panel.wrapper.dataset.codexPanelDragging = dragging ? "1" : "0";
+      };
+      const getDefaultAnchors = () => {
+        const { width } = getStageSize();
+        const control = { x:Math.max(panelSafe, width - panelWidth - 12), y:58 };
+        return [control, document.documentElement.hasAttribute("data-middle-task-layout") ? control : { x:control.x, y:control.y + panelHeaderHeight + 10 }];
+      };
+      const applyAnchor = (panel, nextAnchor) => {
+        if (!desktopPanelMutationAllowed()) return false;
+        const { width, height } = getStageSize();
+        const maximumX = Math.max(panelSafe, width - panelWidth - panelSafe);
+        const maximumY = Math.max(panelSafe, height - panelHeaderHeight - panelSafe);
+        panel.anchor = {
+          x:clampPanelValue(nextAnchor.x, panelSafe, maximumX),
+          y:clampPanelValue(nextAnchor.y, panelSafe, maximumY),
+        };
+        const offsetParent = panel.wrapper.offsetParent;
+        const stageRect = stage.getBoundingClientRect();
+        const offsetParentRect = offsetParent?.getBoundingClientRect?.() || stageRect;
+        const containingBlockOffset = offsetParent && offsetParent !== stage ? {
+          x:offsetParentRect.left + offsetParent.clientLeft - stageRect.left - stage.clientLeft,
+          y:offsetParentRect.top + offsetParent.clientTop - stageRect.top - stage.clientTop,
+        } : { x:0, y:0 };
+        panel.wrapper.style.setProperty("--codex-panel-left", `${panel.anchor.x - containingBlockOffset.x}px`);
+        panel.wrapper.style.setProperty("--codex-panel-top", `${panel.anchor.y - containingBlockOffset.y}px`);
+        return true;
+      };
+      const fitAvailableDimension = (desired, available, minimum, maximum) => {
+        const safeAvailable = Math.max(0, available);
+        if (safeAvailable < minimum) return safeAvailable;
+        return clampPanelValue(Math.min(desired, safeAvailable), minimum, maximum);
+      };
+      const choosePanelPlacement = (panel) => {
+        const { width:stageWidth, height:stageHeight } = getStageSize();
+        const anchor = panel.anchor || { x:panelSafe, y:panelSafe };
+        const bodyRect = panel.body.getBoundingClientRect();
+        const measuredWidth = Math.max(panel.body.scrollWidth || 0, bodyRect.width || 0);
+        const measuredHeight = Math.max(panel.body.scrollHeight || 0, bodyRect.height || 0);
+        const open = panelIsOpen(panel);
+        if (open && (!measuredWidth || !measuredHeight)) return null;
+        const desiredWidth = panel.projectileEntrySize?.width ?? clampPanelValue(
+          Math.max(measuredWidth, panelBodyMinWidth),
+          panelBodyMinWidth,
+          panelBodyMaxWidth,
+        );
+        const desiredHeight = panel.projectileEntrySize?.height ?? clampPanelValue(
+          Math.max(measuredHeight, panelBodyMinHeight),
+          panelBodyMinHeight,
+          panelBodyMaxHeight,
+        );
+        const leftSpace = Math.max(0, anchor.x + panelWidth - bodySafe);
+        const rightSpace = Math.max(0, stageWidth - anchor.x - bodySafe);
+        const leftFits = leftSpace >= desiredWidth;
+        const rightFits = rightSpace >= desiredWidth;
+        let x;
+        if (leftFits && rightFits) x = "left";
+        else if (leftFits) x = "left";
+        else if (rightFits) x = "right";
+        else x = leftSpace >= rightSpace ? "left" : "right";
+        const availableWidth = x === "left" ? leftSpace : rightSpace;
+        const downSpace = Math.max(0, stageHeight - anchor.y - panelHeaderHeight - bodySafe);
+        const upSpace = Math.max(0, anchor.y - bodySafe);
+        const y = downSpace < desiredHeight && upSpace > downSpace ? "up" : "down";
+        const availableHeight = y === "up" ? upSpace : downSpace;
+        return {
+          x,
+          y,
+          width:fitAvailableDimension(desiredWidth, availableWidth, panelBodyMinAvailableWidth, panelBodyMaxWidth),
+          height:fitAvailableDimension(desiredHeight, availableHeight, panelBodyMinAvailableHeight, panelBodyMaxHeight),
+        };
+      };
+      const layoutPanel = (panel) => {
+        const placement = choosePanelPlacement(panel);
+        if (!placement) {
+          if (!panel.measureRetried) {
+            if (!panel.measureFrame) {
+              panel.measureFrame = requestAnimationFrame(() => {
+                panel.measureFrame = 0;
+                if (desktopActive && panel.wrapper.isConnected && panelIsOpen(panel)) {
+                  panel.measureRetried = true;
+                  layoutPanel(panel);
+                }
+              });
+            }
+            return;
+          }
+          if (!panel.measureWarned) {
+            panel.measureWarned = true;
+            console.warn("[desktop-panels] panel body measurement failed", panel.id);
+          }
+          return;
+        }
+        if (panel.measureFrame) cancelAnimationFrame(panel.measureFrame);
+        panel.measureFrame = 0;
+        panel.measureRetried = false;
+        panel.measureWarned = false;
+        panel.wrapper.dataset.codexPanelX = placement.x;
+        panel.wrapper.dataset.codexPanelY = placement.y;
+        panel.wrapper.style.setProperty("--codex-panel-body-width", `${Math.round(placement.width)}px`);
+        panel.wrapper.style.setProperty("--codex-panel-body-height", `${Math.round(placement.height)}px`);
+      };
+      const assertPanelManaged = (panel) => {
+        const { wrapper, header, body } = panel;
+        wrapper.dataset.codexDesktopPanel = "1";
+        header.dataset.codexPanelHeader = "1";
+        body.dataset.codexPanelBody = "1";
+        wrapper.dataset.codexPanelDragging = panel.drag?.active ? "1" : "0";
+        if (wrapper.dataset.moved !== "1") wrapper.dataset.moved = "1";
+      };
+      const syncPanel = (panel) => {
+        if (!desktopPanelMutationAllowed()) return;
+        assertPanelManaged(panel);
+        const defaults = getDefaultAnchors();
+        if (!applyAnchor(panel, panel.anchor || defaults[panel.index])) return;
+        applyPanelLayer(panel);
+        const open = panelIsOpen(panel);
+        panel.wrapper.dataset.codexPanelOpen = open ? "1" : "0";
+        panel.toggle.setAttribute("aria-expanded", open ? "true" : "false");
+        panel.toggle.textContent = open ? "收起" : "展开";
+        layoutPanel(panel);
+      };
+      const applyPanelLayer = (panel) => {
+        panel.wrapper.style.setProperty("--codex-panel-z", String(panel.zIndex));
+      };
+      const promotePanel = (panel) => {
+        if (!desktopActive) return;
+        desktopPanels.forEach((candidate) => {
+          candidate.zIndex = candidate === panel ? 36 : 30;
+          applyPanelLayer(candidate);
+        });
+      };
+      const preservePanelAudioUnlock = (panel) => {
+        const panelId = panel.id;
+        try {
+          const labAudio = window.labAudio;
+          if (!labAudio || labAudio.unlocked === true) return;
+          let result;
+          if (typeof labAudio.unlock === "function") result = labAudio.unlock();
+          else if (typeof labAudio.resume === "function") result = labAudio.resume();
+          else if (typeof labAudio.play === "function") result = labAudio.play("tap");
+          if (result && typeof result.catch === "function") {
+            result.catch((error) => {
+              console.warn("[desktop-panels] audio unlock failed for panel", panelId, error);
+            });
+          }
+        } catch (error) {
+          console.warn("[desktop-panels] audio unlock failed for panel", panelId, error);
+        }
+      };
+      const releasePanelPointer = (panel, pointerId) => {
+        try {
+          if (!panel.header.hasPointerCapture || panel.header.hasPointerCapture(pointerId)) {
+            panel.header.releasePointerCapture(pointerId);
+          }
+        } catch (error) {
+          console.warn("[desktop-panels] pointer release failed for panel", panel.id, error);
+        }
+      };
+      const cancelPanelDrag = (panel) => {
+        const drag = panel.drag;
+        if (!drag) {
+          if (desktopActive) setPanelDragging(panel, false);
+          return;
+        }
+        try {
+          releasePanelPointer(panel, drag.pointerId);
+        } finally {
+          panel.drag = null;
+          if (desktopActive) setPanelDragging(panel, false);
+        }
+      };
+      const bindPanelListener = (target, type, listener, options) => {
+        target.addEventListener(type, listener, options);
+        panelCleanupCallbacks.push(() => target.removeEventListener(type, listener, options));
+      };
+      const snapshotPanelToggleTransaction = (transaction, status) => transaction ? {
+        generation:transaction.generation,
+        sourceId:transaction.sourceId,
+        panelWasOpen:transaction.panelWasOpen,
+        peerWasOpen:transaction.peerWasOpen,
+        targets:{ ...transaction.targets },
+        applications:transaction.applications,
+        lastReason:transaction.lastReason,
+        status,
+      } : null;
+      const clearPanelToggleHandles = () => {
+        if (panelToggleFrame) cancelAnimationFrame(panelToggleFrame);
+        if (panelToggleTimer) clearTimeout(panelToggleTimer);
+        panelToggleFrame = 0;
+        panelToggleTimer = 0;
+      };
+      const cancelPanelToggleTransaction = (reason = "cancelled") => {
+        panelToggleGeneration += 1;
+        if (panelToggleTransaction) {
+          panelLastTransaction = snapshotPanelToggleTransaction(panelToggleTransaction, reason);
+        }
+        clearPanelToggleHandles();
+        panelToggleTransaction = null;
+        return panelToggleGeneration;
+      };
+      const applyPanelToggleTransaction = (generation, reason) => {
+        if (!desktopPanelMutationAllowed()) return false;
+        const transaction = panelToggleTransaction;
+        if (!transaction || transaction.generation !== generation || panelToggleGeneration !== generation) return false;
+        desktopPanels.forEach((candidate) => {
+          if (Object.prototype.hasOwnProperty.call(transaction.targets, candidate.id)) {
+            setPanelOpen(candidate, transaction.targets[candidate.id]);
+          }
+        });
+        desktopPanels.forEach(syncPanel);
+        transaction.applications += 1;
+        transaction.lastReason = reason;
+        return true;
+      };
+      const schedulePanelToggleTransaction = (generation, reason) => {
+        if (!desktopActive || !panelToggleTransaction || panelToggleTransaction.generation !== generation || panelToggleGeneration !== generation) return;
+        if (panelToggleFrame) return;
+        panelToggleFrame = requestAnimationFrame(() => {
+          panelToggleFrame = 0;
+          if (panelToggleGeneration !== generation || panelToggleTransaction?.generation !== generation) return;
+          applyPanelToggleTransaction(generation, reason);
+        });
+      };
+      const armPanelToggleTransaction = (generation) => {
+        panelToggleTimer = setTimeout(() => {
+          panelToggleTimer = 0;
+          if (panelToggleGeneration !== generation || panelToggleTransaction?.generation !== generation) return;
+          if (!applyPanelToggleTransaction(generation, "settle-expiry")) return;
+          panelLastTransaction = snapshotPanelToggleTransaction(
+            panelToggleTransaction,
+            panelToggleTransaction.commitStatus || "committed",
+          );
+          panelToggleTransaction = null;
+        }, panelToggleSettleMs);
+      };
+      const beginPanelToggleTransaction = (panel) => {
+        if (!desktopPanelMutationAllowed()) return null;
+        panel.projectileEntrySize=null;
+        const previousTargets = panelToggleTransaction?.targets || null;
+        if (panelToggleTransaction) {
+          panelLastTransaction = snapshotPanelToggleTransaction(panelToggleTransaction, "superseded");
+        }
+        clearPanelToggleHandles();
+        const generation = ++panelToggleGeneration;
+        const peer = desktopPanels.find((candidate) => candidate !== panel) || null;
+        const panelWasOpen = previousTargets && Object.prototype.hasOwnProperty.call(previousTargets, panel.id)
+          ? previousTargets[panel.id]
+          : panelIsOpen(panel);
+        const peerWasOpen = peer && previousTargets && Object.prototype.hasOwnProperty.call(previousTargets, peer.id)
+          ? previousTargets[peer.id]
+          : peer ? panelIsOpen(peer) : false;
+        panelToggleTransaction = {
+          generation,
+          sourceId:panel.id,
+          panelWasOpen,
+          peerWasOpen,
+          targets:{
+            [panel.id]:!panelWasOpen,
+            ...(peer ? { [peer.id]:peerWasOpen } : {}),
+          },
+          applications:0,
+          lastReason:"captured",
+        };
+        armPanelToggleTransaction(generation);
+        return generation;
+      };
+      const beginPanelResetTransaction = () => {
+        if (!desktopPanelMutationAllowed()) return null;
+        if (panelToggleTransaction) {
+          panelLastTransaction = snapshotPanelToggleTransaction(panelToggleTransaction, "reset-requested");
+        }
+        clearPanelToggleHandles();
+        const generation = ++panelToggleGeneration;
+        const [panel, peer] = desktopPanels;
+        panelToggleTransaction = {
+          generation,
+          sourceId:"resetBtn",
+          panelWasOpen:panel ? panelIsOpen(panel) : false,
+          peerWasOpen:peer ? panelIsOpen(peer) : false,
+          targets:Object.fromEntries(desktopPanels.map((candidate) => [candidate.id, false])),
+          applications:0,
+          lastReason:"captured",
+          commitStatus:"reset-committed",
+        };
+        applyPanelToggleTransaction(generation, "reset-capture");
+        armPanelToggleTransaction(generation);
+        return generation;
+      };
+      const panelToggleDebugSnapshot = () => ({
+        generation:panelToggleGeneration,
+        settleMs:panelToggleSettleMs,
+        pending:Number(Boolean(panelToggleFrame)) + Number(Boolean(panelToggleTimer)),
+        active:desktopActive,
+        current:snapshotPanelToggleTransaction(panelToggleTransaction, "active"),
+        last:panelLastTransaction ? { ...panelLastTransaction, targets:{ ...panelLastTransaction.targets } } : null,
+      });
+      const bindPanelDrag = (panel) => {
+        const { wrapper, header, toggle } = panel;
+        const onWrapperPointerDown = (event) => {
+          if (!desktopActive) return;
+          if (toggle.contains(event.target)) wrapper.dataset.moved = "1";
+          promotePanel(panel);
+        };
+        const onWrapperClick = () => promotePanel(panel);
+        const onToggleClickCapture = () => {
+          if (!desktopActive) return;
+          beginPanelToggleTransaction(panel);
+        };
+        const onToggleClick = () => {
+          const generation = panelToggleTransaction?.generation;
+          if (!desktopActive || !generation || panelToggleTransaction.sourceId !== panel.id) return;
+          schedulePanelToggleTransaction(generation, "click-bubble");
+        };
+        const onHeaderPointerDown = (event) => {
+          if (!desktopActive || event.target.closest?.("button")) return;
+          if (event.button !== undefined && event.button !== 0) return;
+          preservePanelAudioUnlock(panel);
+          event.stopImmediatePropagation();
+          event.preventDefault();
+          const wrapperRect = wrapper.getBoundingClientRect();
+          panel.drag = {
+            pointerId:event.pointerId,
+            startX:event.clientX,
+            startY:event.clientY,
+            offsetX:event.clientX - wrapperRect.left,
+            offsetY:event.clientY - wrapperRect.top,
+            active:false,
+          };
+          promotePanel(panel);
+          try {
+            header.setPointerCapture(event.pointerId);
+          } catch (error) {
+            console.warn("[desktop-panels] pointer capture failed for panel", panel.id, error);
+            panel.drag = null;
+            setPanelDragging(panel, false);
+          }
+        };
+        const onHeaderPointerMove = (event) => {
+          const drag = panel.drag;
+          if (!drag || event.pointerId !== drag.pointerId) return;
+          event.stopImmediatePropagation();
+          if (!drag.active && Math.hypot(event.clientX - drag.startX, event.clientY - drag.startY) < 4) return;
+          drag.active = true; panel.projectileEntrySize=null;
+          setPanelDragging(panel, true);
+          const stageRect = stage.getBoundingClientRect();
+          if (!applyAnchor(panel, {
+            x:event.clientX - stageRect.left - drag.offsetX,
+            y:event.clientY - stageRect.top - drag.offsetY,
+          })) return;
+          layoutPanel(panel);
+          event.preventDefault();
+        };
+        const finishDrag = (event) => {
+          const drag = panel.drag;
+          if (!drag || event.pointerId !== drag.pointerId) return;
+          event.stopImmediatePropagation();
+          try {
+            releasePanelPointer(panel, event.pointerId);
+          } finally {
+            panel.drag = null;
+            if (desktopActive) {
+              setPanelDragging(panel, false);
+              layoutPanel(panel);
+            }
+          }
+        };
+        const onLostPointerCapture = (event) => {
+          if (!panel.drag || event.pointerId !== panel.drag.pointerId) return;
+          panel.drag = null;
+          if (desktopActive) setPanelDragging(panel, false);
+        };
+        bindPanelListener(wrapper, "pointerdown", onWrapperPointerDown, true);
+        bindPanelListener(wrapper, "click", onWrapperClick, true);
+        bindPanelListener(toggle, "click", onToggleClickCapture, true);
+        bindPanelListener(toggle, "click", onToggleClick);
+        bindPanelListener(header, "pointerdown", onHeaderPointerDown, true);
+        bindPanelListener(header, "pointermove", onHeaderPointerMove, true);
+        bindPanelListener(header, "pointerup", finishDrag, true);
+        bindPanelListener(header, "pointercancel", finishDrag, true);
+        bindPanelListener(header, "lostpointercapture", onLostPointerCapture, true);
+      };
+      const cancelPanelFrames = (panel) => {
+        if (panel.measureFrame) cancelAnimationFrame(panel.measureFrame);
+        panel.measureFrame = 0;
+        panel.measureRetried = false;
+        panel.measureWarned = false;
+      };
+      const resetDesktopPanelLayout = () => {
+        if (!desktopPanelMutationAllowed()) return;
+        const anchors = getDefaultAnchors();
+        desktopPanels.forEach((panel, index) => {
+          cancelPanelDrag(panel);
+          cancelPanelFrames(panel);
+          panel.zIndex = index === 0 ? 36 : 30;
+          if (!applyAnchor(panel, anchors[index])) return;
+          applyPanelLayer(panel);
+        });
+      };
+      const resetDesktopPanels = (cancelTransaction = true) => {
+        if (!desktopActive) return;
+        if (cancelTransaction) cancelPanelToggleTransaction("reset");
+        resetDesktopPanelLayout();
+        desktopPanels.forEach((panel) => {
+          setPanelOpen(panel, false);
+          syncPanel(panel);
+        });
+      };
+      const rememberPanelMoved = (panel) => {
+        panel.originalMoved = {
+          present:panel.wrapper.hasAttribute("data-moved"),
+          value:panel.wrapper.getAttribute("data-moved"),
+        };
+      };
+      const activateDesktopPanels = () => {
+        desktopActive = true;
+        desktopPanels.forEach((panel) => {
+          rememberPanelMoved(panel);
+          const { wrapper, header, body } = panel;
+          wrapper.dataset.codexDesktopPanel = "1";
+          header.dataset.codexPanelHeader = "1";
+          body.dataset.codexPanelBody = "1";
+          wrapper.dataset.codexPanelOpen = panelIsOpen(panel) ? "1" : "0";
+          wrapper.dataset.codexPanelDragging = "0";
+          wrapper.dataset.moved = "1";
+        });
+        if (!desktopInitialized) {
+          desktopInitialized = true;
+          resetDesktopPanels();
+          return;
+        }
+        const defaults = getDefaultAnchors();
+        desktopPanels.forEach((panel, index) => {
+          if (!applyAnchor(panel, panel.anchor || defaults[index])) return;
+          applyPanelLayer(panel);
+          syncPanel(panel);
+        });
+      };
+      const deactivateDesktopPanels = () => {
+        if (!desktopActive) return;
+        cancelPanelToggleTransaction("deactivate");
+        desktopPanels.forEach((panel) => {
+          cancelPanelDrag(panel);
+          cancelPanelFrames(panel);
+          const { wrapper, header, body, originalMoved } = panel;
+          delete wrapper.dataset.codexDesktopPanel;
+          delete header.dataset.codexPanelHeader;
+          delete body.dataset.codexPanelBody;
+          delete wrapper.dataset.codexPanelOpen;
+          delete wrapper.dataset.codexPanelDragging;
+          delete wrapper.dataset.codexPanelX;
+          delete wrapper.dataset.codexPanelY;
+          wrapper.style.removeProperty("--codex-panel-body-width");
+          wrapper.style.removeProperty("--codex-panel-body-height");
+          wrapper.style.removeProperty("--codex-panel-left");
+          wrapper.style.removeProperty("--codex-panel-top");
+          wrapper.style.removeProperty("--codex-panel-z");
+          if (originalMoved.present) wrapper.setAttribute("data-moved", originalMoved.value ?? "");
+          else wrapper.removeAttribute("data-moved");
+        });
+        desktopActive = false;
+      };
+      const syncDesktopPanelMode = () => {
+        const { width } = getStageSize();
+        if (!width) return;
+        if (width <= desktopBreakpoint) {
+          deactivateDesktopPanels();
+          return;
+        }
+        if (!desktopActive) {
+          activateDesktopPanels();
+          return;
+        }
+        desktopPanels.forEach((panel) => {
+          if (!applyAnchor(panel, panel.anchor)) return;
+          applyPanelLayer(panel);
+          syncPanel(panel);
+        });
+      };
+      const queuePanelSync = (records = []) => {
+        if (!desktopPanelMutationAllowed()) return;
+        const transaction = panelToggleTransaction;
+        const panelClassChanged = records.some((record) => record.type === "attributes" && record.attributeName === "class");
+        if (transaction && panelClassChanged) {
+          schedulePanelToggleTransaction(transaction.generation, "class-mutation");
+          return;
+        }
+        if (panelMutationFrame) return;
+        const generation = panelToggleGeneration;
+        panelMutationFrame = requestAnimationFrame(() => {
+          panelMutationFrame = 0;
+          if (!desktopPanelMutationAllowed() || generation !== panelToggleGeneration) return;
+          desktopPanels.forEach(syncPanel);
+        });
+      };
+      const schedulePanelResize = () => {
+        clearTimeout(panelResizeTimer);
+        panelResizeTimer = setTimeout(syncDesktopPanelMode, 120);
+      };
+      const isResetIntent = (button) => button.textContent === "重置关卡";
+      const managedPanelNodesConnected = () => stage?.isConnected && desktopPanels.every((panel) =>
+        [panel.wrapper, panel.header, panel.body, panel.toggle].every((node) => node.isConnected));
+      const teardownDesktopPanels = () => {
+        cancelPanelToggleTransaction("disconnect");
+        clearTimeout(panelResizeTimer);
+        panelResizeTimer = 0;
+        if (panelMutationFrame) cancelAnimationFrame(panelMutationFrame);
+        panelMutationFrame = 0;
+        if (desktopActive) deactivateDesktopPanels();
+        else desktopPanels.forEach((panel) => {
+          cancelPanelDrag(panel);
+          cancelPanelFrames(panel);
+        });
+        if (mutationObserver) mutationObserver.disconnect();
+        if (positionedParentObserver) positionedParentObserver.disconnect();
+        if (resizeObserver) resizeObserver.disconnect();
+        if (lifecycleObserver) lifecycleObserver.disconnect();
+        mutationObserver = null;
+        positionedParentObserver = null;
+        resizeObserver = null;
+        lifecycleObserver = null;
+        panelCleanupCallbacks.splice(0).reverse().forEach((cleanup) => cleanup());
+        desktopPanels = [];
+      };
+      const installDesktopPanels = () => {
+        if (panelCoordinatorInstalled) return;
+        panelCoordinatorInstalled = true;
+        const resolved = resolveDesktopPanels();
+        if (!resolved) return;
+        desktopPanels = resolved;
+        desktopPanels.forEach(bindPanelDrag);
+        mutationObserver = new MutationObserver(queuePanelSync);
+        desktopPanels.forEach((panel) => {
+          mutationObserver.observe(panel.wrapper, {
+            attributes:true,
+            attributeFilter:["class", "data-moved"],
+          });
+          mutationObserver.observe(panel.body, {
+            attributes:true,
+            attributeFilter:["class"],
+          });
+        });
+        const positionedParents = [...new Set(desktopPanels.map((panel) => panel.wrapper.offsetParent))]
+          .filter((parent) => parent && parent !== stage);
+        if (positionedParents.length) {
+          positionedParentObserver = new MutationObserver(schedulePanelResize);
+          positionedParents.forEach((parent) => positionedParentObserver.observe(parent, {
+            attributes:true,
+            attributeFilter:["class", "style"],
+          }));
+        }
+        bindPanelListener(window, "resize", schedulePanelResize);
+        if ("ResizeObserver" in window) {
+          resizeObserver = new ResizeObserver(schedulePanelResize);
+          resizeObserver.observe(stage);
+          positionedParents.forEach((parent) => resizeObserver.observe(parent));
+        }
+        lifecycleObserver = new MutationObserver(() => {
+          if (!managedPanelNodesConnected()) teardownDesktopPanels();
+        });
+        lifecycleObserver.observe(document.documentElement, { childList:true, subtree:true });
+        const resetButtons = document.querySelectorAll("#resetBtn");
+        if (resetButtons.length === 1) {
+          const resetButton = document.getElementById("resetBtn");
+          const onResetClick = () => {
+            if (!isResetIntent(resetButton)) return;
+            resetDesktopPanelLayout();
+            beginPanelResetTransaction();
+          };
+          bindPanelListener(resetButton, "click", onResetClick, true);
+        } else {
+          console.warn("[desktop-panels] expected one reset button", "resetBtn");
+        }
+      // Page-local free-mode boundary; shared coordinator source stays unchanged.
+      const captureProjectilePanels = (event) => {
+        event.detail.value = {
+          active:desktopActive,
+          panels:desktopPanels.map((panel) => ({
+            id:panel.id, anchor:panel.anchor ? {...panel.anchor} : null,
+            zIndex:panel.zIndex, open:panelIsOpen(panel),
+            originalMoved:panel.originalMoved ? {...panel.originalMoved} : null,
+            bodyWidth:parseFloat(panel.wrapper.style.getPropertyValue('--codex-panel-body-width')), bodyHeight:parseFloat(panel.wrapper.style.getPropertyValue('--codex-panel-body-height')),
+            style:panel.wrapper.getAttribute('style'), bodyStyle:panel.body.getAttribute('style'),
+            scrollTop:panel.body.scrollTop, scrollLeft:panel.body.scrollLeft,
+          })),
+        };
+        cancelPanelToggleTransaction('projectile-entry');
+      };
+      const restoreProjectilePanels = (event) => {
+        const saved = event.detail.value;
+        if (!saved?.panels) return;
+        cancelPanelToggleTransaction('projectile-entry-restore');
+        if (panelMutationFrame) cancelAnimationFrame(panelMutationFrame);
+        panelMutationFrame = 0;
+        clearTimeout(panelResizeTimer); panelResizeTimer = 0;
+        for (const item of saved.panels) {
+          const panel = desktopPanels.find(candidate => candidate.id === item.id);
+          if (!panel) continue;
+          cancelPanelDrag(panel); cancelPanelFrames(panel);
+          panel.anchor = item.anchor ? {...item.anchor} : null;
+          panel.zIndex = item.zIndex;
+          panel.projectileEntrySize = event.detail.free && Number.isFinite(item.bodyWidth) && Number.isFinite(item.bodyHeight) ? {width:item.bodyWidth,height:item.bodyHeight} : null;
+          panel.originalMoved = item.originalMoved ? {...item.originalMoved} : null;
+          setPanelOpen(panel, item.open);
+          if (desktopActive) syncPanel(panel);
+          if (item.style === null) panel.wrapper.removeAttribute('style');
+          else panel.wrapper.setAttribute('style', item.style);
+          if (item.bodyStyle === null) panel.body.removeAttribute('style');
+          else panel.body.setAttribute('style', item.bodyStyle);
+          panel.body.scrollTop = item.scrollTop; panel.body.scrollLeft = item.scrollLeft;
+        }
+      };
+      bindPanelListener(document, 'projectile:panels-capture', captureProjectilePanels);
+      bindPanelListener(document, 'projectile:panels-restore', restoreProjectilePanels);
+
+        const panelCoordinatorApi = { version:panelStandardVersion };
+        if (window.__CODEX_PHYSICS_PANEL_TEST__ === true) panelCoordinatorApi.getTransactionState = panelToggleDebugSnapshot;
+        window.__codexDesktopPanels = Object.freeze(panelCoordinatorApi);
+        syncDesktopPanelMode();
+      };
+      const isolateThemePointer = (event) => {
+        if (button.contains(event.target)) event.stopPropagation();
+      };
+      window.addEventListener("pointerdown", isolateThemePointer, true);
+      window.addEventListener("mousedown", isolateThemePointer, true);
+      window.addEventListener("touchstart", isolateThemePointer, { capture:true, passive:true });
+      window.addEventListener("click", (event) => {
+        if (!button.contains(event.target)) return;
+        event.stopPropagation();
+        applyTheme(root.dataset.theme === "light" ? "dark" : "light", true);
+      }, true);
+      window.addEventListener("storage", (event) => {
+        if (event.key === themeKey) applyTheme(event.newValue, false);
+      });
+      applyTheme(root.dataset.theme, false);
+      installDesktopPanels();
+    })();
+  </script>
+<script type="application/json" data-middle-task-config>{"steps":[{"title":"用锤击同步释放两球","hint":"向左拉小锤再松手，观察弹性金属片如何同时推出 A 并释放 B。等两球落地，在任务卡确认。"},{"title":"改变力度与共同高度","hint":"重新放球。先保持高度并改变拉锤距离，再保持力度改变共同高度，比较两球落地。"},{"title":"调竖直与水平","hint":"拖蓝色把手，使背景板与铅垂线平行、斜槽末端水平。把球放到出口 O 验证能否静止。"},{"title":"同处释放并留下四点","hint":"保持同一释放刻线。沿导轨上下拖挡板 N 至累计 2、8、18、32 cm，各松手一次。观察先碰挡板、后压纸的过程。"},{"title":"逐段读尺并比较","hint":"在实验台选累计 y 或相邻 Δx。拖尺零线到起点、橙读线到终点，按 0.01 cm 估读。完成八项后分析。"}],"results":["#analysisText"],"openResults":false}</script>
+<style data-middle-task-controls="v1">
+html[data-middle-task-controls] #taskCard #taskEntryActions,
+html[data-middle-task-controls] #taskCard #taskHint,
+html[data-middle-task-controls] #taskCard :is([data-task-source-hidden],[data-task-redundant],[data-task-empty]),
+html[data-middle-task-controls] #stage :is(#experimentTab,#mobileControlTab,[data-sheet="controls"],[data-codex-mobile-tab="control"]),
+html[data-middle-task-controls] [data-task-feedback-hidden],
+html[data-middle-task-controls] :is([data-task-observations],[data-task-evidence]) :is([data-step-hidden],[data-task-empty],[hidden]),
+html[data-middle-task-controls] :is([data-task-observations][hidden],[data-task-evidence][data-task-empty],[data-task-evidence][hidden]),
+html[data-middle-task-controls] #taskCard :is([data-step-hidden],[hidden]) {display:none!important}
+
+[data-task-observations] {
+  display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;
+  box-sizing:border-box;inline-size:100%;max-width:100%;margin-block-start:6px;padding:8px 10px;
+  border:1px solid #435263;border-radius:10px;background:#111c27;color:#eaf2ff;
+}
+[data-theme="light"] [data-task-observations] {background:#f5f8fc;color:#25374d;border-color:#ccd7e4}
+[data-task-observations] > * {min-width:0;max-width:100%;margin:0!important}
+[data-task-observations] :is(button,select,input:not([type="range"])) {
+  min-height:44px;max-width:100%;box-sizing:border-box;
+}
+[data-task-observations] :is(.status-grid,.live-grid,.readout-grid,.read-grid,.meter-row,.measure-card,.readout) {
+  display:flex;flex-wrap:wrap;gap:5px 8px;
+}
+[data-task-observations] :is(.field,.row,.freeControls) {max-width:100%}
+[data-task-observations] #controlFields {display:flex;flex-wrap:wrap;align-items:center;gap:6px 14px}
+[data-task-observations] #controlFields .field {
+  display:flex;flex-wrap:wrap;align-items:center;gap:6px;
+  margin:0;padding:0;border:0;background:none;
+}
+[data-task-observations] #controlFields .field .name {margin:0}
+[data-task-observations] #controlFields .field:has(select) .name > [id^="pill_"] {display:none}
+[data-task-observations] #controlFields .field :is(input,select) {width:auto;max-width:100%}
+[data-task-observations] #controlFields .field input[type="range"] + * {white-space:nowrap}
+[data-task-observations] [data-task-chart] {flex:1 1 100%;min-width:0;max-width:100%}
+[data-task-observations] [data-task-chart] canvas {display:block;width:100%;max-width:100%}
+#stage [data-task-evidence] {min-width:0;max-width:100%;box-sizing:border-box;overflow-wrap:anywhere}
+#stage [data-task-result][data-task-evidence] {grid-column:1 / -1}
+
+html[data-middle-task-controls] body #app#app #taskCard[data-task-layout] {
+  position:relative;
+  grid-template-columns:auto minmax(0,1fr) auto!important;
+  align-items:center;
+  column-gap:clamp(6px,1.5vw,16px)!important;
+  row-gap:6px!important;
+}
+#taskCard[data-task-layout]:has(> [data-task-pop]:not([hidden])) {z-index:80}
+#taskCard[data-task-layout]:has(> [data-task-pop]:not([hidden])) > [data-task-actions] {z-index:0!important}
+html[data-middle-task-controls] #taskCard[data-task-free] {
+  --task-reference-text:#aeb7c4;
+  --task-reference-dot:#737d8b;
+  --task-reference-dot-edge:#54606f;
+  opacity:1!important;filter:none!important;pointer-events:auto!important;
+}
+html[data-theme="light"][data-middle-task-controls] #taskCard[data-task-free] {
+  --task-reference-text:#586374;
+  --task-reference-dot:#818b99;
+  --task-reference-dot-edge:#aab0bb;
+}
+html[data-middle-task-controls] #taskCard[data-task-free]
+  :is(#taskStep,#stepNo,#taskText,#taskTitle,[data-task-summary]),
+html[data-middle-task-controls] #taskCard[data-task-free]
+  :is(#taskText,#taskTitle,[data-task-summary]) :where(*) {
+  color:var(--task-reference-text)!important;
+}
+html[data-middle-task-controls] #taskCard[data-task-free]
+  :is(#dots,#progress,#progressDots,.progress-dots,.dots) > * {
+  background:var(--task-reference-dot)!important;
+  border-color:var(--task-reference-dot-edge)!important;
+  outline-color:var(--task-reference-dot-edge)!important;
+  box-shadow:none!important;animation:none!important;transition:none!important;
+}
+html[data-middle-task-controls] body #app #stage#stage [data-task-chart]:not([data-task-empty],[hidden]) {display:block!important;min-width:0;max-width:100%}
+html[data-middle-task-controls] #stage [data-task-chart] canvas {max-width:100%}
+#taskCard[data-task-layout] > [data-task-heading] {grid-column:2;grid-row:1}
+#taskCard[data-task-layout] > :is(#dots,#progress,#progressDots,.progress-dots) {grid-column:3;grid-row:1;justify-self:end}
+#taskCard [data-task-tools] {grid-column:3;grid-row:2;display:flex;gap:5px;align-items:center;justify-self:end;align-self:start}
+#taskCard [data-task-summary] {font-weight:700}
+#taskCard [data-task-tools] > button {
+  position:static!important;inset:auto!important;transform:none!important;
+  display:grid!important;place-items:center;box-sizing:border-box;
+  width:44px!important;height:44px!important;min-width:44px!important;min-height:44px!important;
+  margin:0!important;padding:0!important;font-size:19px!important;
+  border:1px solid color-mix(in srgb,currentColor 30%,transparent)!important;
+  border-radius:9px!important;background:transparent!important;
+}
+#taskCard [data-task-tools] > [data-hint-attention] {
+  color:#17120a!important;background:#ffd269!important;
+  border-color:#ffd269!important;box-shadow:0 0 0 2px #ad6f1d;
+}
+#taskCard [data-task-tools] > [data-hint-pulse] {animation:middle-task-hint-pulse 620ms ease-out 3!important}
+@keyframes middle-task-hint-pulse {
+  0%,100% {box-shadow:0 0 0 2px #ad6f1d}
+  50% {box-shadow:0 0 0 5px #ffc85a,0 0 15px #ffb02e}
+}
+@media(prefers-reduced-motion:reduce) {
+  #taskCard [data-task-tools] > [data-hint-pulse] {animation:none!important}
+}
+#taskCard [data-task-pop] {
+  position:absolute;grid-area:2 / 1 / 3 / 3;
+  inset-block-start:0;inset-inline-end:0;z-index:80;box-sizing:border-box;
+  inline-size:max-content;max-inline-size:min(100%,36em);
+  max-block-size:min(40vh,18em);overflow:auto;overscroll-behavior:contain;
+  padding:8px 11px;border:1px solid #b68731;border-radius:8px;
+  background:#30281a;color:#fff4db;line-height:1.5;overflow-wrap:anywhere;
+  box-shadow:0 8px 22px rgb(0 0 0 / .28);
+}
+:root[data-theme="light"] #taskCard [data-task-pop] {background:#fff7e2;color:#332511}
+#taskCard [data-task-announcement] {
+  position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap;
+}
+#taskCard [data-task-actions] {
+  grid-area:2 / 1 / 3 / 3;position:static!important;inset:auto!important;transform:none!important;
+  width:100%!important;min-width:0!important;max-width:none!important;height:auto!important;
+  opacity:1!important;pointer-events:auto!important;display:block!important;
+  margin:0!important;padding:0!important;overflow:visible!important;
+  background:transparent!important;border:0!important;box-shadow:none!important;backdrop-filter:none!important;
+}
+#taskCard [data-task-actions] [data-task-panel-header],
+#taskCard [data-task-actions] .sheet-close {display:none!important}
+#taskCard [data-task-actions] [data-task-panel-body] {
+  position:static!important;inset:auto!important;transform:none!important;
+  width:100%!important;min-width:0!important;max-width:none!important;
+  height:auto!important;max-height:none!important;overflow:visible!important;
+  opacity:1!important;pointer-events:auto!important;display:flex!important;
+  flex-wrap:wrap;align-items:flex-start;justify-content:flex-start;gap:6px 10px;
+  margin:0!important;padding:0!important;
+  background:transparent!important;border:0!important;box-shadow:none!important;backdrop-filter:none!important;
+}
+#taskCard [data-task-panel-body] > * {min-width:0;max-width:100%}
+#taskCard [data-task-panel-body] > :is([data-task-group],button) {order:-1}
+#taskCard [data-task-panel-body] > [data-task-group]:not([data-task-empty],[data-step-hidden],[hidden]) {
+  display:flex!important;align-items:center;justify-content:flex-start;flex-wrap:wrap;gap:6px;
+  flex:0 1 auto;width:auto!important;margin:0!important;padding:0!important;
+}
+#taskCard [data-task-panel-body] :is(button,select,input:not([type="range"])) {
+  min-height:44px;max-width:100%;box-sizing:border-box;
+}
+#taskCard [data-task-panel-body] button {
+  width:auto!important;flex:0 1 auto!important;white-space:normal;line-height:1.25;
+}
+#taskCard [data-task-panel-body] > [data-task-result] {
+  flex:0 0 100%;max-width:100%;box-sizing:border-box;margin:0!important;
+  padding:5px 0 5px 10px!important;line-height:1.5;overflow-wrap:anywhere;
+  background:transparent!important;border:0!important;border-radius:0!important;
+  border-inline-start:2px solid color-mix(in srgb,currentColor 36%,transparent)!important;
+}
+[data-task-demo-pointer]:not([hidden]) {
+  position:fixed;z-index:90;pointer-events:none;transform:translate(-50%,-50%);
+  width:18px;height:18px;border:2px solid #7bf8f1;border-radius:50%;
+  background:#11303a80;box-shadow:0 0 0 3px #091c2bb0,0 0 8px #64e8de;
+}
+@media(max-width:720px) {
+  html[data-middle-task-controls] body #app #stage#stage:has(:is(#dataTab,#mobileDataTab,[data-sheet="data"]))
+    :is(#dataToggleBtn,[data-drawer="dataDrawer"]) {display:none!important}
+  html[data-middle-task-controls] body #app #stage#stage .mobile-tabs {grid-template-columns:minmax(0,1fr)!important}
+  html[data-middle-task-controls] body #app#app #taskCard[data-task-layout] {
+    grid-template-columns:minmax(0,1fr) auto!important;row-gap:4px!important;
+  }
+  html[data-middle-task-controls] #app#app #taskCard[data-task-layout] > [data-task-heading] {
+    grid-column:1!important;grid-row:1!important;align-self:end;
+  }
+  html[data-middle-task-controls] #app#app #taskCard[data-task-layout] > :is(#dots,#progress,#progressDots,.progress-dots,.dots) {
+    grid-column:1!important;grid-row:2!important;justify-self:start!important;align-self:start!important;
+    width:max-content;max-width:100%;justify-content:flex-start!important;
+  }
+  #taskCard [data-task-tools] {grid-column:2;grid-row:1/3;align-self:center}
+  #taskCard [data-task-actions] {grid-area:3 / 1 / 4 / -1}
+  #taskCard [data-task-pop] {grid-area:1 / 1 / 3 / 2}
+}
+</style>
+<script data-middle-task-controls="v1">
+(() => {
+  'use strict';
+  const config = JSON.parse(document.querySelector('[data-middle-task-config]').textContent);
+  const find = (selector, root = document) => root.querySelector(selector);
+  const clean = value => (value || '').replace(/\s+/g, ' ').trim();
+
+  function placeObservations(stage, elements, after = false) {
+    if (!elements.length) return null;
+    const strip = document.createElement('section');
+    strip.setAttribute('data-task-observations', '');
+    strip.setAttribute('aria-label', '实验区器材与实时观测');
+    for (const element of elements) {
+      if (element.querySelector('canvas')) element.setAttribute('data-task-chart', '');
+      strip.append(element);
+    }
+    stage[after ? 'after' : 'before'](strip);
+    return strip;
+  }
+
+  function showDataPanel(stage, dataBody) {
+    if (dataBody.getClientRects().length) return;
+    const toggles = stage.querySelectorAll(
+      '#dataTab,#mobileDataTab,[data-sheet="data"],#dataToggleBtn,[data-drawer="dataDrawer"]'
+    );
+    const toggle = [...toggles].find(element => element.getClientRects().length &&
+      getComputedStyle(element).visibility !== 'hidden');
+    toggle?.click();
+  }
+
+  function mount() {
+    const card = find('#taskCard,.task-card');
+    const stage = find('#stage');
+    const panel = find('#controlDock,#controlDrawer');
+    const number = card && find('#taskStep,#stepNo', card);
+    const title = card && find('#taskText,#taskTitle', card);
+    if (!card || !stage || !panel || !number || !title || card.hasAttribute('data-task-layout')) return;
+
+    const nativeHint = find('#taskHint', card);
+    const mode = find('#modeTag,#modeChip');
+    const status = find('#statusTag,#stateTag,#statusChip,#stateChip');
+    const dots = find('#dots,#progress,#progressDots,.progress-dots', card);
+    const toast = find('#toast');
+    const lamp = find('#hintLamp,#hintLampBtn,#helpBtn,.hint-lamp', stage) || document.createElement('button');
+    const data = find('#dataDock,#dataDrawer');
+    const oldPop = find('#hintPop,#hintPopup,.hint-pop', stage);
+    const audio = find('#audioToggle', stage);
+    const body = find('[data-codex-panel-body],.dock-body,.drawer-body,.dockBody,.panelBody,#controlBody,#panelBody', panel);
+    const header = find('[data-codex-panel-header],.dock-header,.dock-head,.drawer-head,.drawer-header,.dockHead,.panelHead', panel);
+    if (!body || !header) return;
+    const dataBody = data && find('[data-codex-panel-body],.dock-body,.drawer-body,.dockBody,.panelBody,.resultsBody,.data-scroll', data);
+    const results = dataBody && config.results?.length ? [...panel.querySelectorAll(config.results.join(','))] : [];
+    const hintSources = (config.hintSources || []).flatMap(source => {
+      const element = find(source.selector);
+      if (!element) return [];
+      if (source.hide !== false) element.setAttribute('data-task-feedback-hidden', '');
+      return [{...source, element}];
+    });
+    const selectPanel = selectors => selectors?.length ? [...panel.querySelectorAll(selectors.join(','))] : [];
+    const observations = [
+      placeObservations(stage, selectPanel(config.stage)),
+      placeObservations(stage, selectPanel(config.stageAfter), true),
+    ].filter(Boolean);
+    const controlRoots = [panel, ...observations];
+    const selectControls = selector => controlRoots.flatMap(root => [...root.querySelectorAll(selector)]);
+    if (dataBody) {
+      for (const selector of config.data || []) {
+        const evidence = find(selector);
+        if (!evidence || dataBody.contains(evidence)) continue;
+        if (evidence.querySelector('canvas')) evidence.setAttribute('data-task-chart', '');
+        dataBody.append(evidence);
+      }
+      for (const result of results) {
+        result.setAttribute('data-task-evidence', '');
+        result.setAttribute('data-task-result', '');
+        dataBody.prepend(result);
+      }
+      const recordCharts = (config.recordCharts || []).map(selector => find(selector, dataBody)).filter(Boolean);
+      for (const chart of recordCharts) chart.setAttribute('data-task-evidence', '');
+      const records = find('#recordBody', dataBody);
+      if (records && recordCharts.length) {
+        const syncCharts = () => {
+          const hasData = [...records.rows].some(row => row.cells.length > 1);
+          for (const chart of recordCharts) chart.toggleAttribute('data-task-empty', !hasData);
+        };
+        new MutationObserver(syncCharts).observe(records, {childList:true, subtree:true});
+        syncCharts();
+      }
+    }
+    if (typeof scheduleChart === 'function') {
+      const charts = [...observations, dataBody].filter(Boolean)
+        .flatMap(container => [...container.querySelectorAll('[data-task-chart]')]);
+      if (charts.length) {
+        const resize = new ResizeObserver(entries => {
+          if (entries.some(entry => entry.contentRect.width > 0)) scheduleChart();
+        });
+        for (const chart of charts) resize.observe(chart);
+      }
+    }
+    const nativeAction = find('#taskActionBtn', card)?.closest('.task-actions');
+    if (nativeAction) body.prepend(nativeAction);
+    const groups = body.querySelectorAll(
+      ':scope > :is(.task-actions,.controls,.buttons,.btn-row,.btnRow,.matRow,.control-row,.actions,.action-grid,.miniBtns,.quizRow,.load-controls,.panel-actions,.sampleRow,.liquidBtns,.board-tabs)'
+    );
+    const resultSelector = ':scope > :is(.analysis,.analysisBox,.analysis-box,.codex-final-analysis)';
+    const placeholder = /^(?:(?:分析|结论)[：:]\s*)?(?:暂无(?:[。！.]|$)|待完成|完成[^。]*后[，,]?\s*(?:在这里|这里|分析|比较|生成|点击)|请按关卡完成|拉动粗绳，记录筒面温度变化后分析|新增了测量点[。！.])/;
+    const guidance = /^(?:(?:分析|结论)[：:]\s*)?(?:自由模式不推进|自由切换|用画面上方|请|先|至少)/;
+    for (const group of groups) group.setAttribute('data-task-group', '');
+
+    const tools = document.createElement('div');
+    tools.setAttribute('data-task-tools', '');
+    const pop = document.createElement('div');
+    pop.id = 'currentTaskHint';
+    pop.setAttribute('data-task-pop', '');
+    pop.hidden = true;
+    const announcement = document.createElement('span');
+    announcement.setAttribute('data-task-announcement', '');
+    announcement.setAttribute('role', 'status');
+    const summary = document.createElement('div');
+    summary.setAttribute('data-task-summary', '');
+    summary.hidden = true;
+    title.after(summary);
+    if (title.parentElement === card) {
+      title.setAttribute('data-task-heading', '');
+      summary.setAttribute('data-task-heading', '');
+    } else if (title.parentElement.parentElement === card) {
+      title.parentElement.setAttribute('data-task-heading', '');
+    }
+
+    lamp.id ||= 'hintLamp';
+    lamp.type = 'button';
+    if (!clean(lamp.textContent) && !lamp.querySelector('svg')) lamp.textContent = '💡';
+    lamp.setAttribute('aria-controls', pop.id);
+    tools.append(lamp);
+    if (audio) tools.append(audio);
+    card.append(tools, pop, announcement, panel);
+    panel.setAttribute('data-task-actions', '');
+    panel.setAttribute('aria-label', '当前操作');
+    header.setAttribute('data-task-panel-header', '');
+    body.setAttribute('data-task-panel-body', '');
+    oldPop?.setAttribute('data-task-feedback-hidden', '');
+    card.setAttribute('data-task-layout', '');
+    document.documentElement.setAttribute('data-middle-task-controls', 'v1');
+
+    let hint = '';
+    let context = '';
+    let warning = '';
+    let scheduled = false;
+    let warned = false;
+    let toastChanged = false;
+
+    function expand(open) {
+      pop.hidden = !open;
+      lamp.setAttribute('aria-expanded', String(open));
+      lamp.setAttribute('aria-label', open ? '收起操作提示' : '查看操作提示');
+      if (open) lamp.removeAttribute('data-hint-attention');
+    }
+
+    function showHint() {
+      const text = warning || hint;
+      if (pop.textContent !== text) pop.textContent = text;
+    }
+
+    function indicateWarning(text) {
+      warning = text;
+      lamp.setAttribute('data-hint-attention', '');
+      lamp.removeAttribute('data-hint-pulse');
+      void lamp.offsetWidth;
+      lamp.setAttribute('data-hint-pulse', '');
+      announcement.textContent = '';
+      announcement.textContent = warning;
+    }
+
+    function ready(condition) {
+      if (!condition) return false;
+      const live = window.state || window.labState;
+      if (Number.isInteger(condition.test)) return window.__labTaskMatches?.(condition.test) === true;
+      if (condition.state) {
+        const value = condition.state.split('.').reduce((value, key) => value?.[key], live);
+        return value === (condition.value ?? condition.equals ?? true);
+      }
+      if (condition.status) return clean(status?.textContent).includes(condition.status);
+      if (condition.matches) {
+        const element = find(condition.matches);
+        return Boolean(element?.getClientRects().length);
+      }
+      return false;
+    }
+
+    function sync() {
+      scheduled = false;
+      const modeText = clean(mode?.textContent);
+      const step = Number(clean(number.textContent).match(/(\d+)\s*\/\s*\d+/)?.[1]);
+      const free = /自由/.test(modeText) || window.state?.freeMode === true;
+      card.toggleAttribute('data-task-free', free);
+      const completed = clean(status?.textContent).includes('已完成') || /已通关/.test(modeText) || window.state?.completed === true;
+      const matchingStep = config.steps[step - 1];
+      const current = free ? null : matchingStep;
+      const concise = current || (free && clean(title.textContent).length > 26 ? matchingStep : null);
+      summary.hidden = !concise;
+      title.toggleAttribute('data-task-source-hidden', Boolean(concise));
+      if (concise && summary.textContent !== concise.title) summary.textContent = concise.title;
+      const provided = clean(window.__labCurrentTaskHint?.());
+      const phases = free ? config.freeHint : current?.when;
+      const baseHint = phases?.find(item => ready(item))?.hint
+        || provided || (config.liveHint ? clean(oldPop?.textContent) : '')
+        || current?.hint || clean(nativeHint?.textContent) || clean(oldPop?.textContent)
+        || '操作实验台上的器材，观察现象；使用任务卡中的按钮记录。';
+      const extraHints = hintSources
+        .filter(source => source.free == null || source.free === free)
+        .filter(source => !source.when || source.element.matches(source.when))
+        .map(source => clean(source.element.textContent))
+        .filter(text => text && !baseHint.includes(text));
+      const nextHint = [baseHint, ...new Set(extraHints)].join(' ');
+      const nextContext = [step, free, completed, clean(status?.textContent), nextHint].join('|');
+      if (nextContext !== context) {
+        if (context && !warned) {
+          warning = '';
+          lamp.removeAttribute('data-hint-attention');
+        }
+        context = nextContext;
+      }
+      hint = nextHint;
+      for (const control of config.controls || []) {
+        if (control.variants) {
+          for (const button of selectControls(control.selector)) {
+            const steps = control.variants[button.dataset.key];
+            if (steps) button.toggleAttribute('data-step-hidden', !free && step > 0 && !steps.includes(step));
+          }
+        }
+        const elements = control.id ? [document.getElementById(control.id)].filter(Boolean)
+          : selectControls(control.selector);
+        for (const element of elements) {
+          const wrapper = control.wrapper ? element.closest(control.wrapper) : element;
+          const visible = free ? control.free !== false : !step || control.steps.includes(step);
+          wrapper?.toggleAttribute('data-step-hidden', !visible);
+        }
+      }
+      if (config.hide?.length) {
+        const selector = config.hide.join(',');
+        for (const element of panel.querySelectorAll(selector + ',[data-task-redundant]')) {
+          element.toggleAttribute('data-task-redundant', element.matches(selector));
+        }
+      }
+      for (const group of groups) {
+        const hasContent = [...group.querySelectorAll('button,input,select,textarea,[role="status"]:not(:empty)')].some(element =>
+          !element.closest('[hidden],[data-step-hidden],[data-task-redundant]') &&
+          getComputedStyle(element).display !== 'none'
+        );
+        group.toggleAttribute('data-task-empty', !hasContent || group.style.display === 'none');
+      }
+      for (const strip of observations) {
+        strip.toggleAttribute('hidden', ![...strip.children].some(element => {
+          if (element.matches('[hidden],[data-step-hidden]') || getComputedStyle(element).display === 'none') return false;
+          const controls = [...element.querySelectorAll('button,input,select,textarea')];
+          return !controls.length || controls.some(control =>
+            !control.closest('[data-step-hidden],[hidden]:not([data-task-observations])') &&
+            getComputedStyle(control).display !== 'none');
+        }));
+      }
+      for (const result of [...body.querySelectorAll(resultSelector), ...results]) {
+        const text = clean(result.textContent);
+        result.setAttribute('data-task-result', '');
+        const pending = !result.matches('.ok,.danger') &&
+          (placeholder.test(text) || result.matches('.is-empty,.codex-placeholder-hidden') ||
+            (results.includes(result) && guidance.test(text)));
+        result.toggleAttribute('data-task-empty', !text || pending);
+      }
+      if (toastChanged) {
+        toastChanged = false;
+        const message = clean(toast?.textContent);
+        const isWarning = toast?.classList.contains('error') ||
+          /^(?:请|先|还需|需先|必须|再核对一次|不能|未对准|不正确|错误|无效|继续缓慢下拉|这两个接线柱已经连接|该状态已经记录|这组已记录|当前步骤.*(?:缺|先|未|应))/.test(message);
+        if (toast?.classList.contains('show')) warned ||= isWarning;
+        toast?.toggleAttribute('data-task-feedback-hidden', warned || isWarning || /^下一步[：:]/.test(message));
+      }
+      if (warned) {
+        warned = false;
+        const message = clean(toast?.textContent);
+        indicateWarning(phases?.find(item => ready(item))?.hint
+          || (config.liveHint || provided ||
+              /^(先操作实验台|当前步骤证据|当前步骤应记录|先按照当前|请先完成当前|提示$)/.test(message) ? hint : message)
+          || hint);
+      }
+      showHint();
+    }
+
+    const schedule = () => {
+      if (!scheduled) {
+        scheduled = true;
+        queueMicrotask(sync);
+      }
+    };
+    const observer = new MutationObserver(records => {
+      toastChanged ||= records.some(record => toast && (toast.contains(record.target)) &&
+        (record.type !== 'attributes' || toast.classList.contains('show')));
+      if (records.some(record => (
+        (record.target === lamp && lamp.classList.contains('flash')) ||
+        (dots?.contains(record.target) && record.target.classList?.contains('warn'))
+      ))) warned = true;
+      schedule();
+    });
+    for (const element of [number,title,nativeHint,oldPop,mode,status,dots,panel].filter(Boolean)) {
+      observer.observe(element, {childList:true,characterData:true,subtree:true,
+        attributes:element === dots,attributeFilter:element === dots ? ['class'] : undefined});
+    }
+    observer.observe(panel, {childList:true,characterData:true,subtree:true,attributes:true,
+      attributeFilter:['hidden','disabled','class','style']});
+    for (const element of [...observations, ...results, ...hintSources.map(source => source.element)]) {
+      observer.observe(element, {childList:true,characterData:true,subtree:true,attributes:true,
+        attributeFilter:['hidden','class','style']});
+    }
+    observer.observe(lamp, {attributes:true,attributeFilter:['class'],attributeOldValue:true});
+    if (toast) observer.observe(toast, {childList:true,characterData:true,subtree:true,attributes:true,attributeOldValue:true,attributeFilter:['class']});
+    if (results.length) {
+      card.addEventListener('click', event => {
+        if (!event.isTrusted || !event.target.closest('#analyzeBtn,#fitBtn')) return;
+        queueMicrotask(() => {
+          sync();
+          const ready = results.some(result => !result.matches('[hidden],[data-task-empty]'));
+          if (ready) {
+            if (config.openResults !== false) showDataPanel(stage, dataBody);
+            return;
+          }
+          const detail = results.map(result => clean(result.textContent))
+            .find(text => guidance.test(text) && !placeholder.test(text));
+          if (detail) {
+            indicateWarning(detail);
+            showHint();
+          }
+        });
+      });
+    }
+    document.addEventListener('click', event => {
+      if (!lamp.contains(event.target)) return;
+      event.stopImmediatePropagation();
+      sync();
+      expand(pop.hidden);
+    }, true);
+    document.addEventListener('click', event => {
+      if (!pop.hidden && !tools.contains(event.target) && !pop.contains(event.target)) expand(false);
+    });
+    document.addEventListener('keydown', event => {
+      if (event.key === 'Escape' && !pop.hidden) {
+        expand(false);
+        lamp.focus({preventScroll:true});
+      }
+    });
+    expand(false);
+    sync();
+    keepDemoPointerVisible(stage, card);
+  }
+  function keepDemoPointerVisible(stage, card) {
+    const cursor = find('#demoCursor,.demo-cursor,.demoCursor', stage);
+    if (!cursor) return;
+    const marker = document.createElement('div');
+    marker.setAttribute('data-task-demo-pointer', '');
+    marker.setAttribute('aria-hidden', 'true');
+    marker.hidden = true;
+    document.body.append(marker);
+    let frame = 0;
+    function draw() {
+      frame = 0;
+      if (Number(getComputedStyle(cursor).opacity) < .05) {
+        marker.hidden = true;
+        return;
+      }
+      const point = cursor.getBoundingClientRect();
+      const boundary = stage.getBoundingClientRect();
+      const cardBounds = card.getBoundingClientRect();
+      const x = point.left + point.width / 2;
+      const y = point.top + point.height / 2;
+      marker.hidden = point.bottom >= boundary.top || !point.width || !point.height ||
+        x < cardBounds.left || x > cardBounds.right || y < cardBounds.top || y > cardBounds.bottom;
+      if (!marker.hidden) {
+        marker.style.left = `${x}px`;
+        marker.style.top = `${y}px`;
+      }
+      frame = requestAnimationFrame(draw);
+    }
+    const observer = new MutationObserver(() => {
+      if (!frame) frame = requestAnimationFrame(draw);
+    });
+    observer.observe(cursor, {attributes:true, attributeFilter:['class','style']});
+    window.addEventListener('pagehide', () => {
+      cancelAnimationFrame(frame);
+      frame = 0;
+    });
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', mount, {once:true});
+  else mount();
+})();
+</script>
+</body>
+</html>

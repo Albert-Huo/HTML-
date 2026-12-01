@@ -1,0 +1,2853 @@
+<!DOCTYPE html>
+<html data-middle-task-layout="v1" lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1" />
+  <title>库仑扭秤实验</title>
+  <script id="codex-theme-bootstrap">
+    (() => {
+      const themeKey = "xingnian.physics.theme";
+      let theme = "dark";
+      try {
+        const storedTheme = localStorage.getItem(themeKey);
+        if (storedTheme === "light" || storedTheme === "dark") theme = storedTheme;
+      } catch (error) {
+        console.warn("[theme-pilot] failed to read saved theme", error);
+      }
+      document.documentElement.dataset.theme = theme;
+    })();
+  </script>
+  <style>
+    :root{
+      --bg:#1a1a1a;
+      --ink:#ffffff;
+      --card-bg:rgba(255,255,255,0.08);
+      --panel-bg:rgba(15,15,15,0.55);
+      --line:rgba(255,255,255,0.12);
+      --accent:#3ddc97;
+      --warn:#ffb74d;
+      --error:#ff6b6b;
+      --drawer-collapsed-width:164px;
+      --drawer-stack-offset:26px;
+      --shell-tool-size:13px;
+      --shell-tool-ink:#d9e8f8;
+      --shell-tool-bg:rgba(255,255,255,.075);
+      --shell-title-size:20px;
+      --shell-title-ink:#9bd3ff;
+      --shell-copy-size:15px;
+      --shell-copy-ink:#e8f4ff;
+    }
+    *{ box-sizing:border-box; }
+    body{
+      margin:0;
+      padding:10px;
+      background:var(--bg);
+      color:var(--ink);
+      font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Arial,sans-serif;
+      display:flex;
+      flex-direction:column;
+      align-items:center;
+    }
+    #app{
+      width:100%;
+      max-width:980px;
+      display:flex;
+      flex-direction:column;
+      align-items:center;
+    }
+    #spectrum{
+      position:relative;
+      width:100%;
+      max-width:980px;
+      height:24px;
+      border-radius:10px;
+      overflow:hidden;
+      box-shadow:0 0 15px rgba(255,255,255,0.12);
+      margin:0 0 12px;
+      background:#050505;
+    }
+    #spectrum::before{
+      content:"";
+      position:absolute;
+      inset:0;
+      background-image:linear-gradient(90deg,#ff4c4c 0%,#ff9a3d 5.5%,#f7e94c 11%,#54e86d 17%,#40e0d0 24%,#4aa3ff 31%,#8757ff 38%,#ec5cff 44%,#ff4c4c 50%,#ff9a3d 55.5%,#f7e94c 61%,#54e86d 67%,#40e0d0 74%,#4aa3ff 81%,#8757ff 88%,#ec5cff 94%,#ff4c4c 100%);
+      background-size:200% 100%;
+      background-repeat:repeat;
+      filter:saturate(1.18) brightness(1.04);
+      opacity:.96;
+      animation:flowRainbow 8s linear infinite;
+    }
+    @keyframes flowRainbow{
+      0%{ background-position:0 0; }
+      100%{ background-position:-100% 0; }
+    }
+    .task-card{
+      width:100%;
+      max-width:980px;
+      background:var(--card-bg);
+      border:1px solid var(--line);
+      border-radius:12px;
+      padding:12px 14px;
+      backdrop-filter:blur(6px);
+      display:grid;
+      grid-template-columns:auto 1fr auto;
+      align-items:center;
+      gap:10px;
+      transition:opacity .2s, filter .2s;
+    }
+    .task-card.free-mode{
+      opacity:.42;
+      filter:grayscale(.86) saturate(.42);
+    }
+    .task-step{
+      background:rgba(255,255,255,0.15);
+      border-radius:8px;
+      padding:6px 10px;
+      font-weight:700;
+      white-space:nowrap;
+    }
+    .task-hint{ font-size:12px; color:#ffd54f; opacity:.95; }
+    .progress-dots{ display:flex; gap:6px; }
+    .dot{
+      width:10px;
+      height:10px;
+      border-radius:50%;
+      background:rgba(255,255,255,0.26);
+      outline:2px solid rgba(255,255,255,0.12);
+    }
+    .dot.active{ background:var(--warn); }
+    .dot.done{ background:var(--accent); outline-color:rgba(61,220,151,0.5); }
+    .quiz-card{
+      width:100%;
+      max-width:980px;
+      min-height:64px;
+      margin-top:10px;
+      padding:12px 14px;
+      border:1px solid rgba(255,255,255,.12);
+      border-radius:12px;
+      background:rgba(255,255,255,.055);
+      color:#dce9f8;
+    }
+    .quiz-card[hidden]{ display:none !important; }
+    .quiz-prompt{
+      display:flex;
+      align-items:center;
+      gap:10px;
+      min-height:38px;
+      font-size:15px;
+      line-height:1.55;
+    }
+    .quiz-row{
+      display:grid;
+      grid-template-columns:repeat(3,minmax(0,1fr));
+      gap:10px;
+      margin-top:10px;
+    }
+    .quiz-row:empty{ display:none; }
+    .quiz-row button{
+      min-height:46px;
+      padding:10px 12px;
+      border:1px solid rgba(255,255,255,.14);
+      border-radius:9px;
+      background:rgba(255,255,255,.07);
+      color:#f3f8ff;
+      font-size:14px;
+      line-height:1.45;
+      font-weight:800;
+    }
+    #stage{
+      width:100%;
+      max-width:980px;
+      height:66vh;
+      max-height:660px;
+      min-height:500px;
+      margin-top:10px;
+      position:relative;
+      overflow:hidden;
+      border-radius:12px;
+      background:#0b0f14;
+      box-shadow:0 8px 24px rgba(0,0,0,0.35);
+      border:1px solid rgba(255,255,255,0.08);
+      touch-action:none;
+      background-image:
+        radial-gradient(circle at 70% 25%, rgba(255,255,255,0.05), transparent 38%),
+        radial-gradient(circle at 25% 75%, rgba(0,255,255,0.05), transparent 44%);
+    }
+    .hud{
+      position:absolute;
+      left:10px;
+      top:10px;
+      z-index:20;
+      display:flex;
+      gap:8px;
+      flex-wrap:wrap;
+      align-items:center;
+      padding:6px 8px;
+      border-radius:10px;
+      border:1px solid var(--line);
+      background:var(--panel-bg);
+      font-size:12px;
+    }
+    .tag{
+      border:1px solid rgba(255,255,255,.26);
+      border-radius:999px;
+      padding:3px 9px;
+      font-weight:700;
+      color:#dce9ff;
+      background:rgba(255,255,255,.06);
+    }
+    .mode-strip{
+      border-color:rgba(61,220,151,.58);
+      color:#effff7;
+      box-shadow:0 0 12px rgba(61,220,151,.14);
+    }
+    .lab-area{
+      position:absolute;
+      inset:54px 10px 10px;
+      border-radius:10px;
+      border:1px solid rgba(255,255,255,.08);
+      background:rgba(5,10,16,.82);
+      overflow:hidden;
+    }
+    .playfield{
+      position:absolute;
+      inset:0;
+      z-index:1;
+    }
+    .node{
+      position:absolute;
+      left:0;
+      top:0;
+      width:86px;
+      height:86px;
+      border-radius:50%;
+      border:1px solid rgba(255,255,255,0.28);
+      box-shadow:0 8px 22px rgba(0,0,0,0.35);
+      display:flex;
+      align-items:center;
+      justify-content:center;
+      font-weight:700;
+      color:#071328;
+      user-select:none;
+      touch-action:none;
+      cursor:grab;
+      transform:translate(-9999px,-9999px);
+    }
+    .node.dragging{ cursor:grabbing; box-shadow:0 18px 40px rgba(0,0,0,0.5); }
+    .mobile-tabs,.sheet-close{ display:none; }
+    .drawer{
+      position:absolute;
+      right:12px;
+      z-index:30;
+      width:min(270px, calc(100% - 24px));
+      border:1px solid rgba(255,255,255,.14);
+      border-radius:10px;
+      overflow:hidden;
+      background:rgba(9,21,33,.94);
+      box-shadow:0 14px 36px rgba(0,0,0,.42);
+      transition:width .18s ease, box-shadow .18s ease, border-color .18s ease;
+    }
+    .drawer.control{ top:68px; }
+    .drawer.data{ top:calc(68px + var(--drawer-stack-offset)); }
+    .dock-header{
+      display:flex;
+      align-items:center;
+      justify-content:space-between;
+      gap:10px;
+      min-height:42px;
+      padding:8px 10px;
+      background:rgba(255,255,255,.06);
+      font-size:13px;
+      font-weight:800;
+    }
+    .dock-body{
+      display:grid;
+      gap:8px;
+      padding:10px;
+      background:rgba(3,10,16,.42);
+    }
+    .drawer.collapsed .dock-body{ display:none; }
+    .drawer.collapsed{
+      width:var(--drawer-collapsed-width);
+      background:rgba(15,18,22,.92);
+      border-color:rgba(255,255,255,.16);
+    }
+    .drawer.collapsed .dock-header{
+      min-height:42px;
+      cursor:pointer;
+    }
+    .drawer button{ padding:8px 10px; }
+    .empty{ color:#aebfd0; font-size:12px; line-height:1.5; }
+    .toolbar{
+      width:100%;
+      max-width:980px;
+      margin-top:12px;
+      display:flex;
+      flex-wrap:wrap;
+      align-items:center;
+      gap:9px;
+    }
+    button{
+      border:none;
+      border-radius:8px;
+      padding:10px 16px;
+      color:#fff;
+      background:#444;
+      cursor:pointer;
+      transition:background .2s, transform .05s, opacity .2s;
+    }
+    button:hover{ background:#5a5a5a; }
+    button:active{ transform:scale(.98); }
+    button:disabled{ opacity:.5; cursor:not-allowed; }
+    .primary{ background:#2e7d32; }
+    .toolbar button{
+      border:1px solid rgba(255,255,255,.09);
+      padding:9px 12px;
+      background:var(--shell-tool-bg);
+      color:var(--shell-tool-ink);
+      font-size:var(--shell-tool-size);
+      font-weight:800;
+      box-shadow:inset 0 1px 0 rgba(255,255,255,.035);
+    }
+    .toolbar button:hover{
+      border-color:rgba(155,211,255,.22);
+      background:rgba(255,255,255,.11);
+    }
+    .checkmark{
+      position:absolute;
+      left:50%;
+      top:20%;
+      width:120px;
+      height:120px;
+      border-radius:50%;
+      transform:translate(-50%,-50%) scale(.6);
+      border:3px solid var(--accent);
+      background:rgba(61,220,151,.15);
+      box-shadow:0 0 40px rgba(61,220,151,.45), inset 0 0 20px rgba(61,220,151,.25);
+      z-index:30;
+      display:none;
+      align-items:center;
+      justify-content:center;
+      pointer-events:none;
+      animation:pop .55s ease-out;
+    }
+    .checkmark.active{ display:flex; }
+    .checkmark > div{
+      width:60px;
+      height:30px;
+      border-left:8px solid var(--accent);
+      border-bottom:8px solid var(--accent);
+      transform:rotate(-45deg) translateY(-6px);
+    }
+    @keyframes pop{
+      0%{ transform:translate(-50%,-50%) scale(.4); opacity:.2; }
+      60%{ transform:translate(-50%,-50%) scale(1.08); opacity:1; }
+      100%{ transform:translate(-50%,-50%) scale(1); }
+    }
+    .toast{
+      position:fixed;
+      left:50%;
+      bottom:24px;
+      transform:translateX(-50%) translateY(20px);
+      background:rgba(0,0,0,0.8);
+      color:#fff;
+      padding:10px 14px;
+      border-radius:10px;
+      font-size:14px;
+      opacity:0;
+      pointer-events:none;
+      transition:opacity .25s, transform .25s;
+      z-index:90;
+    }
+    .toast.show{ opacity:1; transform:translateX(-50%) translateY(0); }
+    .modal-mask{
+      position:fixed;
+      inset:0;
+      display:none;
+      align-items:center;
+      justify-content:center;
+      z-index:100;
+      background:rgba(0,0,0,.5);
+    }
+    .modal{
+      width:min(90vw, 360px);
+      border-radius:14px;
+      border:1px solid rgba(255,255,255,.15);
+      background:#111;
+      color:#fff;
+      padding:18px 16px;
+      text-align:center;
+    }
+    .modal h3{ margin:8px 0 6px; font-size:20px; }
+    .modal p{ margin-top:0; color:#cfd8dc; }
+    .modal .ok{ margin-top:12px; background:var(--accent); color:#081a12; font-weight:700; }
+    .explanation{
+      width:100%;
+      max-width:980px;
+      margin:14px 0 20px;
+      line-height:1.65;
+      color:var(--shell-copy-ink);
+      font-size:var(--shell-copy-size);
+    }
+    .explanation h2{
+      margin:0 0 8px;
+      color:var(--shell-title-ink);
+      font-size:var(--shell-title-size);
+      line-height:1.35;
+      letter-spacing:.01em;
+    }
+    @media (max-width:720px){
+      #spectrum{ height:20px; margin-bottom:10px; }
+      .task-card{ grid-template-columns:1fr; }
+      .task-step{ position:absolute; width:1px; min-width:1px; max-width:1px; height:1px; padding:0; margin:-1px; overflow:hidden; clip:rect(0 0 0 0); clip-path:inset(50%); white-space:nowrap; border:0; }
+      .quiz-card{ padding:12px; }
+      .quiz-row{ grid-template-columns:1fr; }
+      .quiz-row button{ min-height:48px; font-size:15px; }
+      #stage{ height:58vh; min-height:500px; max-height:560px; }
+      .lab-area{ inset:96px 8px 10px; }
+      .node{ width:74px; height:74px; }
+      .mobile-tabs{
+        position:absolute;
+        left:12px;
+        right:12px;
+        bottom:8px;
+        z-index:44;
+        display:grid;
+        grid-template-columns:1fr 1fr;
+        gap:6px;
+        padding:5px;
+        border:1px solid rgba(91,188,255,.24);
+        border-radius:11px;
+        background:rgba(9,12,16,.9);
+        box-shadow:0 12px 30px rgba(0,0,0,.42);
+      }
+      .mobile-tabs.attached{
+        border-top:0;
+        border-radius:0 0 12px 12px;
+        background:linear-gradient(180deg,rgba(9,21,33,.96),rgba(6,14,23,.96));
+      }
+      .mobile-tab{
+        border:0;
+        border-radius:8px;
+        padding:9px 10px;
+        background:rgba(255,255,255,.04);
+        color:#cfe4ff;
+        font-weight:900;
+      }
+      .mobile-tab.active{
+        background:rgba(61,220,151,.16);
+        color:#effff7;
+        box-shadow:inset 0 0 0 1px rgba(61,220,151,.56);
+      }
+      .drawer{
+        top:auto;
+        left:12px;
+        right:12px;
+        bottom:56px;
+        width:auto;
+        border-radius:12px 12px 0 0;
+      }
+      .drawer.control,.drawer.data{ top:auto; }
+      .drawer .dock-header{ display:none; }
+      .drawer.collapsed{ display:none; }
+      .drawer .dock-body{
+        grid-template-columns:minmax(0,1fr) 36px;
+        align-items:center;
+        max-height:188px;
+        overflow:auto;
+        padding:8px;
+      }
+      .drawer .sheet-close{
+        display:inline-grid;
+        grid-column:2;
+        grid-row:1;
+        place-items:center;
+        width:36px;
+        height:36px;
+        padding:0;
+        border-radius:50%;
+        background:rgba(255,255,255,.055);
+        color:#e3f0ff;
+      }
+      .drawer .primary,.drawer .empty{ grid-column:1; grid-row:1; }
+      .toolbar{
+        display:grid;
+        grid-template-columns:repeat(3, minmax(0,1fr));
+        gap:7px;
+      }
+      .toolbar button{ min-width:0; padding:8px 6px; font-size:12px; font-weight:800; }
+    }
+  </style>
+  <style>
+    #hintLamp{border:1px solid rgba(150,170,190,.38);border-radius:8px;background:rgba(100,120,140,.13);color:#ffd54f;cursor:pointer}
+    #hintPop{display:none;padding:10px 12px;border:1px solid rgba(255,209,102,.36);border-radius:10px;background:rgba(16,18,20,.94);color:#f4efe2;font-size:13px;line-height:1.55}
+    #hintPop.open{display:block}
+  </style>
+<style id="coulomb-lab-style">
+  [hidden]{display:none!important} #stage{height:660px;max-height:none;min-height:660px;touch-action:pan-y} #labArea{bottom:12px} #apparatus{width:100%;height:100%;display:block;overflow:visible;touch-action:pan-y} #apparatus text{fill:#deebf4;font-family:inherit;font-size:12px;pointer-events:none} #apparatus [data-tool]{cursor:grab;touch-action:none} #apparatus [data-tool]:focus{outline:none;filter:drop-shadow(0 0 4px #ffd166)}
+  .dock .dock-body{display:block!important;max-height:390px;overflow:auto}.control-content,.data-content{display:grid;gap:9px;min-width:0}.panel-note{font-size:11px;line-height:1.6;color:#adc0d0;margin:0}.control-row{display:flex;gap:7px;align-items:center}.control-row>*{min-width:0;flex:1}.control-content>button{width:100%}.control-row button{font-size:12px;padding:8px 6px}.control-content label{display:block;font-size:12px;line-height:1.8}input,select{width:100%;border:1px solid #4b697c;border-radius:6px;background:#102431;color:#edf7ff;padding:8px 6px;font-size:13px} .analysis-text{font-size:12px;line-height:1.6;margin:0;color:#a9efcf}.group-count{display:flex;gap:14px;font-size:12px;color:#85e4c1}table{border-collapse:collapse;width:100%;font-size:10px}th,td{padding:7px 3px;text-align:center;border-bottom:1px solid #334855}td button{padding:2px 6px;min-width:0} #dataDock{width:340px}#controlDock{width:300px} .data-notice{display:none;border-radius:50%;background:#ffd166;color:#15242e;padding:1px 5px;font-size:10px}.data-notice.show{display:inline-block}#mobileNotice{border-radius:9px;background:#ffd166;color:#17222d;padding:0 4px}figure{margin:0;min-width:0}figure svg{width:100%;display:block}figure svg text{fill:#bbd1e0;font:10px sans-serif}figcaption{font-size:12px;color:#bfe1ee;margin-top:10px}figure p{font-size:10px;margin:0} #autoCursor{position:fixed;z-index:9000;width:22px;height:22px;border:3px solid #fff;border-radius:50%;box-shadow:0 0 0 5px #ffcf6550,0 2px 12px #000;background:#ffd16666;pointer-events:none;transform:translate(-50%,-50%)}#autoCursor.press{background:#ffd166;box-shadow:0 0 0 9px #ffcf6550}.dot.warning{background:#f16060!important;outline-color:#f1606080!important}#hintLamp.flash{animation:coulomb-warn .5s 3}@keyframes coulomb-warn{50%{box-shadow:0 0 16px #ffb74d;transform:scale(1.12)}}.modal-mask{z-index:10000}
+  #dataNotice,#mobileNotice{background:#da333f;color:#fff}
+  #app #stage #dataDock #dataNotice{color:#fff!important}
+  #dataNotice.show,#mobileNotice:not([hidden]){animation:coulomb-unread-pulse 1.3s ease-in-out infinite}
+  @keyframes coulomb-unread-pulse{50%{box-shadow:0 0 0 3px rgba(218,51,63,.3)}}
+  @media(prefers-reduced-motion:reduce){#dataNotice.show,#mobileNotice:not([hidden]){animation:none}}
+  @media(max-width:720px){#controlDock .control-content > .primary{grid-area:auto}#stage{height:810px;min-height:810px}#labArea{left:7px;right:7px;bottom:58px}.dock .dock-body{max-height:235px;padding:10px 42px 10px 10px}.dock .sheet-close{position:absolute;right:5px;top:8px}#controlDock,#dataDock{width:auto;left:12px;right:12px}table thead{display:none}table,tbody{display:block}tr{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));position:relative;padding:7px 25px 7px 0;border-bottom:1px solid #405465}td{display:block;text-align:left;border:0;padding:3px;font-size:11px}td[data-label]::before{content:attr(data-label) ' ';color:#94acbc;font-size:10px}td:last-child{position:absolute;right:0;top:4px}table tr td:first-child{grid-column:1/-1;font-weight:700}.control-row button{font-size:11px}.panel-note{font-size:10px} }
+</style>
+  <style id="codex-theme-pilot-style">
+    :root[data-theme="dark"]{color-scheme:dark}
+    .theme-app-contents{display:contents}
+    @property --codex-mode-ring-angle{syntax:"<angle>";inherits:false;initial-value:0deg}
+    body #app #stage :is(#modeTag,#modeChip){
+      position:relative!important;isolation:isolate!important;min-width:158px!important;width:auto!important;max-width:none!important;
+      box-sizing:border-box!important;border:2px solid transparent!important;border-radius:999px!important;padding:4px 12px!important;
+      font-weight:900!important;color:#fff!important;white-space:nowrap!important;text-align:center!important;overflow:hidden!important;text-overflow:clip!important;
+      background:linear-gradient(rgba(6,10,14,.94),rgba(6,10,14,.94)) padding-box,
+        conic-gradient(from var(--codex-mode-ring-angle),#ff4c4c 0deg 45deg,#ff9a3d 45deg 90deg,#f7e94c 90deg 135deg,#54e86d 135deg 180deg,#40e0d0 180deg 225deg,#4aa3ff 225deg 270deg,#8757ff 270deg 315deg,#ec5cff 315deg 360deg) border-box!important;
+      box-shadow:0 0 13px rgba(75,216,255,.20)!important;
+      animation:codexModeRingTurn 8s linear infinite!important;
+    }
+    body #app #stage :is(#modeTag,#modeChip)::before,
+    body #app #stage :is(#modeTag,#modeChip)::after{content:none!important;display:none!important}
+    @keyframes codexModeRingTurn{to{--codex-mode-ring-angle:1turn}}
+    :root[data-theme="light"]{
+      color-scheme:light;
+      --theme-page:#f6f7fb;
+      --theme-surface:#fff;
+      --theme-surface-soft:#eef1f6;
+      --theme-text:#20242c;
+      --theme-muted:#667085;
+      --theme-border:#d7dce5;
+      --theme-accent:#155e75;
+    }
+    .theme-spectrum-row{
+      width:100%;max-width:980px;display:grid;grid-template-columns:minmax(0,1fr) 44px;
+      align-items:center;gap:8px;margin:0 0 12px;
+    }
+    .theme-spectrum-row #spectrum{grid-column:1;grid-row:1;width:100%!important;max-width:none!important;margin:0!important}
+    .theme-toolbar{
+      grid-column:2;grid-row:1;width:44px;max-width:none;min-height:44px;margin:0;
+      display:flex;align-items:center;justify-content:flex-end;
+    }
+    .theme-toggle{
+      width:44px;height:44px;padding:0;display:grid;place-items:center;
+      border:1px solid transparent;border-radius:999px;background:transparent;
+      color:#cbd5e1;cursor:pointer;touch-action:manipulation;
+      transition:color .18s ease,background .18s ease,border-color .18s ease,transform .08s ease;
+    }
+    .theme-toggle:hover{background:rgba(255,255,255,.08);border-color:rgba(255,255,255,.12)}
+    .theme-toggle:active{transform:scale(.96)}
+    .theme-toggle:focus-visible{outline:3px solid #5bbcff;outline-offset:3px}
+    .theme-icon{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
+    :root[data-theme="dark"] .theme-icon-moon,
+    :root[data-theme="light"] .theme-icon-sun{display:none}
+    :root[data-theme="light"] .theme-toggle{color:#5f6170}
+    :root[data-theme="light"] .theme-toggle:hover{background:#eef1f6;border-color:#d7dce5}
+    :root[data-theme="light"] body{background:var(--theme-page)!important;color:var(--theme-text)!important}
+    :root[data-theme="light"] body #app .task-card{
+      background:rgba(255,255,255,.94)!important;border-color:var(--theme-border)!important;
+      color:var(--theme-text)!important;box-shadow:0 10px 28px rgba(31,41,55,.08)!important;
+    }
+    :root[data-theme="light"] body #app .task-card .task-step{
+      background:var(--theme-surface-soft)!important;border-color:#cbd3de!important;color:var(--theme-text)!important;
+    }
+    :root[data-theme="light"] body #app .task-card .task-text{color:var(--theme-text)!important}
+    :root[data-theme="light"] body #app .task-card .task-hint,
+    :root[data-theme="light"] body #app .task-card #taskHint{color:#7a4d00!important}
+    :root[data-theme="light"] body #app .task-card .dot:not(.active):not(.done):not(.warn){
+      background:#98a2b3!important;outline-color:#667085!important;
+    }
+    :root[data-theme="light"] body #app .task-card .dot{position:relative}
+    :root[data-theme="light"] body #app .task-card .dot::after{
+      content:"";position:absolute;inset:-4px;border:1px solid #475467;border-radius:inherit;pointer-events:none;
+    }
+    :root[data-theme="light"] body #app #stage{color:var(--theme-stage-ink,var(--ink,var(--fg,#eaf2ff)))!important}
+    :root[data-theme="light"] body #app .toolbar{
+      background:rgba(255,255,255,.78)!important;border-color:var(--theme-border)!important;
+      box-shadow:0 8px 24px rgba(31,41,55,.06)!important;
+    }
+    :root[data-theme="light"] body #app .toolbar button{
+      background:#e5eaf1!important;color:#253041!important;border:1px solid #cbd3de!important;
+    }
+    :root[data-theme="light"] body #app .toolbar button:hover{background:#d9e1eb!important}
+    :root[data-theme="light"] body #app .explanation{
+      background:var(--theme-surface)!important;border-color:var(--theme-border)!important;
+      color:var(--theme-text)!important;box-shadow:0 10px 28px rgba(31,41,55,.07)!important;
+    }
+    :root[data-theme="light"] body #app .explanation :where(p,ul,ol,li,dl,dt,dd){color:var(--theme-text)!important}
+    :root[data-theme="light"] body #app .explanation .formula,
+    :root[data-theme="light"] body #app .explanation .formula *{color:var(--theme-text)!important}
+    :root[data-theme="light"] body #app .explanation h2{color:var(--theme-accent)!important}
+    :root[data-theme="light"] body #app #stage #controlDock,
+    :root[data-theme="light"] body #app #stage #dataDock{
+      background:rgba(255,255,255,.94)!important;border-color:#cbd3de!important;
+      color:var(--theme-text)!important;box-shadow:0 16px 38px rgba(31,41,55,.18)!important;
+    }
+    :root[data-theme="light"] body #app #stage #controlDock .dockHead,
+    :root[data-theme="light"] body #app #stage #dataDock .dockHead,
+    :root[data-theme="light"] body #app #stage #controlDock .dock-header,
+    :root[data-theme="light"] body #app #stage #dataDock .dock-header,
+    :root[data-theme="light"] body #app #stage #controlDock .drawer-header,
+    :root[data-theme="light"] body #app #stage #dataDock .drawer-header,
+    :root[data-theme="light"] body #app #stage #controlDock .panelHead,
+    :root[data-theme="light"] body #app #stage #dataDock .resultsHead{
+      background:rgba(238,241,246,.96)!important;border-color:#d7dce5!important;color:#20242c!important;
+    }
+    :root[data-theme="light"] body #app #stage #controlDock .dockTitle,
+    :root[data-theme="light"] body #app #stage #dataDock .dockTitle,
+    :root[data-theme="light"] body #app #stage #controlDock .dock-title,
+    :root[data-theme="light"] body #app #stage #dataDock .dock-title,
+    :root[data-theme="light"] body #app #stage #controlDock .drawer-title,
+    :root[data-theme="light"] body #app #stage #dataDock .drawer-title,
+    :root[data-theme="light"] body #app #stage #controlDock .panelHead .title,
+    :root[data-theme="light"] body #app #stage #dataDock .resultsHead .title{
+      color:#20242c!important;
+    }
+    :root[data-theme="light"] body #app #stage #controlDock .dockBody,
+    :root[data-theme="light"] body #app #stage #dataDock .dockBody,
+    :root[data-theme="light"] body #app #stage #controlDock .dock-body,
+    :root[data-theme="light"] body #app #stage #dataDock .dock-body,
+    :root[data-theme="light"] body #app #stage #controlDock .drawer-body,
+    :root[data-theme="light"] body #app #stage #dataDock .drawer-body,
+    :root[data-theme="light"] body #app #stage #controlDock .panelBody,
+    :root[data-theme="light"] body #app #stage #dataDock .resultsBody{
+      background:rgba(255,255,255,.92)!important;color:#20242c!important;
+    }
+    :root[data-theme="light"] body #app #stage #controlDock label,
+    :root[data-theme="light"] body #app #stage #dataDock label,
+    :root[data-theme="light"] body #app #stage #controlDock h3,
+    :root[data-theme="light"] body #app #stage #dataDock h3,
+    :root[data-theme="light"] body #app #stage #controlDock h4,
+    :root[data-theme="light"] body #app #stage #dataDock h4,
+    :root[data-theme="light"] body #app #stage #controlDock .source-line,
+    :root[data-theme="light"] body #app #stage #dataDock .source-line,
+    :root[data-theme="light"] body #app #stage #controlDock .mini,
+    :root[data-theme="light"] body #app #stage #dataDock .mini{color:#475467!important}
+    :root[data-theme="light"] body #app #stage #controlDock .secTitle,
+    :root[data-theme="light"] body #app #stage #dataDock .secTitle{color:#475467!important}
+    :root[data-theme="light"] body #app #stage #controlDock .status-grid .pill,
+    :root[data-theme="light"] body #app #stage #dataDock .status-grid .pill{background:#e5eaf1!important;border-color:#cbd3de!important;color:#344054!important}
+    :root[data-theme="light"] body #app #stage #controlDock .pill,
+    :root[data-theme="light"] body #app #stage #dataDock .pill,
+    :root[data-theme="light"] body #app #stage #controlDock .pill-box,
+    :root[data-theme="light"] body #app #stage #dataDock .pill-box{background:#e5eaf1!important;border-color:#cbd3de!important;color:#344054!important}
+    :root[data-theme="light"] body #app #stage #controlDock .pill *,
+    :root[data-theme="light"] body #app #stage #dataDock .pill *,
+    :root[data-theme="light"] body #app #stage #controlDock .pill-box *,
+    :root[data-theme="light"] body #app #stage #dataDock .pill-box *{color:inherit!important}
+    :root[data-theme="light"] body #app #stage #controlDock span:not([class]),
+    :root[data-theme="light"] body #app #stage #dataDock span:not([class]),
+    :root[data-theme="light"] body #app #stage #controlDock .lab-hint,
+    :root[data-theme="light"] body #app #stage #dataDock .lab-hint,
+    :root[data-theme="light"] body #app #stage #controlDock .cardTitle,
+    :root[data-theme="light"] body #app #stage #dataDock .cardTitle,
+    :root[data-theme="light"] body #app #stage #controlDock small,
+    :root[data-theme="light"] body #app #stage #dataDock small,
+    :root[data-theme="light"] body #app #stage #controlDock .val,
+    :root[data-theme="light"] body #app #stage #dataDock .val{color:#344054!important}
+    :root[data-theme="light"] body #app #stage #controlDock b,
+    :root[data-theme="light"] body #app #stage #dataDock b{color:inherit!important}
+    :root[data-theme="light"] body #app #stage #controlDock .codex-panel-note,
+    :root[data-theme="light"] body #app #stage #dataDock .codex-panel-note{background:#eef1f6!important;border-color:#cbd3de!important;color:#344054!important}
+    :root[data-theme="light"] body #app #stage #controlDock button:not(.main):not(.sub):not(.danger):not(.warn):not(.good),
+    :root[data-theme="light"] body #app #stage #dataDock button:not(.main):not(.sub):not(.danger):not(.warn):not(.good){
+      background:#e5eaf1!important;border-color:#cbd3de!important;color:#253041!important;
+    }
+    :root[data-theme="light"] body #app #stage #controlDock button.active:not(.main):not(.sub):not(.danger):not(.warn):not(.good),
+    :root[data-theme="light"] body #app #stage #dataDock button.active:not(.main):not(.sub):not(.danger):not(.warn):not(.good){
+      background:#d9f5e8!important;border-color:#6fcf9f!important;color:#14532d!important;
+    }
+    :root[data-theme="light"] body #app #stage #controlDock button.main,
+    :root[data-theme="light"] body #app #stage #dataDock button.main{background:#2e7d32!important;color:#fff!important}
+    :root[data-theme="light"] body #app #stage #controlDock button.sub,
+    :root[data-theme="light"] body #app #stage #dataDock button.sub{background:#475467!important;border-color:#475467!important;color:#fff!important}
+    :root[data-theme="light"] body #app #stage #controlDock .analysisBox,
+    :root[data-theme="light"] body #app #stage #dataDock .analysisBox{background:#f5f7fa!important;color:#344054!important}
+    :root[data-theme="light"] body #app #stage .analysis.ok{background:#f5f7fa!important;border-color:#6fcf9f!important;color:#344054!important}
+    :root[data-theme="light"] body #app #stage .record-cue.ready,
+    :root[data-theme="light"] body #app #stage .record-cue.done{background:#d9f5e8!important;border-color:#6fcf9f!important;color:#14532d!important}
+    :root[data-theme="light"] body #app #stage .record-cue.warn{background:#fff4d6!important;border-color:#e0a44c!important;color:#7a4d00!important}
+    :root[data-theme="light"] body #app #stage #dataNotice,
+    :root[data-theme="light"] body #app #stage .dataNotice,
+    :root[data-theme="light"] body #app #stage .dockNotice,
+    :root[data-theme="light"] body #app #stage .notice-badge,
+    :root[data-theme="light"] body #app #stage .dock-badge,
+    :root[data-theme="light"] body #app #stage #dataDock .badge,
+    :root[data-theme="light"] body #app #stage .mobile-badge{background:#b42318!important;color:#fff!important}
+    :root[data-theme="light"] body #app #stage #controlDock input,
+    :root[data-theme="light"] body #app #stage #controlDock select,
+    :root[data-theme="light"] body #app #stage #dataDock input,
+    :root[data-theme="light"] body #app #stage #dataDock select{
+      background:#fff!important;border-color:#cbd3de!important;color:#20242c!important;
+    }
+    :root[data-theme="light"] body #app #stage .record-cue:not(.ready):not(.warn):not(.done),
+    :root[data-theme="light"] body #app #stage .empty,
+    :root[data-theme="light"] body #app #stage .analysis:not(.ok){
+      background:#f5f7fa!important;border-color:#d7dce5!important;color:#344054!important;
+    }
+    :root[data-theme="light"] body #app #stage #controlDock .iconBtn,
+    :root[data-theme="light"] body #app #stage #dataDock .iconBtn,
+    :root[data-theme="light"] body #app #stage #controlDock .mini:not(div),
+    :root[data-theme="light"] body #app #stage #dataDock .mini:not(div),
+    :root[data-theme="light"] body #app #stage #controlDock .sheet-close,
+    :root[data-theme="light"] body #app #stage #dataDock .sheet-close{
+      background:#e5eaf1!important;border-color:#cbd3de!important;color:#253041!important;
+    }
+    :root[data-theme="light"] body #app #stage #dataDock table,
+    :root[data-theme="light"] body #app #stage #dataDock table th,
+    :root[data-theme="light"] body #app #stage #dataDock table td,
+    :root[data-theme="light"] body #app #stage #dataDock table.record,
+    :root[data-theme="light"] body #app #stage #dataDock table.record th,
+    :root[data-theme="light"] body #app #stage #dataDock table.record td,
+    :root[data-theme="light"] body #app #stage #dataDock table.table,
+    :root[data-theme="light"] body #app #stage #dataDock table.table th,
+    :root[data-theme="light"] body #app #stage #dataDock table.table td{
+      border-color:#d7dce5!important;color:#344054!important;
+    }
+    :root[data-theme="light"] body #app #stage #dataDock table th,
+    :root[data-theme="light"] body #app #stage #dataDock table.record th,
+    :root[data-theme="light"] body #app #stage #dataDock table.table th{
+      background:#eef1f6!important;color:#20242c!important;
+    }
+    :root[data-theme="light"] body #app #stage .chartWrap{
+      background:#101722!important;border-color:#334155!important;color:#eaf2ff!important;
+    }
+    :root[data-theme="light"] body #app #stage .mobile-tabs{
+      background:rgba(255,255,255,.94)!important;border-color:#cbd3de!important;
+    }
+    :root[data-theme="light"] body #app #stage .mobile-tab{background:#eef1f6!important;color:#344054!important}
+    :root[data-theme="light"] body #app #stage .mobile-tab.active{
+      background:#d9f5e8!important;color:#14532d!important;box-shadow:inset 0 0 0 1px #6fcf9f!important;
+    }
+    :root[data-theme="light"] body #app .modal{
+      background:#fff!important;border-color:#d7dce5!important;color:#20242c!important;
+    }
+    :root[data-theme="light"] body #app .modal h3{color:#155e75!important}
+    :root[data-theme="light"] body #app .modal p{color:#475467!important}
+    :root[data-theme="light"] body #app .toast{
+      background:#fff!important;border-color:#cbd3de!important;color:#20242c!important;
+    }
+    :root[data-theme="light"] body #app #stage .hint-pop,
+    :root[data-theme="light"] body #app #stage .helpCard{
+      background:#fff!important;border-color:#d7dce5!important;color:#20242c!important;
+    }
+    :root[data-theme="light"] body #app #stage .hint-pop b,
+    :root[data-theme="light"] body #app #stage .helpCard b{color:#155e75!important}
+    @media(min-width:721px){
+      body #app #stage:is(#stage) [data-codex-desktop-panel="1"]{
+        width:164px!important;min-width:164px!important;max-width:164px!important;
+        left:var(--codex-panel-left)!important;top:var(--codex-panel-top)!important;
+        right:auto!important;bottom:auto!important;z-index:var(--codex-panel-z)!important;
+        overflow:visible!important;background:transparent!important;box-shadow:none!important;transition:none!important;
+      }
+      body #app #stage:is(#stage) [data-codex-desktop-panel="1"] [data-codex-panel-header="1"]{
+        width:164px!important;min-width:164px!important;max-width:164px!important;
+        height:44px!important;min-height:44px!important;max-height:44px!important;box-sizing:border-box!important;
+        display:flex!important;align-items:center!important;flex-flow:row nowrap!important;gap:8px!important;
+        padding-top:0!important;padding-bottom:0!important;padding-left:10px!important;padding-right:10px!important;overflow:hidden!important;
+        position:relative!important;z-index:2!important;
+        touch-action:none!important;border:1px solid rgba(148,163,184,.32)!important;border-radius:12px!important;
+        background:rgba(15,23,42,.90)!important;box-shadow:0 8px 22px rgba(0,0,0,.28)!important;
+      }
+      body #app #stage:is(#stage) [data-codex-desktop-panel="1"] [data-codex-panel-header="1"]>*{min-height:0!important;max-height:40px!important;box-sizing:border-box!important}
+      body #app #stage:is(#stage) [data-codex-desktop-panel="1"] [data-codex-panel-header="1"]>*:first-child{flex:1 1 auto!important;min-width:0!important;white-space:nowrap!important;overflow:hidden!important;text-overflow:ellipsis!important}
+      body #app #stage:is(#stage) [data-codex-desktop-panel="1"] [data-codex-panel-header="1"]>*:last-child{flex:0 0 auto!important}
+      body #app #stage:is(#stage) [data-codex-desktop-panel="1"] [data-codex-panel-header="1"] button{max-height:40px!important}
+      body #app #stage:is(#stage) [data-codex-desktop-panel="1"] [data-codex-panel-header="1"]:has(#dataNotice):has(> :last-child > button:nth-of-type(2)){
+        gap:4px!important;
+        padding-left:6px!important;padding-right:6px!important;
+      }
+      body #app #stage:is(#stage) [data-codex-desktop-panel="1"] [data-codex-panel-header="1"]:has(#dataNotice):has(> :last-child > button:nth-of-type(2)) > :first-child{
+        gap:2px!important;overflow:visible!important;text-overflow:clip!important;font-size:12px!important;
+      }
+      body #app #stage:is(#stage) [data-codex-desktop-panel="1"] [data-codex-panel-header="1"]:has(#dataNotice):has(> :last-child > button:nth-of-type(2)) #dataNotice{
+        position:relative!important;z-index:3!important;flex:0 0 auto!important;
+        min-width:14px!important;height:16px!important;padding:0 2px!important;
+        font-size:10px!important;line-height:16px!important;box-sizing:border-box!important;pointer-events:auto!important;
+      }
+      body #app #stage:is(#stage) [data-codex-desktop-panel="1"] [data-codex-panel-header="1"]:has(#dataNotice):has(> :last-child > button:nth-of-type(2)) > :last-child{
+        gap:3px!important;min-width:0!important;
+      }
+      body #app #stage:is(#stage) [data-codex-desktop-panel="1"] [data-codex-panel-header="1"]:has(#dataNotice):has(> :last-child > button:nth-of-type(2)) > :last-child > button{
+        min-width:0!important;padding-left:4px!important;padding-right:4px!important;font-size:10px!important;
+      }
+      body #app #stage:is(#stage) [data-codex-desktop-panel="1"] [data-codex-panel-body="1"]{
+        position:absolute!important;z-index:1!important;display:none!important;box-sizing:border-box!important;
+        width:var(--codex-panel-body-width)!important;max-width:var(--codex-panel-body-width)!important;
+        max-height:var(--codex-panel-body-height)!important;overflow:auto!important;
+        border:1px solid rgba(148,163,184,.32)!important;border-radius:12px!important;
+        background:rgba(15,23,42,.88)!important;box-shadow:0 16px 38px rgba(0,0,0,.34)!important;
+      }
+      body #app #stage:is(#stage) [data-codex-desktop-panel="1"][data-codex-panel-open="1"] [data-codex-panel-body="1"]{display:block!important}
+      body #app #stage:is(#stage) [data-codex-desktop-panel="1"][data-codex-panel-x="right"] [data-codex-panel-body="1"]{left:0!important;right:auto!important}
+      body #app #stage:is(#stage) [data-codex-desktop-panel="1"][data-codex-panel-x="left"] [data-codex-panel-body="1"]{left:auto!important;right:0!important}
+      body #app #stage:is(#stage) [data-codex-desktop-panel="1"][data-codex-panel-y="down"] [data-codex-panel-body="1"]{top:100%!important;bottom:auto!important}
+      body #app #stage:is(#stage) [data-codex-desktop-panel="1"][data-codex-panel-y="up"] [data-codex-panel-body="1"]{top:auto!important;bottom:100%!important}
+      body #app #stage:is(#stage) [data-codex-desktop-panel="1"][data-codex-panel-dragging="1"] [data-codex-panel-body="1"]{pointer-events:none!important}
+      body #app #stage:is(#stage) #controlDock[data-codex-desktop-panel="1"]~#dataDock[data-codex-desktop-panel="1"]{opacity:1!important;pointer-events:auto!important;transform:none!important}
+      body #app #stage:is(#stage) #controlDrawer.open~#dataDrawer{opacity:1!important;pointer-events:auto!important;transform:none!important}
+      :root[data-theme="light"] body #app #stage:is(#stage) [data-codex-desktop-panel="1"]{background:transparent!important;box-shadow:none!important}
+      :root[data-theme="light"] body #app #stage:is(#stage) [data-codex-desktop-panel="1"] [data-codex-panel-header="1"]{background:rgba(255,255,255,.92)!important;color:#20242c!important;border-color:#cbd3de!important}
+      :root[data-theme="light"] body #app #stage:is(#stage) [data-codex-desktop-panel="1"] [data-codex-panel-body="1"]{background:rgba(255,255,255,.90)!important;color:#20242c!important;border-color:#cbd3de!important}
+      :root[data-theme="light"] body #app #stage:is(#stage) [data-codex-desktop-panel="1"] button:not(.main):not(.sub):not(.danger):not(.warn):not(.good){
+        background:#e5eaf1!important;border-color:#cbd3de!important;color:#253041!important;
+      }
+      :root[data-theme="light"] body #app #stage:is(#stage) [data-codex-desktop-panel="1"] button.active:not(.main):not(.sub):not(.danger):not(.warn):not(.good){
+        background:#d9f5e8!important;border-color:#6fcf9f!important;color:#14532d!important;
+      }
+      :root[data-theme="light"] body #app #stage:is(#stage) [data-codex-desktop-panel="1"] button.main{
+        background:#2e7d32!important;color:#fff!important;
+      }
+      :root[data-theme="light"] body #app #stage:is(#stage) [data-codex-desktop-panel="1"] button.sub{
+        background:#475467!important;border-color:#475467!important;color:#fff!important;
+      }
+    }
+    @media(max-width:720px){
+      .theme-spectrum-row{gap:6px;margin-bottom:10px}
+      .theme-toolbar{min-height:44px;margin:0}
+      .theme-toggle{width:44px;height:44px}
+      :root[data-theme="light"] body #app #stage #controlDock.mobile-sheet,
+      :root[data-theme="light"] body #app #stage #dataDock.mobile-sheet{
+        background:rgba(255,255,255,.94)!important;border-color:#cbd3de!important;
+      }
+      :root[data-theme="light"] body #app #stage #controlDock.mobile-sheet .dock-body,
+      :root[data-theme="light"] body #app #stage #dataDock.mobile-sheet .dock-body,
+      :root[data-theme="light"] body #app #stage #controlDock.mobile-sheet .drawer-body,
+      :root[data-theme="light"] body #app #stage #dataDock.mobile-sheet .drawer-body,
+      :root[data-theme="light"] body #app #stage #controlDock.mobile-sheet .panelBody,
+      :root[data-theme="light"] body #app #stage #dataDock.mobile-sheet .resultsBody{
+        background:rgba(255,255,255,.92)!important;color:#20242c!important;
+      }
+    }
+    @media(prefers-reduced-motion:reduce){
+      .theme-toggle,
+      body,.task-card,.toolbar,.explanation,#controlDock,#dataDock{transition:none!important}
+      body #app #stage :is(#modeTag,#modeChip){animation:none!important;--codex-mode-ring-angle:0deg}
+    }
+  </style>
+<style id="codex-mobile-panel-chevron-v3">
+@media (max-width:720px){
+  #stage .mobile-tab{display:flex!important;align-items:center!important;justify-content:center!important;gap:9px!important}
+  #stage .mobile-tab::after{content:""!important;width:7px!important;height:7px!important;flex:0 0 auto!important;border-right:2px solid currentColor!important;border-bottom:2px solid currentColor!important;transform:translateY(2px) rotate(225deg)!important;transition:transform .18s ease!important}
+  #stage .mobile-tab:is(.active,[aria-expanded="true"])::after{transform:translateY(-2px) rotate(45deg)!important}
+  body #app #stage#stage :is(#controlDock,#dataDock,#controlDrawer,#dataDrawer) .sheet-close{display:none!important}
+  body #app #stage#stage :is(#controlDock,#dataDock,#controlDrawer,#dataDrawer) :is(#controlBody,#panelBody,#dataBody,#resultsBody,.panelBody,.resultsBody,.dockBody,.dock-body,.drawer-body){grid-template-columns:minmax(0,1fr)!important}
+  body #app #stage#stage :is(#controlDrawer,#dataDrawer).mobile-open .drawer-body{padding-top:10px!important}
+}
+</style>
+<style id="codex-mobile-observation-clearance">
+  @media (max-width:720px){
+
+    body #app #stage#stage .hud{
+      left:10px !important; right:10px !important; top:10px !important;
+      width:auto !important; max-width:none !important; min-width:0 !important;
+      display:flex !important; flex-wrap:wrap !important; gap:4px 6px !important;
+    }
+    body #app #stage#stage :is(#modeTag,#modeChip){
+      min-width:0 !important; max-width:100% !important;
+      padding:4px 8px !important; white-space:normal !important; font-size:11px !important;
+    }
+    body #app #stage#stage :is(#statusTag,#stateChip){
+      min-width:0 !important; max-width:100% !important; white-space:normal !important;
+      overflow:visible !important; text-overflow:clip !important; overflow-wrap:anywhere;
+      line-height:1.35 !important; font-size:11px !important;
+    }
+    #stage > #hintLamp{ left:10px !important; right:auto !important; }
+    #stage .hint-lamp-wrap{ left:14px !important; right:auto !important; }
+    #stage #audioToggle{ left:52px !important; right:auto !important; }
+    #stage .hint-lamp-wrap .hint-pop{ left:0 !important; right:auto !important; }
+  }
+</style>
+<style id="codex-mobile-global-toolbar-row-v1">
+  @media (max-width:720px){
+    body #app > .toolbar{
+      display:grid !important;
+      grid-template-columns:repeat(3,minmax(0,1fr)) !important;
+      flex-wrap:nowrap !important;
+    }
+    body #app > .toolbar > button{
+      flex:none !important;
+      width:100% !important;
+      min-width:0 !important;
+      max-width:100% !important;
+      min-height:44px !important;
+      padding:8px 4px !important;
+      font-size:12px !important;
+      white-space:nowrap !important;
+    }
+  }
+</style>
+<style id="high-middle-page-adapter">
+
+  #coulombControls {position:absolute;z-index:22;left:12px;right:12px;width:auto;top:64px;margin:0;}
+  #coulombControls .control-row {display:flex;flex-wrap:wrap;align-items:center;}
+  #coulombControls .control-row > * {flex:0 1 auto;}
+  #coulombControls select {display:inline;width:auto;min-height:40px;margin-inline-start:5px;}
+  #taskCard #readControls .control-row {flex-wrap:wrap;}
+  #taskCard #angleInput {width:auto;flex:1 1 13ch;}
+  #taskCard .primary {background:#2e7d32;color:#fff;}
+  #taskCard [data-task-actions] > .panel-grip {display:none!important;}
+  #dataDock #analysisText {margin-block:5px 9px;}
+  :root[data-theme="light"] #dataDock #analysisText {color:#265560;}
+  :root[data-theme="light"] #coulombControls select {background:#fff;color:#264052;}
+  @media(max-width:720px){
+    #dataTab {min-height:44px;position:relative;}
+    #mobileNotice {position:absolute;left:calc(50% + 15px);top:0;}
+    #dataDock .dock-body {padding-inline:10px;}
+  }
+</style>
+</head>
+<body>
+<script id="codex-lab-sound-bus" data-native-audio="false">
+(() => {
+  'use strict';
+  if (window.labSoundBus) return;
+  const nativeAudio = document.currentScript.dataset.nativeAudio === 'true';
+  let ctx = null, master = null, muted = false, held = false, unlocked = false, outputTarget = null;
+  let button = null, warned = false;
+  const voices = new Map();
+  const lastSounds = new Map();
+  const patterns = {
+    tap: { peak:.018, duration:.055, notes:[[440,0,.045]] },
+    hint: { peak:.035, duration:.18, notes:[[783.99,0,.08],[987.77,.09,.07]] },
+    record: { peak:.04, duration:.13, notes:[[554.37,0,.09]] },
+    warn: { peak:.045, duration:.22, notes:[[220,0,.09],[164.81,.1,.09]] },
+    step: { peak:.055, duration:.24, notes:[[523.25,0,.11],[659.25,.085,.13]] },
+    finish: { peak:.07, duration:.65, notes:[[392,0,.12],[523.25,.14,.14],[659.25,.3,.24]] },
+  };
+  function report(error) {
+    if (!warned) { warned = true; console.warn('[lab-audio] 无法播放音效', error); }
+  }
+  function syncButton() {
+    if (!button || nativeAudio) return;
+    button.textContent = muted ? '🔇' : '🔊';
+    button.setAttribute('aria-pressed', String(!muted));
+    button.setAttribute('aria-label', muted ? '开启音效' : '关闭音效');
+    button.title = muted ? '开启音效' : '关闭音效';
+    button.classList.toggle('muted', muted);
+  }
+  function paused() {
+    const mode = document.querySelector('#modeTag,#modeChip')?.textContent || '';
+    return (mode.includes('演示模式') && mode.includes('已暂停')) || document.querySelector('#resetBtn')?.textContent.trim() === '继续演示';
+  }
+  function applyGate() {
+    if (!master) return;
+    const target = muted || held || document.hidden || paused() ? 0 : 1;
+    if (target === outputTarget) return;
+    outputTarget = target;
+    const now = ctx.currentTime;
+    master.gain.cancelScheduledValues(now);
+    master.gain.setTargetAtTime(target, now, .008);
+  }
+  function stopVoices() {
+    for (const [voice, stop] of voices) {
+      try { stop(ctx.currentTime); } catch (error) { report(error); }
+      voices.delete(voice);
+    }
+  }
+  function hush() {
+    held = true; stopVoices(); applyGate();
+    window.dispatchEvent(new Event('lab-audio-silence'));
+  }
+  function unlock(event) {
+    if (!event?.isTrusted || document.hidden) return null;
+    if (event.type === 'keydown' && !['Enter',' ','Spacebar'].includes(event.key)) return ctx;
+    if (held) stopVoices();
+    held = false;
+    const Audio = window.AudioContext || window.webkitAudioContext;
+    if (!Audio) {
+      if (button) { button.disabled = true; button.title = '当前浏览器不支持声音'; }
+      return null;
+    }
+    try {
+      if (!ctx) {
+        ctx = new Audio();
+        master = ctx.createGain(); master.gain.value = 0; master.connect(ctx.destination);
+        // Track scheduled one-shot voices so mute cannot revive their old tails.
+        // Continuous apparatus oscillators stay alive behind the output gate.
+        const createOscillator = ctx.createOscillator.bind(ctx);
+        ctx.createOscillator = () => {
+          const voice = createOscillator(); const stop = voice.stop.bind(voice);
+          voice.stop = when => { voices.set(voice, stop); return stop(when); };
+          voice.addEventListener('ended', () => voices.delete(voice), { once:true });
+          return voice;
+        };
+      }
+      unlocked = ctx.state === 'running';
+      if (ctx.state === 'suspended') ctx.resume().then(() => {
+        unlocked = ctx.state === 'running';
+      }).catch(error => { unlocked = false; report(error); });
+      applyGate(); return ctx;
+    } catch (error) { report(error); return null; }
+  }
+  function setMuted(value) {
+    const next = Boolean(value);
+    if (next === muted) return;
+    muted = next;
+    if (muted) { stopVoices(); window.dispatchEvent(new Event('lab-audio-silence')); }
+    applyGate(); syncButton();
+  }
+  function play(kind) {
+    if (!unlocked || !ctx || muted || held || document.hidden || paused() || ctx.state !== 'running') return false;
+    const nowMs = performance.now();
+    if (nowMs - (lastSounds.get(kind) ?? -Infinity) < (kind === 'finish' ? 650 : 100)) return false;
+    const pattern = patterns[kind] || patterns.hint;
+    lastSounds.set(kind, nowMs);
+    const start = ctx.currentTime + .005;
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(.0001, start);
+    gain.gain.linearRampToValueAtTime(pattern.peak, start + .008);
+    gain.gain.exponentialRampToValueAtTime(.0001, start + pattern.duration);
+    gain.connect(master);
+    let remaining = pattern.notes.length;
+    for (const [frequency, offset, duration] of pattern.notes) {
+      const voice = ctx.createOscillator(); voice.type = 'sine';
+      voice.frequency.value = frequency; voice.connect(gain);
+      voice.addEventListener('ended', () => { voice.disconnect(); if (--remaining === 0) gain.disconnect(); }, { once:true });
+      voice.start(start + offset); voice.stop(start + offset + duration);
+    }
+    window.dispatchEvent(new CustomEvent('lab-ui-sound', { detail:{kind} }));
+    return true;
+  }
+  window.labSoundBus = {
+    unlock, play, setMuted, hush,
+    getContext: () => unlocked && ctx?.state === 'running' ? ctx : null,
+    getInput: () => master,
+    get muted() { return muted; },
+    get unlocked() { return unlocked && ctx?.state === 'running'; },
+    get held() { return held; },
+  };
+  document.addEventListener('pointerdown', unlock, { capture:true, passive:true });
+  document.addEventListener('keydown', unlock, { capture:true });
+  document.addEventListener('visibilitychange', () => { if (document.hidden) hush(); });
+  window.addEventListener('pagehide', hush);
+  function mount() {
+    const stage = document.querySelector('#stage'); if (!stage) return;
+    button = stage.querySelector('#audioToggle');
+    if (!button) {
+      button = document.createElement('button'); button.id = 'audioToggle';
+      button.type = 'button'; button.className = 'audio-toggle'; stage.appendChild(button);
+    }
+    if (nativeAudio) {
+      const syncNativeMute = () => setMuted(button.getAttribute('aria-pressed') === 'false' || button.classList.contains('muted'));
+      new MutationObserver(syncNativeMute).observe(button, { attributes:true, attributeFilter:['aria-pressed','class'] });
+      syncNativeMute();
+    } else {
+      window.labAudio = window.labSoundBus;
+      syncButton();
+      button.addEventListener('click', event => {
+        event.stopPropagation(); if (!event.isTrusted) return;
+        setMuted(!muted); if (!muted) { held = false; applyGate(); play('hint'); }
+      });
+    }
+    const lamp = stage.querySelector('#hintLamp,.hint-lamp');
+    const mode = stage.querySelector('#modeTag,#modeChip');
+    if (mode) new MutationObserver(applyGate).observe(mode, { childList:true, characterData:true, subtree:true });
+    let quietUntil = 0;
+    let beginRound = () => {};
+    let acceptRecordClear = () => {};
+    document.addEventListener('click', event => {
+      const clicked = event.target.closest?.('button');
+      if (!clicked || clicked.disabled || clicked === button) return;
+      if (event.isTrusted && ((clicked.id === 'resetBtn' && /重置/.test(clicked.textContent)) || clicked.id === 'autoDemoBtn')) beginRound();
+      if (event.isTrusted && clicked.id === 'clearBtn') setTimeout(acceptRecordClear, 0);
+      if (/reset|autoDemo|freeBtn/i.test(clicked.id) && /暂停|退出|重置|自由/.test(clicked.textContent)) {
+        hush(); quietUntil = performance.now() + 300; return;
+      }
+      if (!nativeAudio) play(clicked === lamp ? 'hint' : 'tap');
+    }, { capture:true });
+    if (nativeAudio) return;
+    // Observe accepted state, never infer success from a button's name.
+    const snapshot = () => {
+      const body = document.querySelector('#recordBody,#dataBody,#dataDock tbody,#dataDrawer tbody');
+      const records = [...(body?.querySelectorAll('tr') || [])].filter(row =>
+        row.querySelectorAll('td').length > 1 && !row.querySelector('td[colspan]'))
+        .map(row => row.dataset.recordId || row.textContent.trim());
+      const dots = document.querySelector('#dots,#progress,.progress-dots');
+      const done = dots?.querySelectorAll('.done').length || 0;
+      const warning = Boolean(dots?.querySelector('.warning,.warn,.error') || lamp?.classList.contains('flash'));
+      const mode = stage.querySelector('#modeTag,#modeChip')?.textContent || '';
+      const modal = document.querySelector('#doneMask,#doneModal,.modal-mask');
+      const finished = Boolean(modal && getComputedStyle(modal).display !== 'none' && getComputedStyle(modal).visibility !== 'hidden');
+      return { records, done, warning, finished, free:mode.includes('自由'), mode };
+    };
+    let previous = snapshot();
+    const seenRecords = new Set(previous.records);
+    let maxDone = previous.done;
+    let finishAnnounced = previous.finished;
+    acceptRecordClear = () => {
+      // Clear only after the experiment accepted the action; completion stays announced.
+      if (snapshot().records.length === 0) seenRecords.clear();
+    };
+    beginRound = () => {
+      seenRecords.clear(); maxDone = 0; finishAnnounced = false;
+      quietUntil = performance.now() + 300;
+    };
+    const feedbackChanges = new MutationObserver(() => {
+      const current = snapshot();
+      if (performance.now() >= quietUntil && current.free === previous.free) {
+        if (!current.free && current.finished && !finishAnnounced) play('finish');
+        else if (!current.free && current.done > maxDone) play('step');
+        else if (!current.free && current.warning && !previous.warning) play('warn');
+        else if (current.records.some(record => !seenRecords.has(record))) play('record');
+      }
+      current.records.forEach(record => seenRecords.add(record));
+      maxDone = Math.max(maxDone, current.done);
+      finishAnnounced ||= current.finished;
+      previous = current;
+    });
+    // Observe only feedback surfaces; apparatus animation updates every frame.
+    for (const node of [document.querySelector('#recordBody,#dataBody,#dataDock tbody,#dataDrawer tbody'), document.querySelector('#dots,#progress,.progress-dots'), lamp, stage.querySelector('#modeTag,#modeChip'), document.querySelector('#doneMask,#doneModal,.modal-mask')].filter(Boolean)) {
+      feedbackChanges.observe(node, { subtree:true, childList:true, characterData:true, attributes:true, attributeFilter:['class','style'] });
+    }
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', mount, { once:true });
+  else mount();
+})();
+</script>
+  <div id="app">
+  <div class="theme-spectrum-row">
+  <div class="theme-toolbar">
+    <button class="theme-toggle" id="themeToggle" type="button" data-theme-module="pilot-v1" aria-label="切换到白天模式" aria-pressed="false" title="切换到白天模式">
+      <svg class="theme-icon theme-icon-sun" viewBox="0 0 24 24" aria-hidden="true">
+        <circle cx="12" cy="12" r="4"></circle>
+        <path d="M12 2v2M12 20v2M4.93 4.93l1.42 1.42M17.65 17.65l1.42 1.42M2 12h2M20 12h2M4.93 19.07l1.42-1.42M17.65 6.35l1.42-1.42"></path>
+      </svg>
+      <svg class="theme-icon theme-icon-moon" viewBox="0 0 24 24" aria-hidden="true">
+        <path d="M21 12.8A9 9 0 1 1 11.2 3 7 7 0 0 0 21 12.8Z"></path>
+      </svg>
+    </button>
+  </div>
+  <div id="spectrum"></div>
+  </div>
+
+  <div class="task-card" id="taskCard">
+    <div class="task-step" id="taskStep">关卡 1 / 3</div>
+    <div class="task-text">
+      <div id="taskText">TASK_1_TEXT</div>
+      <div class="task-hint" id="taskHint">TASK_1_HINT</div>
+    </div>
+    <div class="progress-dots" id="dots"></div>
+  </div>
+
+  <div class="quiz-card" id="quizCard" aria-live="polite" hidden>
+    <div class="quiz-prompt">
+      <span aria-hidden="true">🧠</span>
+      <span id="quizText">完成观察后显示结论小测。</span>
+    </div>
+    <div class="quiz-row" id="quizRow"></div>
+  </div>
+
+  <main id="stage" aria-label="物理实验台">
+    <div class="hud" id="hud">
+      <span class="tag mode-strip" id="modeTag">模式：闯关模式 · 关卡 1/3</span>
+      <span class="tag" id="statusTag">状态：待操作</span>
+    </div>
+    <button class="hint-lamp" id="hintLamp" type="button" data-stage-hint="managed" aria-label="查看提示" aria-controls="hintPop" aria-expanded="false">💡</button>
+    <div class="hint-pop" id="hintPop" role="status"></div>
+    <section data-task-observations id="coulombControls" aria-label="扭秤设置">
+      <div class="control-row"><button id="nudgeMinus" type="button" aria-label="顶钮减小0.1度">顶钮 −0.1°</button><button id="nudgePlus" type="button" aria-label="顶钮增大0.1度">顶钮 +0.1°</button></div>
+      <button id="chargeBtn" class="primary" type="button" hidden>给A、C同号电荷</button>
+      <div id="chargeControls" class="control-row" hidden><label>A球电荷<select id="qASelect"><option value="0">0 nC</option><option value="1">1 nC</option><option value="2">2 nC</option><option value="3">3 nC</option></select></label><label>C球电荷<select id="qCSelect"><option value="0">0 nC</option><option value="1">1 nC</option><option value="2">2 nC</option><option value="3">3 nC</option></select></label></div>
+    </section>
+    <div class="lab-area" id="labArea">
+      <div class="playfield" id="playfield"><svg id="apparatus" xmlns="http://www.w3.org/2000/svg" aria-label="银丝扭秤：顶部旋钮与C球导轨可拖动" role="group"></svg></div>
+    </div>
+
+    <div class="mobile-tabs" id="mobileTabs" role="group" aria-label="实验数据面板切换">
+      <button class="mobile-tab" id="experimentTab" type="button" aria-controls="controlDock" aria-expanded="false">实验面板</button>
+      <button class="mobile-tab" id="dataTab" type="button" aria-controls="dataDock" aria-expanded="false">数据面板 <b id="mobileNotice" hidden></b></button>
+    </div>
+
+    <section class="dock drawer control collapsed" id="controlDock" aria-label="实验面板">
+  <div class="dock-header"><span>实验面板</span><button id="controlToggleBtn" type="button">展开</button></div>
+  <div class="dock-body"><button class="sheet-close" id="controlSheetCloseBtn" type="button" aria-label="收起实验面板" title="收起">⌄</button>
+    <div class="control-content">
+
+      <button id="zeroBtn" class="primary" type="button">确认零位</button>
+
+      <div id="readControls" hidden><label for="angleInput">顶盘角 α / °（含正负号）</label><div class="control-row"><input id="angleInput" type="text" inputmode="decimal" autocomplete="off" placeholder="按刻度估读到0.1°"/><button id="recordBtn" class="primary" type="button">记录</button></div></div>
+      <button id="analyzeBtn" class="primary" type="button" hidden>分析两组数据</button><p id="analysisText" class="analysis-text" hidden></p>
+    </div>
+  </div></section>
+
+    <section class="dock drawer data collapsed" id="dataDock" aria-label="数据面板">
+  <div class="dock-header"><span>数据面板 <b id="dataNotice" class="data-notice"></b></span><button id="dataToggleBtn" type="button" aria-controls="dataDock" aria-expanded="false">展开</button></div>
+  <div class="dock-body"><button class="sheet-close" id="dataSheetCloseBtn" type="button" aria-label="收起数据面板" title="收起">⌄</button><div class="data-content">
+    <p class="panel-note">回零后：F = κ|α|/a<br>κ=1.0×10⁻⁶ N·m/rad，a=0.120 m</p><div class="group-count"><span id="distanceCount">距离组0/4</span><span id="chargeCount">电荷组0/3</span></div><p class="panel-note">r₀为导轨设置的回零球心距。每条记录保留当时的电荷、角度与球心距。</p>
+    <p id="emptyRecords" class="empty">还没有测量记录。</p><table id="recordsTable" hidden><thead><tr><th>序号</th><th>r₀/mm</th><th>qA/qC<br>nC</th><th>α/°</th><th>F/μN</th><th></th></tr></thead><tbody id="recordBody"></tbody></table>
+    <div id="charts" hidden><figure><figcaption>固定电荷，比较距离</figcaption><svg id="distanceGraph" viewBox="0 0 300 190" role="img" aria-label="力随距离平方倒数的图像"></svg><p id="distanceFit"></p></figure><figure><figcaption>固定距离，比较电荷</figcaption><svg id="chargeGraph" viewBox="0 0 300 190" role="img" aria-label="力随电荷乘积的图像"></svg><p id="chargeFit"></p></figure></div>
+  </div></div></section>
+
+    <div class="checkmark" id="checkmark"><div></div></div>
+  </main>
+
+  <div class="toolbar">
+    <button id="resetBtn">重置关卡</button>
+    <button id="autoDemoBtn">演示模式</button>
+    <button id="freeBtn">自由模式</button>
+  </div>
+
+  <div id="autoCursor" hidden aria-hidden="true"></div><div class="toast" id="toast">提示</div>
+
+  <div class="modal-mask" id="doneMask">
+    <div class="modal">
+      <h3>实验完成</h3>
+      <p>你已完成全部实验步骤。</p>
+      <button id="okBtn" class="ok">OK</button>
+    </div>
+  </div>
+
+  <div class="explanation"><h2>实验名：库仑扭秤实验</h2><ul>
+<li><b>操作：</b>先无电荷调零，再给A、C同号电荷。转动顶钮使横棒回到底盘零线，稳定后读顶盘角。改变距离或电荷后都要重新回零。</li>
+<li><b>测量：</b>银丝扭矩与扭角成正比。回零时力臂a固定，按 F=κ|α|/a 换算静电力。顶盘每格1°，估读到0.1°；放大刻度与原盘同一角度。</li>
+<li><b>比较：</b>固定q<sub>A</sub>、q<sub>C</sub>，比较F与1/r<sup>2</sup>；固定r，比较F与q<sub>A</sub>q<sub>C</sub>。测量和图像使用你的读数。</li>
+<li><b>适用条件：</b>球的物理半径为2 mm，实际球心距至少60 mm；画面为便于观察将球放大。电荷为给定参数，只展示同号排斥及零电荷。超出底盘−30°～45°或顶盘±80°的测量范围时不能记录。</li>
+<li><b>结论：</b>在上述近似和条件下，静电力与电荷量乘积成正比，与球心距离的平方成反比。本课件采用回零测量法，不能把未回零时的导轨设置直接当成实际球心距离。</li></ul></div>
+  </div>
+
+  <!-- Runtime bundle slot: inline files selected from assets/runtime/manifest.js here. -->
+  <script id="physicsRuntimeBundle">
+    
+  </script>
+
+  <script id="coulombModel">(function(root){
+  'use strict';
+  const C=Object.freeze({k:9e9,a:.12,radius:.002,kappa:1e-6,J:2e-7,damping:1.8e-6,divisionDeg:1,inputStepDeg:.1,toleranceDeg:.15});
+  const rad=d=>d*Math.PI/180,deg=r=>r*180/Math.PI,copy=x=>JSON.parse(JSON.stringify(x));
+  function geometry(s){
+    const A={x:C.a*Math.cos(s.theta),y:C.a*Math.sin(s.theta)},B={x:-A.x,y:-A.y},pointC={x:C.a,y:-s.r0};
+    const dx=A.x-pointC.x,dy=A.y-pointC.y,r=Math.hypot(dx,dy);
+    const scale=C.k*s.qA*s.qC*1e-18/(r*r*r);
+    const forceX=scale*dx,forceY=scale*dy,electricTorque=A.x*forceY-A.y*forceX,springTorque=-C.kappa*(s.theta-s.alpha);
+    return {O:{x:0,y:0},A,B,C:pointC,dx,dy,r,forceX,forceY,electricTorque,springTorque,netTorque:electricTorque+springTorque};
+  }
+  function fit(points){
+    if(points.length<2)return null;
+    const mx=points.reduce((a,p)=>a+p.x,0)/points.length,my=points.reduce((a,p)=>a+p.y,0)/points.length;
+    const xx=points.reduce((a,p)=>a+(p.x-mx)**2,0);if(xx<1e-15)return null;
+    const slope=points.reduce((a,p)=>a+(p.x-mx)*(p.y-my),0)/xx,intercept=my-slope*mx;
+    const residual=Math.max(...points.map(p=>Math.abs(p.y-slope*p.x-intercept)/Math.max(.001,Math.abs(p.y))));
+    return {slope,intercept,residual,points};
+  }
+  function grouped(records){
+    const distance=records.filter(r=>r.valid&&r.mode==='guided'&&r.qA===2&&r.qC===2);
+    const charge=records.filter(r=>r.valid&&r.mode==='guided'&&Math.abs(r.r0-.1)<1e-8&&[[2,2],[1,2],[1,1]].some(q=>q[0]===r.qA&&q[1]===r.qC));
+    const distinct=(rows,key)=>[...new Map(rows.map(r=>[key(r),r])).values()];
+    return {distance:distinct(distance,r=>r.r0),charge:distinct(charge,r=>r.qA*r.qC)};
+  }
+  function analyze(records){
+    const groups=grouped(records);
+    if(![.08,.1,.12,.16].every(x=>groups.distance.some(r=>Math.abs(r.r0-x)<1e-8))||groups.charge.length<3)return {ok:false,reason:'还需四个距离条件与三个不同电荷乘积。'};
+    const distance=fit(groups.distance.map(r=>({x:1/r.r0**2,y:r.forceMicro}))),charge=fit(groups.charge.map(r=>({x:r.qA*r.qC,y:r.forceMicro})));
+    if(!distance||!charge)return {ok:false,reason:'数据不足或横坐标重复。'};
+    return {ok:true,distance,charge};
+  }
+  function create(){
+    let s={theta:rad(-8),omega:0,alpha:rad(-8),r0:.1,qA:0,qC:0,stableTime:0,time:0,revision:0,records:[]};
+    const inDomain=()=>{const g=geometry(s);return g.r>=.06&&g.r>C.radius*2&&deg(s.theta)>=-30&&deg(s.theta)<=45&&Math.abs(deg(s.alpha))<=80;};
+    const atZero=()=>inDomain()&&Math.abs(deg(s.theta))<=.15&&Math.abs(deg(s.omega))<=.05&&Math.abs(geometry(s).netTorque/C.kappa)<.002;
+    return {
+      snapshot:()=>copy({...s,geometry:geometry(s),zeroReady:s.stableTime>=.3,inDomain:inDomain()}),
+      restore(value){s=copy(value);delete s.geometry;delete s.zeroReady;delete s.inDomain;},
+      configure(p){
+        for(const [key,value] of Object.entries(p)){
+          if(!['r0','qA','qC'].includes(key)||!Number.isFinite(value))throw new Error('INVALID_PARAMETER');
+          if(key==='r0'?(value<.08||value>.2):(value<0||value>3))throw new Error('OUT_OF_DOMAIN');
+        }
+        Object.assign(s,p);s.stableTime=0;s.revision++;
+      },
+      angle(value){if(!Number.isFinite(value)||value < -80||value>80)throw new Error('ANGLE_RANGE');s.alpha=rad(value);s.stableTime=0;s.revision++;},
+      advance(dt){
+        if(!Number.isFinite(dt)||dt<=0)return;
+        let remaining=Math.min(dt,.1);
+        while(remaining>1e-10){const h=Math.min(remaining,1/240),g=geometry(s);s.omega+=(g.netTorque-C.damping*s.omega)/C.J*h;s.theta+=s.omega*h;s.time+=h;s.stableTime=atZero()?s.stableTime+h:0;remaining-=h;}
+      },
+      zeroReady:()=>s.stableTime>=.3,
+      record(raw,series,mode='guided'){
+        if(!String(raw).trim()||!Number.isFinite(Number(raw)))return {ok:false,reason:'请从顶盘读数，输入角度（0.1°）。'};
+        const value=Number(raw);
+        if(Math.abs(value*10-Math.round(value*10))>1e-7)return {ok:false,reason:'角度估读到0.1°。'};
+        if(!inDomain())return {ok:false,reason:'超出点电荷近似或量盘范围，不能记录。'};
+        if(s.stableTime<.3)return {ok:false,reason:'先使底盘回零，等待横棒稳定。'};
+        if(Math.abs(value-deg(s.alpha))>C.toleranceDeg+1e-8)return {ok:false,reason:'再看顶盘刻度，注意负号与每格1°。'};
+        if(mode==='guided'&&series==='distance'&&(s.qA!==2||s.qC!==2))return {ok:false,reason:'距离组须保持qA=qC=2 nC。'};
+        if(mode==='guided'&&series==='charge'&&Math.abs(s.r0-.1)>1e-8)return {ok:false,reason:'电荷组须保持标称距离100 mm，并回零。'};
+        const row={id:Math.max(0,...s.records.map(r=>r.id))+1,series,qA:s.qA,qC:s.qC,r0:s.r0,actualR:geometry(s).r,theta:s.theta,alpha:s.alpha,readingDeg:value,forceMicro:C.kappa*Math.abs(rad(value))/C.a*1e6,time:s.time,mode,revision:s.revision,valid:true};
+        s.records.push(row);return {ok:true,record:copy(row)};
+      },
+      remove(id){s.records=s.records.filter(r=>r.id!==id);},
+      clearRecords(){s.records=[];},
+      analyze:()=>analyze(s.records)
+    };
+  }
+  root.CoulombModel=Object.freeze({constants:C,geometry,create,fit,grouped,analyze,rad,deg});
+})(globalThis);
+</script><script id="coulombAdapter">(function(){
+  'use strict';
+  const $=s=>document.querySelector(s),M=CoulombModel,copy=x=>JSON.parse(JSON.stringify(x));
+  const stage=$('#stage'),svg=$('#apparatus'),control=$('#controlDock'),data=$('#dataDock'),settings=$('#coulombControls');
+  let lab=M.create(),raf=0,last=performance.now(),layout={w:700,h:520,mobile:false};
+  const ui={step:0,completed:false,free:false,auto:false,paused:false,autoViewport:null,token:0,warning:false,knobTouched:false,observed:false,charged:false,unread:0,analysis:null,drag:null,entry:null,freeHistory:[],status:'请调零'};
+  const T={press:220,aim:360,drag:820,observe:780,record:420,step:460,analysis:620};
+  const tasks=[
+    {text:'检查扭秤，把上下量盘调到零位。',hint:'拖动顶部旋钮，待横棒静止后确认。',detail:'此时A、C不带电。拖动上方旋钮，观察下方横棒随悬丝慢慢转动；顶盘与底盘均回零后确认。',check:()=>ui.knobTouched&&lab.zeroReady()&&Math.abs(M.deg(lab.snapshot().alpha))<=.15},
+    {text:'给A、C同号电荷，观察偏转，再调回零。',hint:'拖旋钮抵消斥力，底盘回零后确认。',detail:'点击给电荷，先观察A远离C。再反向拖顶部旋钮，使底盘横棒对准零线。顶盘此时通常不为零。',check:()=>ui.observed&&ui.knobTouched&&lab.zeroReady()},
+    {text:'保持电荷不变，比较四个球心距离。',hint:'导轨设80、100、120、160 mm；各次回零读顶盘。',detail:'拖动C球绝缘柄改变标称间距。每次都要重新调顶钮，使A回零并稳定；读顶盘到0.1°，在任务卡输入并记录。',check:()=>[.08,.1,.12,.16].every(r=>M.grouped(lab.snapshot().records).distance.some(p=>Math.abs(p.r0-r)<1e-8))},
+    {text:'固定100 mm，比较三个电荷乘积。',hint:'依次比较(2,2)、(1,2)、(1,1) nC。',detail:'先把C导轨放回100 mm。在实验台设置给定电荷，每次回零、读顶盘并记录。前面已记录的(2,2,100 mm)可直接作为基准。',check:()=>M.grouped(lab.snapshot().records).charge.length>=3},
+    {text:'根据两组记录，分析静电力的变化。',hint:'分别查看F–1/r²与F–qAqC图像。',detail:'测得的力由你输入的顶盘角算出，不从库仑公式直接填表。检查两组图的斜率、截距与记录残差。',check:()=>!!ui.analysis?.ok}
+  ];
+  const fmt=(x,n=1)=>Number(x).toFixed(n),clamp=(x,a,b)=>Math.max(a,Math.min(b,x));
+  function notify(text,error=false){$('#toast').textContent=text;$('#toast').classList.add('show');clearTimeout(notify.timer);notify.timer=setTimeout(()=>$('#toast').classList.remove('show'),1900);if(error&&!ui.free){ui.warning=true;$('#hintLamp').classList.remove('flash');void $('#hintLamp').offsetWidth;$('#hintLamp').classList.add('flash');window.labSoundBus?.play?.('error');}renderText();}
+  function sound(kind){window.labSoundBus?.play?.(kind);}
+  function setStep(i){ui.step=i;ui.warning=false;renderText();}
+  function pass(){if(ui.free)return;if(!tasks[ui.step].check())return;ui.warning=false;sound('success');$('#checkmark').classList.add('active');clearTimeout(pass.timer);pass.timer=setTimeout(()=>$('#checkmark').classList.remove('active'),520);if(ui.step<4)setStep(ui.step+1);else{ui.completed=true;$('#doneMask').style.display='flex';sound('complete');}renderText();}
+  function changed(){ui.analysis=null;$('#angleInput').value='';ui.warning=false;ui.status='观察横棒响应';renderText();}
+  function configure(p){lab.configure(p);changed();}
+  function setKnob(deg){lab.angle(clamp(deg,-80,80));ui.knobTouched=true;changed();}
+  function setDistance(mm){const step=ui.free?1:1;let v=Math.round(mm/step)*step;for(const n of [80,100,120,160])if(Math.abs(v-n)<2)v=n;configure({r0:clamp(v,80,ui.free?200:180)/1000});}
+  function canOperate(){return !ui.auto&&!ui.paused;}
+  function act(name,internal=false){
+    if(ui.auto&&!internal)return;
+    if(name==='charge'){
+      if(!ui.free&&ui.step!==1){notify('先完成零位检查。',true);return;}
+      configure({qA:2,qC:2});ui.charged=true;ui.knobTouched=false;ui.observed=false;return;
+    }
+    if(name==='zero'){
+      if(ui.free){notify(lab.zeroReady()?'横棒已稳定回零。':'继续调节旋钮，观察底盘。');return;}
+      if(ui.step>1){notify('当前关卡需要读盘并记录。',true);return;}
+      if(!tasks[ui.step].check()){notify(ui.step===0?'请实际调节顶钮，使上下盘回零并稳定。':'先观察带电偏转，再拖旋钮调回零并稳定。',true);return;}
+      pass();return;
+    }
+    if(name==='record'){
+      if(!ui.free&&![2,3].includes(ui.step)){notify('先完成装置检查与回零练习。',true);return;}
+      const before=lab.snapshot().records.length;
+      const result=lab.record($('#angleInput').value,ui.free?'free':ui.step===2?'distance':'charge',ui.free?'free':'guided');
+      if(!result.ok){notify(result.reason,true);return;}
+      if(lab.snapshot().records.length!==before+1)throw new Error('RECORD_NOT_PERSISTED');
+      if(data.classList.contains('collapsed'))ui.unread++;ui.analysis=null;sound('success');notify('已记录顶盘角与当前条件。');renderRecords();pass();return;
+    }
+    if(name==='analyze'){
+      if(!ui.free&&ui.step!==4){notify('请先完成两组有效测量。',true);return;}
+      const result=ui.free?analyzeFree():lab.analyze();
+      if(!result.ok){notify(result.reason,true);return;}
+      ui.analysis=result;renderRecords();openData(true);pass();renderText();
+    }
+  }
+  function analyzeFree(){const rows=lab.snapshot().records.filter(r=>r.mode==='free');if(rows.length<2)return {ok:false,reason:'请记录至少两个自由探索条件。'};return {ok:true,free:true,count:rows.length};}
+  function renderText(){
+    const s=lab.snapshot(),t=tasks[ui.step];
+    $('#taskStep').textContent=`关卡 ${ui.step+1} / 5`;$('#taskText').textContent=t.text;$('#taskHint').textContent=t.hint;
+    $('#hintPop').innerHTML=`<b>当前提示</b><br>${t.detail}<br><b>实验思路</b><br>本课件采用回零测量：底盘对准零位，保持力臂与球心距可比较。仅演示同号排斥及零电荷。`;
+    $('#modeTag').textContent=ui.auto?(ui.paused?'演示模式 · 已暂停':'演示模式 · 自动运行'):ui.free?'自由模式 · 自主探索':ui.completed?'闯关模式 · 已通关':`闯关模式 · 关卡 ${ui.step+1}/5`;
+    $('#statusTag').textContent=`状态：${ui.paused?'演示已暂停':!s.inDomain?'超出测量范围':s.zeroReady?'已回零 · 稳定':Math.abs(M.deg(s.omega))>.05?'横棒运动中':'待回零'}`;
+    [...$('#dots').children].forEach((d,i)=>{d.classList.toggle('active',i===ui.step&&!ui.completed);d.classList.toggle('done',i<ui.step||ui.completed);d.classList.toggle('warning',i===ui.step&&ui.warning);});
+    $('#resetBtn').textContent=ui.auto?(ui.paused?'继续演示':'暂停演示'):ui.free?'重置操作':'重置关卡';$('#autoDemoBtn').textContent=ui.auto?'退出演示':'演示模式';$('#autoDemoBtn').disabled=ui.free;$('#freeBtn').textContent=ui.free?'退出自由模式':'自由模式';$('#freeBtn').disabled=ui.auto;
+    $('#taskCard').classList.toggle('free-mode',ui.free);$('#taskCard').dataset.mode=ui.free?'free':'challenge';
+    $('#zeroBtn').hidden=!ui.free&&ui.step>1;$('#zeroBtn').textContent=ui.step===0?'确认零位':'确认回零';$('#chargeBtn').hidden=!ui.free&&ui.step!==1;
+    $('#chargeControls').hidden=!ui.free&&ui.step<3;$('#readControls').hidden=!ui.free&&![2,3].includes(ui.step);$('#analyzeBtn').hidden=!ui.free&&ui.step!==4;
+    $('#qASelect').value=String(s.qA);$('#qCSelect').value=String(s.qC);
+    for(const element of [control,settings])for(const el of element.querySelectorAll('button:not(.sheet-close),select,input'))el.disabled=ui.auto;
+    $('#analysisText').hidden=!ui.analysis;$('#analysisText').textContent=ui.analysis?.free?`自由探索：已保留 ${ui.analysis.count} 条记录。`:ui.analysis?.ok?`两组数据支持：F随1/r²、qAqC成正比。拟合最大相对残差：${fmt(100*Math.max(ui.analysis.distance.residual,ui.analysis.charge.residual),2)}%。`:'';
+    $('#dataNotice').textContent=ui.unread;$('#dataNotice').classList.toggle('show',ui.unread>0);$('#mobileNotice').textContent=ui.unread;$('#mobileNotice').hidden=!ui.unread;
+
+  }
+  function openData(on){
+    data.classList.toggle('collapsed',!on);
+    if(on&&ui.unread){ui.unread=0;renderText();}
+    syncPanels();
+  }
+  function syncPanels(){
+    const open=!data.classList.contains('collapsed'),tab=$('#dataTab'),toggle=$('#dataToggleBtn');
+    tab.classList.toggle('active',open);
+    tab.setAttribute('aria-expanded',String(open));
+    toggle.setAttribute('aria-expanded',String(open));
+    toggle.textContent=open?'收起':'展开';
+    $('#mobileTabs').classList.toggle('attached',layout.mobile&&open);
+  }
+  function renderRecords(){
+    const records=lab.snapshot().records;
+    $('#recordBody').innerHTML=records.map(r=>`<tr><td data-label="序号">${r.id} · ${r.mode==='free'?'自由':'闯关'}</td><td data-label="r₀ / mm">${fmt(r.r0*1000,0)}</td><td data-label="qA/qC / nC">${r.qA}/${r.qC}</td><td data-label="顶盘 / °">${fmt(r.readingDeg,1)}</td><td data-label="F / μN">${fmt(r.forceMicro,3)}</td><td><button type="button" data-remove="${r.id}" aria-label="删除记录${r.id}">×</button></td></tr>`).join('');
+    $('#emptyRecords').hidden=records.length>0;$('#recordsTable').hidden=!records.length;
+    const groups=M.grouped(records);$('#distanceCount').textContent=`距离组 ${groups.distance.filter(r=>[.08,.1,.12,.16].includes(r.r0)).length}/4`;$('#chargeCount').textContent=`电荷组 ${groups.charge.length}/3`;
+    drawCharts();
+  }
+  function drawCharts(){
+    const result=ui.analysis&&!ui.analysis.free?ui.analysis:lab.analyze();$('#charts').hidden=!result.ok;
+    if(!result.ok)return;
+    for(const [key,xLabel] of [['distance','1/r₀² / m⁻²'],['charge','qAqC / nC²']]){
+      const plot=result[key],el=$(`#${key}Graph`),W=300,H=190,maxX=Math.max(...plot.points.map(p=>p.x))*1.1,maxY=Math.max(...plot.points.map(p=>p.y))*1.14;
+      const p=(x,y)=>[42+x/maxX*240,150-y/maxY*120];
+      let contents=`<path d="M42 20V150H285" fill="none" stroke="#9eb6c9"/><text x="12" y="16">F / μN</text><text x="160" y="183" text-anchor="middle">${xLabel}</text>`;
+      for(let i=0;i<=4;i++){const x=maxX*i/4,y=maxY*i/4;contents+=`<text x="${p(x,0)[0]}" y="166" text-anchor="middle">${fmt(x,key==='charge'?1:0)}</text><text x="36" y="${p(0,y)[1]+3}" text-anchor="end">${fmt(y,1)}</text>`;}
+      const a=p(0,plot.intercept),b=p(maxX,plot.slope*maxX+plot.intercept);contents+=`<path d="M${a}L${b}" stroke="#4fe3bd" stroke-width="2"/>`;
+      for(const v of plot.points){const [x,y]=p(v.x,v.y);contents+=`<circle cx="${x}" cy="${y}" r="4" fill="#ffd166"/>`;}
+      el.innerHTML=contents;$(`#${key}Fit`).textContent=`斜率 ${fmt(plot.slope,4)}；截距 ${fmt(plot.intercept,3)} μN`;
+    }
+  }
+  function sceneGeometry(){
+    const {w,mobile}=layout,s=lab.snapshot(),world=s.geometry;
+    const main={x:mobile?w*.47:260,y:mobile?172:240,scale:mobile?Math.min(670,w*2.0):920};
+    const knob={x:main.x,y:56,r:32};
+    const project=(p,side=true)=>({x:main.x+p.x*main.scale,y:main.y-p.y*main.scale*.56});
+    const plan={x:mobile?w*.45:625,y:mobile?508:240,scale:mobile?Math.min(490,w*1.45):650};
+    const top=p=>({x:plan.x+p.x*plan.scale,y:plan.y-p.y*plan.scale});
+    const C=project(world.C),slotX=main.x+main.scale*.17;
+    const rail={x:slotX+22,top:project({x:.12,y:-.08}).y,bottom:project({x:.12,y:-(ui.free?.2:.18)}).y};
+    const handle={x:rail.x,y:C.y};
+    return {world,main,knob,plan,project,top,A:project(world.A),B:project(world.B),C,O:project(world.O),planA:top(world.A),planB:top(world.B),planC:top(world.C),slotX,rail,handle};
+  }
+  const line=(a,b,attrs='')=>`<line x1="${a.x}" y1="${a.y}" x2="${b.x}" y2="${b.y}" ${attrs}/>`;
+  const label=(x,y,text,attrs='')=>`<text x="${x}" y="${y}" ${attrs}>${text}</text>`;
+  function ball(p,name,charge,small=false){return `<circle cx="${p.x}" cy="${p.y}" r="${small?7:11}" fill="url(#metal)" stroke="#e2f3ff"/>${label(p.x,p.y+4,charge>0?'+':'',`text-anchor="middle" fill="#4b2400" font-size="14"`)}${label(p.x,p.y-17,name,'text-anchor="middle"')}`;}
+  function draw(){
+    const s=lab.snapshot(),g=sceneGeometry(),{main:m,knob:k,plan:p,world:w}=g,mobile=layout.mobile;
+    let h=`<defs><radialGradient id="metal" cx="28%" cy="25%"><stop stop-color="#fff"/><stop offset=".35" stop-color="#d7e7ef"/><stop offset="1" stop-color="#718999"/></radialGradient><linearGradient id="glass"><stop stop-color="#7cc9eb" stop-opacity=".04"/><stop offset=".5" stop-color="#bbecff" stop-opacity=".02"/><stop offset="1" stop-color="#72b7d5" stop-opacity=".13"/></linearGradient><marker id="arrow" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto"><path d="M0 0L7 3.5L0 7" fill="#ffad66"/></marker><clipPath id="zoomClip"><rect x="15" y="${mobile?335:408}" width="${mobile?layout.w-30:450}" height="60"/></clipPath></defs>`;
+    const half=m.scale*.17,frontY=m.y+(mobile?94:114),backY=m.y-76,slotTop=g.rail.top-10,slotBottom=g.rail.bottom+10;
+    h+=`<ellipse cx="${m.x}" cy="${backY}" rx="${half}" ry="24" fill="url(#glass)" stroke="#526b7e"/><path d="M${m.x-half} ${backY}V${frontY}M${g.slotX} ${backY}V${slotTop}M${g.slotX} ${slotBottom}V${frontY}" stroke="#7193aa" fill="none"/><ellipse cx="${m.x}" cy="${frontY}" rx="${half+8}" ry="28" fill="#182b38" stroke="#849baa"/>`;
+    h+=`<ellipse cx="${m.x}" cy="${m.y}" rx="${m.scale*.145}" ry="${m.scale*.145*.56}" fill="#112331" stroke="#637889"/>`;
+    for(let deg=-30;deg<=45;deg+=1){const a=M.rad(deg),r=m.scale*.145,pa={x:m.x+r*Math.cos(a),y:m.y-r*.56*Math.sin(a)},pb={x:m.x+(r-(deg%5?4:8))*Math.cos(a),y:m.y-(r-(deg%5?4:8))*.56*Math.sin(a)};h+=line(pa,pb,`stroke="${deg===0?'#75eac1':'#678594'}"`);}
+    h+=line({x:m.x,y:m.y},{x:m.x+m.scale*.145,y:m.y},'stroke="#6be2b9" stroke-dasharray="4 4"');
+    h+=line({x:k.x,y:k.y+33},g.O,'stroke="#ddeaf1" stroke-width="2"');
+    h+=line(g.B,g.A,'stroke="#b59a62" stroke-width="8" stroke-linecap="round"');h+=ball(g.B,'B',0)+ball(g.A,'A',s.qA);
+    h+=`<rect id="cSupportSlot" x="${g.slotX-7}" y="${slotTop}" width="14" height="${slotBottom-slotTop}" rx="6" fill="#08131c" stroke="#94aebc" stroke-width="2"/>`;
+    h+=line({x:g.rail.x,y:g.rail.top-7},{x:g.rail.x,y:g.rail.bottom+7},'stroke="#355063" stroke-width="6"');
+    for(const mm of [80,100,120,160,180,200]){if(mm>(ui.free?200:180))continue;const z=g.project({x:.12,y:-mm/1000});h+=line({x:g.rail.x+3,y:z.y},{x:g.rail.x+7,y:z.y},'stroke="#7c96a7"');if([80,120,160,200].includes(mm))h+=label(g.rail.x+9,z.y+3,String(mm),'style="font-size:9px"');}
+    h+=label(g.slotX-9,slotTop-7,'滑槽','text-anchor="middle" style="font-size:9px"');
+    h+=line(g.C,{x:g.slotX-7,y:g.C.y},'stroke="#b9a16b" stroke-width="6"');
+    h+=line({x:g.slotX-7,y:g.C.y},g.handle,'id="cRigidSupport" stroke="#dfc58a" stroke-width="6"');
+    h+=`<path id="cSlotFrontLip" d="M${g.slotX+7} ${slotTop+6}V${slotBottom-6}" stroke="#bcd5df" stroke-width="3"/><rect id="cCarriage" x="${g.handle.x-7}" y="${g.handle.y-10}" width="14" height="20" rx="4" fill="#b78a4f" stroke="#ebd39a"/>`;
+    h+=ball(g.C,'C',s.qC)+line(g.A,g.C,'stroke="#f2d584" stroke-dasharray="3 3"');
+    if(s.qA*s.qC>0){const n=Math.hypot(w.dx,w.dy),end=g.project({x:w.A.x+.055*w.dx/n,y:w.A.y+.055*w.dy/n});h+=line(g.A,end,'stroke="#ffad66" stroke-width="2" marker-end="url(#arrow)"');}
+    h+=`<path d="M${m.x-half} ${frontY}Q${m.x} ${frontY+47} ${m.x+half} ${frontY}" stroke="#9fc6da" fill="none" opacity=".6"/><path d="M${m.x-half+8} ${backY+9}V${frontY-20}" stroke="#caebff" opacity=".22" stroke-width="3"/>`;
+    h+=`<g data-tool="knob" role="slider" tabindex="0" aria-label="顶部旋钮，左右方向键微调0.1度" aria-valuemin="-80" aria-valuemax="80" aria-valuenow="${fmt(M.deg(s.alpha),1)}"><circle cx="${k.x}" cy="${k.y}" r="43" fill="#213542" stroke="#95aab8"/>`;
+    for(let d=-80;d<=80;d++){const a=M.rad(d-90),b=d%10===0?7:3;h+=line({x:k.x+42*Math.cos(a),y:k.y+42*Math.sin(a)},{x:k.x+(42-b)*Math.cos(a),y:k.y+(42-b)*Math.sin(a)},'stroke="#c7d8e1"');}
+    h+=`<circle cx="${k.x}" cy="${k.y}" r="29" fill="#677f8d" stroke="#d5e8f2" stroke-width="2"/><g transform="rotate(${M.deg(s.alpha)} ${k.x} ${k.y})"><rect x="${k.x-23}" y="${k.y-7}" width="46" height="14" rx="5" fill="#b9c9d3"/><path d="M${k.x} ${k.y-31}l-4 9h8Z" fill="#ffda77"/></g></g>`;
+    h+=label(k.x+53,k.y-15,'顶盘 α','font-size="12"')+label(k.x+53,k.y+2,'每格 1°','font-size="11"');
+    h+=`<circle data-tool="distance" role="slider" tabindex="0" aria-label="C球距离导轨滑块，方向键调节1毫米" aria-valuemin="80" aria-valuemax="${ui.free?200:180}" aria-valuenow="${fmt(s.r0*1000,0)}" cx="${g.handle.x}" cy="${g.handle.y}" r="21" fill="transparent"/>`;
+    const zoomY=mobile?335:408,zoomX=mobile?layout.w/2:240,zoomW=mobile?layout.w-30:450,perDeg=mobile?24:34;
+    h+=`<rect x="${zoomX-zoomW/2}" y="${zoomY}" width="${zoomW}" height="61" rx="8" fill="#112330" stroke="#4a6578"/><g clip-path="url(#zoomClip)">`;
+    const value=M.deg(s.alpha);
+    for(let n=Math.floor(value)-10;n<=Math.floor(value)+10;n++){const x=zoomX+(n-value)*perDeg;h+=line({x,y:zoomY+19},{x,y:zoomY+(n%5===0?41:33)},'stroke="#bed0dc"');h+=label(x,zoomY+54,String(n),'text-anchor="middle" font-size="11"');}
+    h+=`</g><path d="M${zoomX-5} ${zoomY+7}L${zoomX} ${zoomY+18}L${zoomX+5} ${zoomY+7}" fill="#ffd166"/>${label(zoomX-zoomW/2+8,zoomY-8,'顶盘局部 · 每格1°，估读0.1°','font-size="11"')}`;
+    h+=`<ellipse cx="${p.x}" cy="${p.y}" rx="${p.scale*.15}" ry="${p.scale*.15}" fill="#122632" stroke="#496a7f"/>`;
+    h+=line({x:p.x-p.scale*.145,y:p.y},{x:p.x+p.scale*.145,y:p.y},'stroke="#6be2b9" stroke-dasharray="4 4"');
+    h+=line(g.planB,g.planA,'stroke="#b59a62" stroke-width="4"')+ball(g.planB,'B',0,true)+ball(g.planA,'A',s.qA,true)+ball(g.planC,'C',s.qC,true)+line(g.planA,g.planC,'stroke="#f2d584" stroke-dasharray="3 3"');
+    h+=label(p.x,p.y-p.scale*.15-16,'同一装置俯视 · 球体示意放大','text-anchor="middle" font-size="11"');
+    h+=label(mobile?layout.w/2:625,mobile?layout.h-12:426,'同号斥力 · q为给定参数','text-anchor="middle" font-size="11" fill="#9ab2c3"');
+    h+=label(mobile?layout.w/2:625,mobile?310:368,`球心距 ${fmt(w.r*1000,1)} mm · 底盘 θ ${fmt(M.deg(s.theta),2)}°`,'id="liveR" text-anchor="middle" font-size="11"');
+    h+=label(mobile?layout.w/2:625,mobile?612:404,`qA=${fmt(s.qA,1)} · qC=${fmt(s.qC,1)} nC`,'id="liveQ" text-anchor="middle" font-size="11"');
+    const focused=document.activeElement?.dataset?.tool;
+    svg.innerHTML=h;
+    if(focused)svg.querySelector(`[data-tool="${focused}"]`)?.focus({preventScroll:true});
+  }
+  function pointerLocal(e){const p=svg.createSVGPoint();p.x=e.clientX;p.y=e.clientY;return p.matrixTransform(svg.getScreenCTM().inverse());}
+  function begin(e,internal=false){if(!internal&&!canOperate())return;const target=e.target.closest?.('[data-tool]');if(!target)return;const tool=target.dataset.tool;if(tool==='distance'&&!ui.free&&ui.step<2){notify('先完成零位检查和回零练习。',true);return;}const p=pointerLocal(e),g=sceneGeometry();ui.drag={tool,pointerId:e.pointerId,start:p,alpha:M.deg(lab.snapshot().alpha),angle:Math.atan2(p.y-g.knob.y,p.x-g.knob.x),r0:lab.snapshot().r0};if(!internal)svg.setPointerCapture?.(e.pointerId);e.preventDefault?.();}
+  function move(e,internal=false){if(!ui.drag||(!internal&&!canOperate()))return;const p=pointerLocal(e),d=ui.drag,g=sceneGeometry();if(d.tool==='knob'){const a=Math.atan2(p.y-g.knob.y,p.x-g.knob.x);let delta=a-d.angle;while(delta>Math.PI)delta-=2*Math.PI;while(delta< -Math.PI)delta+=2*Math.PI;setKnob(d.alpha+M.deg(delta));d.alpha=M.deg(lab.snapshot().alpha);d.angle=a;}else{setDistance(d.r0*1000+(p.y-d.start.y)/(g.main.scale*.56)*1000);}e.preventDefault?.();}
+  function end(e){if(!ui.drag||(e&&ui.drag.pointerId===-1))return;if(svg.hasPointerCapture?.(ui.drag.pointerId))svg.releasePointerCapture(ui.drag.pointerId);ui.drag=null;}
+  svg.addEventListener('pointerdown',begin);svg.addEventListener('pointermove',move);svg.addEventListener('pointerup',end);svg.addEventListener('pointercancel',end);
+  // Keep a hotspot gesture with the apparatus even when its SVG graphics are redrawn.
+  svg.addEventListener('touchstart',e=>{if(canOperate()&&e.target.closest?.('[data-tool]'))e.preventDefault();},{passive:false});
+  svg.addEventListener('keydown',e=>{if(!canOperate()||!['ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(e.key))return;const tool=e.target.dataset.tool,sign=['ArrowRight','ArrowUp'].includes(e.key)?1:-1;if(tool==='knob'){setKnob(M.deg(lab.snapshot().alpha)+sign*(e.shiftKey?1:.1));e.preventDefault();}else if(tool==='distance'&&(ui.free||ui.step>=2)){setDistance(lab.snapshot().r0*1000+sign);e.preventDefault();}});
+  function reset({keepAuto=false}={}){if(!keepAuto){ui.token++;ui.auto=false;ui.paused=false;}ui.drag=null;ui.autoViewport=null;lab=M.create();Object.assign(ui,{step:0,completed:false,warning:false,knobTouched:false,observed:false,charged:false,analysis:null,unread:0});$('#angleInput').value='';$('#doneMask').style.display='none';if($('#currentTaskHint:not([hidden])'))$('#hintLamp').click();const cursor=$('#autoCursor');cursor.hidden=true;cursor.style.left='';cursor.style.top='';cursor.classList.remove('press');openData(false);renderRecords();renderText();draw();}
+  function snapshot(){return {model:lab.snapshot(),ui:copy({step:ui.step,completed:ui.completed,warning:ui.warning,knobTouched:ui.knobTouched,observed:ui.observed,charged:ui.charged,analysis:ui.analysis,unread:ui.unread}),input:$('#angleInput').value};}
+  function restore(s){lab.restore(s.model);Object.assign(ui,copy(s.ui));$('#angleInput').value=s.input;$('#doneMask').style.display='none';renderRecords();renderText();draw();}
+  function freeToggle(){if(ui.auto)return;if(!ui.free){ui.entry=snapshot();ui.free=true;ui.warning=false;ui.analysis=null;$('#doneMask').style.display='none';}else{ui.freeHistory.push(...lab.snapshot().records.filter(r=>r.mode==='free'));const entry=ui.entry;ui.free=false;restore(entry);ui.entry=null;}renderText();draw();}
+  const rawSleep=ms=>new Promise(r=>setTimeout(r,ms));
+  function checkpoint(token){if(token!==ui.token||!ui.auto)throw new Error('AUTO_CANCELLED');}
+  async function wait(ms,token,point){let remaining=ms;while(remaining>0){checkpoint(token);await rawSleep(16);checkpoint(token);if(!ui.paused){remaining-=16;if(point){const p=point();cursorAt(p.x,p.y);}}}}
+  function cursorAt(x,y){const c=$('#autoCursor');c.hidden=false;c.style.left=`${x}px`;c.style.top=`${y}px`;}
+  async function aim(point,token){ui.autoViewport={x:window.scrollX,y:window.scrollY};const c=$('#autoCursor'),initial=point(),from={x:parseFloat(c.style.left)||initial.x,y:parseFloat(c.style.top)||initial.y};for(let i=1;i<=18;i++){await wait(T.aim/18,token);const p=point();cursorAt(from.x+(initial.x-from.x)*i/18+p.x-initial.x,from.y+(initial.y-from.y)*i/18+p.y-initial.y);}}
+  async function demoClick(el,action,token){el.scrollIntoView({block:'nearest'});const point=()=>{const r=el.getBoundingClientRect();return{x:r.x+r.width/2,y:r.y+r.height/2};};await aim(point,token);$('#autoCursor').classList.add('press');await wait(T.press,token,point);action();$('#autoCursor').classList.remove('press');await wait(T.record,token);}
+  async function gesture(tool,target,token){
+    const client=p=>{const point=svg.createSVGPoint();point.x=p.x;point.y=p.y;return point.matrixTransform(svg.getScreenCTM());};
+    const origin=()=>{const g=sceneGeometry();return tool==='knob'?{x:g.knob.x+26,y:g.knob.y}:{...g.handle};};
+    const point=()=>client(origin());const p=point();if(p.y<20||p.y>innerHeight-20)window.scrollBy(0,p.y-innerHeight/2);await aim(point,token);await wait(T.press,token,point);
+    // A real page pan can change the screen transform while the cursor approaches.
+    const g=sceneGeometry(),s=lab.snapshot(),from=origin(),to=tool==='distance'?{x:from.x,y:from.y+(target-s.r0*1000)*g.main.scale*.56/1000}:null;
+    const a=client(from),node=svg.querySelector(`[data-tool="${tool}"]`);cursorAt(a.x,a.y);begin({target:node,clientX:a.x,clientY:a.y,pointerId:-1,preventDefault(){}},true);
+    for(let i=1;i<=40;i++){await wait(T.drag/40,token);let p;if(tool==='knob'){const angle=M.rad(target-M.deg(s.alpha))*i/40;p={x:g.knob.x+26*Math.cos(angle),y:g.knob.y+26*Math.sin(angle)};}else p={x:from.x+(to.x-from.x)*i/40,y:from.y+(to.y-from.y)*i/40};const c=client(p);cursorAt(c.x,c.y);move({clientX:c.x,clientY:c.y,preventDefault(){}},true);}
+    end();await wait(T.press,token);
+  }
+  async function waitZero(token){let elapsed=0;while(!lab.zeroReady()){await wait(100,token);elapsed+=100;if(elapsed>18000)throw new Error('AUTO_ZERO_TIMEOUT');}await wait(T.observe,token);}
+  async function balance(token){const s=lab.snapshot(),target=-M.deg(M.constants.a*M.constants.k*s.qA*s.qC*1e-18/s.r0**2/M.constants.kappa);await gesture('knob',Number(target.toFixed(1)),token);await waitZero(token);}
+  async function demoRecord(token){const input=$('#angleInput'),value=fmt(M.deg(lab.snapshot().alpha),1);await demoClick(input,()=>{input.value=value;input.dispatchEvent(new Event('input',{bubbles:true}));},token);const before=lab.snapshot().records.length;await demoClick($('#recordBtn'),()=>act('record',true),token);if(lab.snapshot().records.length!==before+1)throw new Error('AUTO_RECORD_NOT_PERSISTED');await wait(T.step,token);}
+  async function autoDemo(){
+    if(ui.auto){reset();notify('已退出演示，恢复关卡1。');return;}if(ui.free)return;reset();ui.auto=true;const token=++ui.token;stage.scrollIntoView({block:'start',behavior:'instant'});layoutScene();renderText();
+    try{
+      await gesture('knob',0,token);await waitZero(token);await demoClick($('#zeroBtn'),()=>act('zero',true),token);await wait(T.step,token);
+      await demoClick($('#chargeBtn'),()=>act('charge',true),token);await wait(2200,token);await balance(token);await demoClick($('#zeroBtn'),()=>act('zero',true),token);await wait(T.step,token);
+      for(const mm of [100,80,120,160]){await gesture('distance',mm,token);await balance(token);await demoRecord(token);}
+      await gesture('distance',100,token);
+      for(const [qA,qC] of [[1,2],[1,1]]){await demoClick($('#qASelect'),()=>configure({qA}),token);await demoClick($('#qCSelect'),()=>configure({qC}),token);await balance(token);await demoRecord(token);}
+      await wait(T.analysis,token);await demoClick($('#analyzeBtn'),()=>act('analyze',true),token);
+      if(!ui.completed)throw new Error('AUTO_NOT_COMPLETED');
+    }catch(error){if(error.message!=='AUTO_CANCELLED'){console.error('库仑扭秤演示失败',error);notify('演示未完成，请重置后重试。');}}
+    finally{if(token===ui.token){ui.auto=false;ui.paused=false;ui.drag=null;$('#autoCursor').hidden=true;renderText();}}
+  }
+  function layoutScene(){
+    const stageBox=stage.getBoundingClientRect(),hud=$('#hud').getBoundingClientRect();
+    const settingsTop=Math.ceil(hud.bottom-stageBox.top+8);
+    if(settings.style.top!==settingsTop+'px')settings.style.top=settingsTop+'px';
+    const safe=Math.ceil(settings.getBoundingClientRect().bottom-stageBox.top+8);
+    $('#labArea').style.top=safe+'px';
+    const b=$('#labArea').getBoundingClientRect();layout={w:b.width,h:window.innerWidth<=720?640:500,mobile:window.innerWidth<=720};svg.setAttribute('viewBox',`0 0 ${layout.w} ${layout.h}`);syncPanels();draw();
+  }
+  function frame(now){const dt=(now-last)/1000;last=now;if(!document.hidden&&!ui.paused){lab.advance(dt);const s=lab.snapshot();if(ui.charged&&Math.abs(M.deg(s.theta))>1)ui.observed=true;draw();renderText();}raf=requestAnimationFrame(frame);}
+  let resizeTimer;window.addEventListener('resize',()=>{clearTimeout(resizeTimer);resizeTimer=setTimeout(layoutScene,140);});window.addEventListener('orientationchange',()=>{clearTimeout(resizeTimer);resizeTimer=setTimeout(layoutScene,140);});document.addEventListener('visibilitychange',()=>{last=performance.now();});window.addEventListener('pagehide',()=>{ui.token++;cancelAnimationFrame(raf);clearTimeout(resizeTimer);clearTimeout(notify.timer);clearTimeout(pass.timer);});
+  $('#zeroBtn').onclick=()=>act('zero');$('#chargeBtn').onclick=()=>act('charge');$('#recordBtn').onclick=()=>act('record');$('#analyzeBtn').onclick=()=>act('analyze');
+  $('#qASelect').onchange=e=>{if(canOperate())configure({qA:Number(e.target.value)});};$('#qCSelect').onchange=e=>{if(canOperate())configure({qC:Number(e.target.value)});};
+  $('#nudgeMinus').onclick=()=>{if(canOperate())setKnob(M.deg(lab.snapshot().alpha)-.1);};$('#nudgePlus').onclick=()=>{if(canOperate())setKnob(M.deg(lab.snapshot().alpha)+.1);};
+  $('#recordBody').onclick=e=>{const b=e.target.closest('[data-remove]');if(b&&canOperate()){lab.remove(Number(b.dataset.remove));ui.analysis=null;ui.completed=false;if(!ui.free)ui.step=2;renderRecords();renderText();}};
+  $('#resetBtn').onclick=()=>{if(ui.auto){const cursor=$('#autoCursor');if(!ui.paused){ui.paused=true;cursor.hidden=true;}else{if(ui.autoViewport)window.scrollTo({left:ui.autoViewport.x,top:ui.autoViewport.y,behavior:'instant'});ui.paused=false;const x=parseFloat(cursor.style.left),y=parseFloat(cursor.style.top);cursor.hidden=!(Number.isFinite(x)&&Number.isFinite(y)&&x>=0&&x<=innerWidth&&y>=0&&y<=innerHeight);}renderText();}else if(ui.free){restore(ui.entry);ui.warning=false;renderText();}else reset();};$('#freeBtn').onclick=freeToggle;$('#autoDemoBtn').onclick=autoDemo;$('#okBtn').onclick=()=>{$('#doneMask').style.display='none';};
+  for(const button of ['dataToggleBtn','dataTab'])$('#'+button).addEventListener('click',()=>openData(data.classList.contains('collapsed')));
+  $('#dataSheetCloseBtn').onclick=()=>openData(false);
+  const settingsResize=new ResizeObserver(layoutScene);
+  settingsResize.observe(settings);
+  settingsResize.observe($('#hud'));
+  window.addEventListener('pagehide',()=>settingsResize.disconnect());
+  new MutationObserver(()=>{if(!data.classList.contains('collapsed')&&ui.unread){ui.unread=0;renderText();}syncPanels();}).observe(data,{attributes:true,attributeFilter:['class']});
+  $('#dots').innerHTML=tasks.map(()=>'<span class="dot"></span>').join('');reset();layoutScene();requestAnimationFrame(()=>layoutScene());raf=requestAnimationFrame(frame);
+  window.CoulombLabReview=Object.freeze({snapshot:()=>({...snapshot(),mode:{free:ui.free,auto:ui.auto,paused:ui.paused,token:ui.token},freeHistory:copy(ui.freeHistory)}),geometry:()=>{const g=sceneGeometry();return {layout:copy(layout),knob:g.knob,C:g.C,dragHandle:g.handle,slot:{x:g.slotX,top:g.rail.top-10,bottom:g.rail.bottom+10},main:g.main,world:g.world};},constants:M.constants});
+})();
+</script>
+  <script id="codex-theme-pilot-runtime">
+    (() => {
+      const themeKey = "xingnian.physics.theme";
+      const root = document.documentElement;
+      const button = document.getElementById("themeToggle");
+      if (!button) {
+        console.warn("[theme-pilot] theme toggle button was not found");
+        return;
+      }
+      const normalizeTheme = (value) => value === "light" ? "light" : "dark";
+      const stage = document.getElementById("stage");
+      if (stage) {
+        const activeTheme = normalizeTheme(root.dataset.theme);
+        try {
+          root.dataset.theme = "dark";
+          stage.style.setProperty("--theme-stage-ink", getComputedStyle(stage).color);
+        } finally {
+          root.dataset.theme = activeTheme;
+        }
+      }
+      const syncButton = (theme) => {
+        const lightEnabled = theme === "light";
+        const nextLabel = lightEnabled ? "切换到黑夜模式" : "切换到白天模式";
+        button.setAttribute("aria-pressed", String(lightEnabled));
+        button.setAttribute("aria-label", nextLabel);
+        button.title = nextLabel;
+      };
+      const applyTheme = (value, persist) => {
+        const theme = normalizeTheme(value);
+        root.dataset.theme = theme;
+        syncButton(theme);
+        if (persist) {
+          try {
+            localStorage.setItem(themeKey, theme);
+          } catch (error) {
+            console.warn("[theme-pilot] failed to save theme", error);
+          }
+        }
+      };
+      const panelStandardVersion = "physics-middle-panel-v1";
+      const desktopBreakpoint = 720;
+      const panelWidth = 164;
+      const panelHeaderHeight = 44;
+      const panelSafe = 6;
+      const bodySafe = 8;
+      const panelBodyMinWidth = 280;
+      const panelBodyMaxWidth = 520;
+      const panelBodyMinAvailableWidth = 120;
+      const panelBodyMinHeight = 80;
+      const panelBodyMaxHeight = 420;
+      const panelBodyMinAvailableHeight = 64;
+      const panelHeaderSelector = "[data-drag-handle],.dock-header,.dockHead,.dock-head,.drawer-header,.drawer-head,.panelHead,.resultsHead";
+      const panelBodySelector = ".dock-body,.dockBody,.drawer-body,.panelBody,.resultsBody";
+      const panelVariants = [
+        {
+          kind:"dock",
+          panels:[
+            { id:"controlDock", toggleSelector:"#controlToggleBtn" },
+            { id:"dataDock", toggleSelector:"#dataToggleBtn" },
+          ],
+        },
+        {
+          kind:"drawer63",
+          panels:[
+            { id:"controlDrawer", toggleSelector:"[data-drawer=\"controlDrawer\"]" },
+            { id:"dataDrawer", toggleSelector:"[data-drawer=\"dataDrawer\"]" },
+          ],
+        },
+      ];
+      let desktopPanels = [];
+      let desktopActive = false;
+      let desktopInitialized = false;
+      let panelCoordinatorInstalled = false;
+      let panelMutationFrame = 0;
+      let panelResizeTimer = 0;
+      let panelToggleGeneration = 0;
+      let panelToggleTransaction = null;
+      let panelToggleFrame = 0;
+      let panelToggleTimer = 0;
+      let panelLastTransaction = null;
+      const panelToggleSettleMs = 280;
+      let mutationObserver = null;
+      let positionedParentObserver = null;
+      let resizeObserver = null;
+      let lifecycleObserver = null;
+      const panelCleanupCallbacks = [];
+
+      const clampPanelValue = (value, minimum, maximum) => Math.min(maximum, Math.max(minimum, value));
+      const getStageSize = () => {
+        if (!stage) return { width:0, height:0 };
+        const rect = stage.getBoundingClientRect();
+        return {
+          width:stage.clientWidth || rect.width,
+          height:stage.clientHeight || rect.height,
+        };
+      };
+      const desktopPanelMutationAllowed = () => {
+        if (!desktopActive) return false;
+        const { width } = getStageSize();
+        if (width && width <= desktopBreakpoint) {
+          syncDesktopPanelMode();
+          return false;
+        }
+        return true;
+      };
+      const resolveDesktopPanels = () => {
+        if (!stage) {
+          panelVariants.forEach((variant) => variant.panels.forEach((panel) => {
+            console.warn("[desktop-panels] stage was not found for panel", panel.id);
+          }));
+          return null;
+        }
+        const presentVariants = panelVariants.filter((variant) => variant.panels.some(({ id }) =>
+          document.querySelectorAll(`[id="${id}"]`).length > 0));
+        if (!presentVariants.length) {
+          panelVariants.forEach((variant) => variant.panels.forEach((panel) => {
+            console.warn("[desktop-panels] panel shell was not found", panel.id);
+          }));
+          return null;
+        }
+        if (presentVariants.length > 1) {
+          presentVariants.forEach((variant) => variant.panels.forEach((panel) => {
+            console.warn("[desktop-panels] ambiguous panel variant", panel.id);
+          }));
+          return null;
+        }
+        const variant = presentVariants[0];
+        let valid = true;
+        const panels = variant.panels.map((definition, index) => {
+          const panel = { id:definition.id };
+          const wrappers = Array.from(document.querySelectorAll(`[id="${definition.id}"]`));
+          const toggles = Array.from(document.querySelectorAll(definition.toggleSelector));
+          const wrapper = wrappers.length === 1 ? wrappers[0] : null;
+          const headerMatches = wrapper
+            ? Array.from(wrapper.children).filter((child) => child.matches(panelHeaderSelector))
+            : [];
+          const bodyMatches = wrapper
+            ? Array.from(wrapper.children).filter((child) => child.matches(panelBodySelector))
+            : [];
+          const toggle = toggles.length === 1 ? toggles[0] : null;
+          const issues = [];
+          if (!wrapper) issues.push(`wrapper count ${wrappers.length}`);
+          if (headerMatches.length !== 1) issues.push(`direct header count ${headerMatches.length}`);
+          if (bodyMatches.length !== 1) issues.push(`direct body count ${bodyMatches.length}`);
+          if (headerMatches[0] && headerMatches[0] === bodyMatches[0]) issues.push("header and body are the same element");
+          if (!toggle || !toggle.matches("button") || !wrapper?.contains(toggle)) {
+            issues.push(`contained toggle count ${toggles.length}`);
+          }
+          if (issues.length) {
+            valid = false;
+            console.warn("[desktop-panels] invalid panel", panel.id, issues.join(", "));
+            return null;
+          }
+          return {
+            id:definition.id,
+            kind:variant.kind,
+            index,
+            wrapper,
+            header:headerMatches[0],
+            body:bodyMatches[0],
+            toggle,
+            originalMoved:null,
+            anchor:null,
+            zIndex:index === 0 ? 36 : 30,
+            drag:null,
+            measureFrame:0,
+            measureRetried:false,
+            measureWarned:false,
+          };
+        });
+        return valid ? panels : null;
+      };
+      const panelIsOpen = (panel) => panel.kind === "dock"
+        ? !panel.wrapper.classList.contains("collapsed")
+        : panel.wrapper.classList.contains("open");
+      const setPanelOpen = (panel, open) => {
+        if (panel.kind === "dock") panel.wrapper.classList.toggle("collapsed", !open);
+        else panel.wrapper.classList.toggle("open", open);
+        panel.body.classList.toggle("collapsed", !open);
+      };
+      const setPanelDragging = (panel, dragging) => {
+        panel.wrapper.dataset.codexPanelDragging = dragging ? "1" : "0";
+      };
+      const getDefaultAnchors = () => {
+        const { width } = getStageSize();
+        const control = { x:Math.max(panelSafe, width - panelWidth - 12), y:58 };
+        return [control, document.documentElement.hasAttribute("data-middle-task-layout") ? control : { x:control.x, y:control.y + panelHeaderHeight + 10 }];
+      };
+      const applyAnchor = (panel, nextAnchor) => {
+        if (!desktopPanelMutationAllowed()) return false;
+        const { width, height } = getStageSize();
+        const maximumX = Math.max(panelSafe, width - panelWidth - panelSafe);
+        const maximumY = Math.max(panelSafe, height - panelHeaderHeight - panelSafe);
+        panel.anchor = {
+          x:clampPanelValue(nextAnchor.x, panelSafe, maximumX),
+          y:clampPanelValue(nextAnchor.y, panelSafe, maximumY),
+        };
+        const offsetParent = panel.wrapper.offsetParent;
+        const stageRect = stage.getBoundingClientRect();
+        const offsetParentRect = offsetParent?.getBoundingClientRect?.() || stageRect;
+        const containingBlockOffset = offsetParent && offsetParent !== stage ? {
+          x:offsetParentRect.left + offsetParent.clientLeft - stageRect.left - stage.clientLeft,
+          y:offsetParentRect.top + offsetParent.clientTop - stageRect.top - stage.clientTop,
+        } : { x:0, y:0 };
+        panel.wrapper.style.setProperty("--codex-panel-left", `${panel.anchor.x - containingBlockOffset.x}px`);
+        panel.wrapper.style.setProperty("--codex-panel-top", `${panel.anchor.y - containingBlockOffset.y}px`);
+        return true;
+      };
+      const fitAvailableDimension = (desired, available, minimum, maximum) => {
+        const safeAvailable = Math.max(0, available);
+        if (safeAvailable < minimum) return safeAvailable;
+        return clampPanelValue(Math.min(desired, safeAvailable), minimum, maximum);
+      };
+      const choosePanelPlacement = (panel) => {
+        const { width:stageWidth, height:stageHeight } = getStageSize();
+        const anchor = panel.anchor || { x:panelSafe, y:panelSafe };
+        const bodyRect = panel.body.getBoundingClientRect();
+        const measuredWidth = Math.max(panel.body.scrollWidth || 0, bodyRect.width || 0);
+        const measuredHeight = Math.max(panel.body.scrollHeight || 0, bodyRect.height || 0);
+        const open = panelIsOpen(panel);
+        if (open && (!measuredWidth || !measuredHeight)) return null;
+        const desiredWidth = clampPanelValue(
+          Math.max(measuredWidth, panelBodyMinWidth),
+          panelBodyMinWidth,
+          panelBodyMaxWidth,
+        );
+        const desiredHeight = clampPanelValue(
+          Math.max(measuredHeight, panelBodyMinHeight),
+          panelBodyMinHeight,
+          panelBodyMaxHeight,
+        );
+        const leftSpace = Math.max(0, anchor.x + panelWidth - bodySafe);
+        const rightSpace = Math.max(0, stageWidth - anchor.x - bodySafe);
+        const leftFits = leftSpace >= desiredWidth;
+        const rightFits = rightSpace >= desiredWidth;
+        let x;
+        if (leftFits && rightFits) x = "left";
+        else if (leftFits) x = "left";
+        else if (rightFits) x = "right";
+        else x = leftSpace >= rightSpace ? "left" : "right";
+        const availableWidth = x === "left" ? leftSpace : rightSpace;
+        const downSpace = Math.max(0, stageHeight - anchor.y - panelHeaderHeight - bodySafe);
+        const upSpace = Math.max(0, anchor.y - bodySafe);
+        const y = downSpace < desiredHeight && upSpace > downSpace ? "up" : "down";
+        const availableHeight = y === "up" ? upSpace : downSpace;
+        return {
+          x,
+          y,
+          width:fitAvailableDimension(desiredWidth, availableWidth, panelBodyMinAvailableWidth, panelBodyMaxWidth),
+          height:fitAvailableDimension(desiredHeight, availableHeight, panelBodyMinAvailableHeight, panelBodyMaxHeight),
+        };
+      };
+      const layoutPanel = (panel) => {
+        const placement = choosePanelPlacement(panel);
+        if (!placement) {
+          if (!panel.measureRetried) {
+            if (!panel.measureFrame) {
+              panel.measureFrame = requestAnimationFrame(() => {
+                panel.measureFrame = 0;
+                if (desktopActive && panel.wrapper.isConnected && panelIsOpen(panel)) {
+                  panel.measureRetried = true;
+                  layoutPanel(panel);
+                }
+              });
+            }
+            return;
+          }
+          if (!panel.measureWarned) {
+            panel.measureWarned = true;
+            console.warn("[desktop-panels] panel body measurement failed", panel.id);
+          }
+          return;
+        }
+        if (panel.measureFrame) cancelAnimationFrame(panel.measureFrame);
+        panel.measureFrame = 0;
+        panel.measureRetried = false;
+        panel.measureWarned = false;
+        panel.wrapper.dataset.codexPanelX = placement.x;
+        panel.wrapper.dataset.codexPanelY = placement.y;
+        panel.wrapper.style.setProperty("--codex-panel-body-width", `${Math.round(placement.width)}px`);
+        panel.wrapper.style.setProperty("--codex-panel-body-height", `${Math.round(placement.height)}px`);
+      };
+      const assertPanelManaged = (panel) => {
+        const { wrapper, header, body } = panel;
+        wrapper.dataset.codexDesktopPanel = "1";
+        header.dataset.codexPanelHeader = "1";
+        body.dataset.codexPanelBody = "1";
+        wrapper.dataset.codexPanelDragging = panel.drag?.active ? "1" : "0";
+        if (wrapper.dataset.moved !== "1") wrapper.dataset.moved = "1";
+      };
+      const syncPanel = (panel) => {
+        if (!desktopPanelMutationAllowed()) return;
+        assertPanelManaged(panel);
+        const defaults = getDefaultAnchors();
+        if (!applyAnchor(panel, panel.anchor || defaults[panel.index])) return;
+        applyPanelLayer(panel);
+        const open = panelIsOpen(panel);
+        panel.wrapper.dataset.codexPanelOpen = open ? "1" : "0";
+        panel.toggle.setAttribute("aria-expanded", open ? "true" : "false");
+        panel.toggle.textContent = open ? "收起" : "展开";
+        layoutPanel(panel);
+      };
+      const applyPanelLayer = (panel) => {
+        panel.wrapper.style.setProperty("--codex-panel-z", String(panel.zIndex));
+      };
+      const promotePanel = (panel) => {
+        if (!desktopActive) return;
+        desktopPanels.forEach((candidate) => {
+          candidate.zIndex = candidate === panel ? 36 : 30;
+          applyPanelLayer(candidate);
+        });
+      };
+      const preservePanelAudioUnlock = (panel) => {
+        const panelId = panel.id;
+        try {
+          const labAudio = window.labAudio;
+          if (!labAudio || labAudio.unlocked === true) return;
+          let result;
+          if (typeof labAudio.unlock === "function") result = labAudio.unlock();
+          else if (typeof labAudio.resume === "function") result = labAudio.resume();
+          else if (typeof labAudio.play === "function") result = labAudio.play("tap");
+          if (result && typeof result.catch === "function") {
+            result.catch((error) => {
+              console.warn("[desktop-panels] audio unlock failed for panel", panelId, error);
+            });
+          }
+        } catch (error) {
+          console.warn("[desktop-panels] audio unlock failed for panel", panelId, error);
+        }
+      };
+      const releasePanelPointer = (panel, pointerId) => {
+        try {
+          if (!panel.header.hasPointerCapture || panel.header.hasPointerCapture(pointerId)) {
+            panel.header.releasePointerCapture(pointerId);
+          }
+        } catch (error) {
+          console.warn("[desktop-panels] pointer release failed for panel", panel.id, error);
+        }
+      };
+      const cancelPanelDrag = (panel) => {
+        const drag = panel.drag;
+        if (!drag) {
+          if (desktopActive) setPanelDragging(panel, false);
+          return;
+        }
+        try {
+          releasePanelPointer(panel, drag.pointerId);
+        } finally {
+          panel.drag = null;
+          if (desktopActive) setPanelDragging(panel, false);
+        }
+      };
+      const bindPanelListener = (target, type, listener, options) => {
+        target.addEventListener(type, listener, options);
+        panelCleanupCallbacks.push(() => target.removeEventListener(type, listener, options));
+      };
+      const snapshotPanelToggleTransaction = (transaction, status) => transaction ? {
+        generation:transaction.generation,
+        sourceId:transaction.sourceId,
+        panelWasOpen:transaction.panelWasOpen,
+        peerWasOpen:transaction.peerWasOpen,
+        targets:{ ...transaction.targets },
+        applications:transaction.applications,
+        lastReason:transaction.lastReason,
+        status,
+      } : null;
+      const clearPanelToggleHandles = () => {
+        if (panelToggleFrame) cancelAnimationFrame(panelToggleFrame);
+        if (panelToggleTimer) clearTimeout(panelToggleTimer);
+        panelToggleFrame = 0;
+        panelToggleTimer = 0;
+      };
+      const cancelPanelToggleTransaction = (reason = "cancelled") => {
+        panelToggleGeneration += 1;
+        if (panelToggleTransaction) {
+          panelLastTransaction = snapshotPanelToggleTransaction(panelToggleTransaction, reason);
+        }
+        clearPanelToggleHandles();
+        panelToggleTransaction = null;
+        return panelToggleGeneration;
+      };
+      const applyPanelToggleTransaction = (generation, reason) => {
+        if (!desktopPanelMutationAllowed()) return false;
+        const transaction = panelToggleTransaction;
+        if (!transaction || transaction.generation !== generation || panelToggleGeneration !== generation) return false;
+        desktopPanels.forEach((candidate) => {
+          if (Object.prototype.hasOwnProperty.call(transaction.targets, candidate.id)) {
+            setPanelOpen(candidate, transaction.targets[candidate.id]);
+          }
+        });
+        desktopPanels.forEach(syncPanel);
+        transaction.applications += 1;
+        transaction.lastReason = reason;
+        return true;
+      };
+      const schedulePanelToggleTransaction = (generation, reason) => {
+        if (!desktopActive || !panelToggleTransaction || panelToggleTransaction.generation !== generation || panelToggleGeneration !== generation) return;
+        if (panelToggleFrame) return;
+        panelToggleFrame = requestAnimationFrame(() => {
+          panelToggleFrame = 0;
+          if (panelToggleGeneration !== generation || panelToggleTransaction?.generation !== generation) return;
+          applyPanelToggleTransaction(generation, reason);
+        });
+      };
+      const armPanelToggleTransaction = (generation) => {
+        panelToggleTimer = setTimeout(() => {
+          panelToggleTimer = 0;
+          if (panelToggleGeneration !== generation || panelToggleTransaction?.generation !== generation) return;
+          if (!applyPanelToggleTransaction(generation, "settle-expiry")) return;
+          panelLastTransaction = snapshotPanelToggleTransaction(
+            panelToggleTransaction,
+            panelToggleTransaction.commitStatus || "committed",
+          );
+          panelToggleTransaction = null;
+        }, panelToggleSettleMs);
+      };
+      const beginPanelToggleTransaction = (panel) => {
+        if (!desktopPanelMutationAllowed()) return null;
+        const previousTargets = panelToggleTransaction?.targets || null;
+        if (panelToggleTransaction) {
+          panelLastTransaction = snapshotPanelToggleTransaction(panelToggleTransaction, "superseded");
+        }
+        clearPanelToggleHandles();
+        const generation = ++panelToggleGeneration;
+        const peer = desktopPanels.find((candidate) => candidate !== panel) || null;
+        const panelWasOpen = previousTargets && Object.prototype.hasOwnProperty.call(previousTargets, panel.id)
+          ? previousTargets[panel.id]
+          : panelIsOpen(panel);
+        const peerWasOpen = peer && previousTargets && Object.prototype.hasOwnProperty.call(previousTargets, peer.id)
+          ? previousTargets[peer.id]
+          : peer ? panelIsOpen(peer) : false;
+        panelToggleTransaction = {
+          generation,
+          sourceId:panel.id,
+          panelWasOpen,
+          peerWasOpen,
+          targets:{
+            [panel.id]:!panelWasOpen,
+            ...(peer ? { [peer.id]:peerWasOpen } : {}),
+          },
+          applications:0,
+          lastReason:"captured",
+        };
+        armPanelToggleTransaction(generation);
+        return generation;
+      };
+      const beginPanelResetTransaction = () => {
+        if (!desktopPanelMutationAllowed()) return null;
+        if (panelToggleTransaction) {
+          panelLastTransaction = snapshotPanelToggleTransaction(panelToggleTransaction, "reset-requested");
+        }
+        clearPanelToggleHandles();
+        const generation = ++panelToggleGeneration;
+        const [panel, peer] = desktopPanels;
+        panelToggleTransaction = {
+          generation,
+          sourceId:"resetBtn",
+          panelWasOpen:panel ? panelIsOpen(panel) : false,
+          peerWasOpen:peer ? panelIsOpen(peer) : false,
+          targets:Object.fromEntries(desktopPanels.map((candidate) => [candidate.id, false])),
+          applications:0,
+          lastReason:"captured",
+          commitStatus:"reset-committed",
+        };
+        applyPanelToggleTransaction(generation, "reset-capture");
+        armPanelToggleTransaction(generation);
+        return generation;
+      };
+      const panelToggleDebugSnapshot = () => ({
+        generation:panelToggleGeneration,
+        settleMs:panelToggleSettleMs,
+        pending:Number(Boolean(panelToggleFrame)) + Number(Boolean(panelToggleTimer)),
+        active:desktopActive,
+        current:snapshotPanelToggleTransaction(panelToggleTransaction, "active"),
+        last:panelLastTransaction ? { ...panelLastTransaction, targets:{ ...panelLastTransaction.targets } } : null,
+      });
+      const bindPanelDrag = (panel) => {
+        const { wrapper, header, toggle } = panel;
+        const onWrapperPointerDown = (event) => {
+          if (!desktopActive) return;
+          if (toggle.contains(event.target)) wrapper.dataset.moved = "1";
+          promotePanel(panel);
+        };
+        const onWrapperClick = () => promotePanel(panel);
+        const onToggleClickCapture = () => {
+          if (!desktopActive) return;
+          beginPanelToggleTransaction(panel);
+        };
+        const onToggleClick = () => {
+          const generation = panelToggleTransaction?.generation;
+          if (!desktopActive || !generation || panelToggleTransaction.sourceId !== panel.id) return;
+          schedulePanelToggleTransaction(generation, "click-bubble");
+        };
+        const onHeaderPointerDown = (event) => {
+          if (!desktopActive || event.target.closest?.("button")) return;
+          if (event.button !== undefined && event.button !== 0) return;
+          preservePanelAudioUnlock(panel);
+          event.stopImmediatePropagation();
+          event.preventDefault();
+          const wrapperRect = wrapper.getBoundingClientRect();
+          panel.drag = {
+            pointerId:event.pointerId,
+            startX:event.clientX,
+            startY:event.clientY,
+            offsetX:event.clientX - wrapperRect.left,
+            offsetY:event.clientY - wrapperRect.top,
+            active:false,
+          };
+          promotePanel(panel);
+          try {
+            header.setPointerCapture(event.pointerId);
+          } catch (error) {
+            console.warn("[desktop-panels] pointer capture failed for panel", panel.id, error);
+            panel.drag = null;
+            setPanelDragging(panel, false);
+          }
+        };
+        const onHeaderPointerMove = (event) => {
+          const drag = panel.drag;
+          if (!drag || event.pointerId !== drag.pointerId) return;
+          event.stopImmediatePropagation();
+          if (!drag.active && Math.hypot(event.clientX - drag.startX, event.clientY - drag.startY) < 4) return;
+          drag.active = true;
+          setPanelDragging(panel, true);
+          const stageRect = stage.getBoundingClientRect();
+          if (!applyAnchor(panel, {
+            x:event.clientX - stageRect.left - drag.offsetX,
+            y:event.clientY - stageRect.top - drag.offsetY,
+          })) return;
+          layoutPanel(panel);
+          event.preventDefault();
+        };
+        const finishDrag = (event) => {
+          const drag = panel.drag;
+          if (!drag || event.pointerId !== drag.pointerId) return;
+          event.stopImmediatePropagation();
+          try {
+            releasePanelPointer(panel, event.pointerId);
+          } finally {
+            panel.drag = null;
+            if (desktopActive) {
+              setPanelDragging(panel, false);
+              layoutPanel(panel);
+            }
+          }
+        };
+        const onLostPointerCapture = (event) => {
+          if (!panel.drag || event.pointerId !== panel.drag.pointerId) return;
+          panel.drag = null;
+          if (desktopActive) setPanelDragging(panel, false);
+        };
+        bindPanelListener(wrapper, "pointerdown", onWrapperPointerDown, true);
+        bindPanelListener(wrapper, "click", onWrapperClick, true);
+        bindPanelListener(toggle, "click", onToggleClickCapture, true);
+        bindPanelListener(toggle, "click", onToggleClick);
+        bindPanelListener(header, "pointerdown", onHeaderPointerDown, true);
+        bindPanelListener(header, "pointermove", onHeaderPointerMove, true);
+        bindPanelListener(header, "pointerup", finishDrag, true);
+        bindPanelListener(header, "pointercancel", finishDrag, true);
+        bindPanelListener(header, "lostpointercapture", onLostPointerCapture, true);
+      };
+      const cancelPanelFrames = (panel) => {
+        if (panel.measureFrame) cancelAnimationFrame(panel.measureFrame);
+        panel.measureFrame = 0;
+        panel.measureRetried = false;
+        panel.measureWarned = false;
+      };
+      const resetDesktopPanelLayout = () => {
+        if (!desktopPanelMutationAllowed()) return;
+        const anchors = getDefaultAnchors();
+        desktopPanels.forEach((panel, index) => {
+          cancelPanelDrag(panel);
+          cancelPanelFrames(panel);
+          panel.zIndex = index === 0 ? 36 : 30;
+          if (!applyAnchor(panel, anchors[index])) return;
+          applyPanelLayer(panel);
+        });
+      };
+      const resetDesktopPanels = (cancelTransaction = true) => {
+        if (!desktopActive) return;
+        if (cancelTransaction) cancelPanelToggleTransaction("reset");
+        resetDesktopPanelLayout();
+        desktopPanels.forEach((panel) => {
+          setPanelOpen(panel, false);
+          syncPanel(panel);
+        });
+      };
+      const rememberPanelMoved = (panel) => {
+        panel.originalMoved = {
+          present:panel.wrapper.hasAttribute("data-moved"),
+          value:panel.wrapper.getAttribute("data-moved"),
+        };
+      };
+      const activateDesktopPanels = () => {
+        desktopActive = true;
+        desktopPanels.forEach((panel) => {
+          rememberPanelMoved(panel);
+          const { wrapper, header, body } = panel;
+          wrapper.dataset.codexDesktopPanel = "1";
+          header.dataset.codexPanelHeader = "1";
+          body.dataset.codexPanelBody = "1";
+          wrapper.dataset.codexPanelOpen = panelIsOpen(panel) ? "1" : "0";
+          wrapper.dataset.codexPanelDragging = "0";
+          wrapper.dataset.moved = "1";
+        });
+        if (!desktopInitialized) {
+          desktopInitialized = true;
+          resetDesktopPanels();
+          return;
+        }
+        const defaults = getDefaultAnchors();
+        desktopPanels.forEach((panel, index) => {
+          if (!applyAnchor(panel, panel.anchor || defaults[index])) return;
+          applyPanelLayer(panel);
+          syncPanel(panel);
+        });
+      };
+      const deactivateDesktopPanels = () => {
+        if (!desktopActive) return;
+        cancelPanelToggleTransaction("deactivate");
+        desktopPanels.forEach((panel) => {
+          cancelPanelDrag(panel);
+          cancelPanelFrames(panel);
+          const { wrapper, header, body, originalMoved } = panel;
+          delete wrapper.dataset.codexDesktopPanel;
+          delete header.dataset.codexPanelHeader;
+          delete body.dataset.codexPanelBody;
+          delete wrapper.dataset.codexPanelOpen;
+          delete wrapper.dataset.codexPanelDragging;
+          delete wrapper.dataset.codexPanelX;
+          delete wrapper.dataset.codexPanelY;
+          wrapper.style.removeProperty("--codex-panel-body-width");
+          wrapper.style.removeProperty("--codex-panel-body-height");
+          wrapper.style.removeProperty("--codex-panel-left");
+          wrapper.style.removeProperty("--codex-panel-top");
+          wrapper.style.removeProperty("--codex-panel-z");
+          if (originalMoved.present) wrapper.setAttribute("data-moved", originalMoved.value ?? "");
+          else wrapper.removeAttribute("data-moved");
+        });
+        desktopActive = false;
+      };
+      const syncDesktopPanelMode = () => {
+        const { width } = getStageSize();
+        if (!width) return;
+        if (width <= desktopBreakpoint) {
+          deactivateDesktopPanels();
+          return;
+        }
+        if (!desktopActive) {
+          activateDesktopPanels();
+          return;
+        }
+        desktopPanels.forEach((panel) => {
+          if (!applyAnchor(panel, panel.anchor)) return;
+          applyPanelLayer(panel);
+          syncPanel(panel);
+        });
+      };
+      const queuePanelSync = (records = []) => {
+        if (!desktopPanelMutationAllowed()) return;
+        const transaction = panelToggleTransaction;
+        const panelClassChanged = records.some((record) => record.type === "attributes" && record.attributeName === "class");
+        if (transaction && panelClassChanged) {
+          schedulePanelToggleTransaction(transaction.generation, "class-mutation");
+          return;
+        }
+        if (panelMutationFrame) return;
+        const generation = panelToggleGeneration;
+        panelMutationFrame = requestAnimationFrame(() => {
+          panelMutationFrame = 0;
+          if (!desktopPanelMutationAllowed() || generation !== panelToggleGeneration) return;
+          desktopPanels.forEach(syncPanel);
+        });
+      };
+      const schedulePanelResize = () => {
+        clearTimeout(panelResizeTimer);
+        panelResizeTimer = setTimeout(syncDesktopPanelMode, 120);
+      };
+      const isResetIntent = (button) => button.textContent.includes("重置");
+      const managedPanelNodesConnected = () => stage?.isConnected && desktopPanels.every((panel) =>
+        [panel.wrapper, panel.header, panel.body, panel.toggle].every((node) => node.isConnected));
+      const teardownDesktopPanels = () => {
+        cancelPanelToggleTransaction("disconnect");
+        clearTimeout(panelResizeTimer);
+        panelResizeTimer = 0;
+        if (panelMutationFrame) cancelAnimationFrame(panelMutationFrame);
+        panelMutationFrame = 0;
+        if (desktopActive) deactivateDesktopPanels();
+        else desktopPanels.forEach((panel) => {
+          cancelPanelDrag(panel);
+          cancelPanelFrames(panel);
+        });
+        if (mutationObserver) mutationObserver.disconnect();
+        if (positionedParentObserver) positionedParentObserver.disconnect();
+        if (resizeObserver) resizeObserver.disconnect();
+        if (lifecycleObserver) lifecycleObserver.disconnect();
+        mutationObserver = null;
+        positionedParentObserver = null;
+        resizeObserver = null;
+        lifecycleObserver = null;
+        panelCleanupCallbacks.splice(0).reverse().forEach((cleanup) => cleanup());
+        desktopPanels = [];
+      };
+      const installDesktopPanels = () => {
+        if (panelCoordinatorInstalled) return;
+        panelCoordinatorInstalled = true;
+        const resolved = resolveDesktopPanels();
+        if (!resolved) return;
+        desktopPanels = resolved;
+        desktopPanels.forEach(bindPanelDrag);
+        mutationObserver = new MutationObserver(queuePanelSync);
+        desktopPanels.forEach((panel) => {
+          mutationObserver.observe(panel.wrapper, {
+            attributes:true,
+            attributeFilter:["class", "data-moved"],
+          });
+          mutationObserver.observe(panel.body, {
+            attributes:true,
+            attributeFilter:["class"],
+          });
+        });
+        const positionedParents = [...new Set(desktopPanels.map((panel) => panel.wrapper.offsetParent))]
+          .filter((parent) => parent && parent !== stage);
+        if (positionedParents.length) {
+          positionedParentObserver = new MutationObserver(schedulePanelResize);
+          positionedParents.forEach((parent) => positionedParentObserver.observe(parent, {
+            attributes:true,
+            attributeFilter:["class", "style"],
+          }));
+        }
+        bindPanelListener(window, "resize", schedulePanelResize);
+        if ("ResizeObserver" in window) {
+          resizeObserver = new ResizeObserver(schedulePanelResize);
+          resizeObserver.observe(stage);
+          positionedParents.forEach((parent) => resizeObserver.observe(parent));
+        }
+        lifecycleObserver = new MutationObserver(() => {
+          if (!managedPanelNodesConnected()) teardownDesktopPanels();
+        });
+        lifecycleObserver.observe(document.documentElement, { childList:true, subtree:true });
+        const resetButtons = document.querySelectorAll("#resetBtn");
+        if (resetButtons.length === 1) {
+          const resetButton = document.getElementById("resetBtn");
+          const onResetClick = () => {
+            if (!isResetIntent(resetButton)) return;
+            resetDesktopPanelLayout();
+            beginPanelResetTransaction();
+          };
+          bindPanelListener(resetButton, "click", onResetClick, true);
+        } else {
+          console.warn("[desktop-panels] expected one reset button", "resetBtn");
+        }
+        const panelCoordinatorApi = { version:panelStandardVersion };
+        if (window.__CODEX_PHYSICS_PANEL_TEST__ === true) panelCoordinatorApi.getTransactionState = panelToggleDebugSnapshot;
+        window.__codexDesktopPanels = Object.freeze(panelCoordinatorApi);
+        syncDesktopPanelMode();
+      };
+      const isolateThemePointer = (event) => {
+        if (button.contains(event.target)) event.stopPropagation();
+      };
+      window.addEventListener("pointerdown", isolateThemePointer, true);
+      window.addEventListener("mousedown", isolateThemePointer, true);
+      window.addEventListener("touchstart", isolateThemePointer, { capture:true, passive:true });
+      window.addEventListener("click", (event) => {
+        if (!button.contains(event.target)) return;
+        event.stopPropagation();
+        applyTheme(root.dataset.theme === "light" ? "dark" : "light", true);
+      }, true);
+      window.addEventListener("storage", (event) => {
+        if (event.key === themeKey) applyTheme(event.newValue, false);
+      });
+      applyTheme(root.dataset.theme, false);
+      installDesktopPanels();
+    })();
+  </script>
+<script type="application/json" data-middle-task-config>{"steps":[{"title":"检查扭秤零位","hint":"上下量盘均应回零。实际转动顶部旋钮，待横棒稳定后确认零位。"},{"title":"观察带电偏转并回零","hint":"在实验台给 A、C 同号电荷，先观察排斥。再反向拖顶部旋钮，待横棒回到下盘零线后确认。"},{"title":"比较四个球心距离","hint":"保持电荷不变，将 C 球导轨分别调到 80、100、120、160 mm。各次先调横棒回零，估读顶盘角到 0.1°。"},{"title":"固定距离比较电荷","hint":"将 C 球导轨放回 100 mm。比较 (2,2)、(1,2)、(1,1) nC，重新回零后记录顶盘角。"},{"title":"分析两组静电力记录","hint":"分析后，在数据面板比较 F–1/r² 与 F–qAqC 两组图像及拟合残差。"}],"results":["#analysisText"],"openResults":false}</script>
+<style data-middle-task-controls="v1">
+html[data-middle-task-controls] #taskCard #taskEntryActions,
+html[data-middle-task-controls] #taskCard #taskHint,
+html[data-middle-task-controls] #taskCard :is([data-task-source-hidden],[data-task-redundant],[data-task-empty]),
+html[data-middle-task-controls] #stage :is(#experimentTab,#mobileControlTab,[data-sheet="controls"],[data-codex-mobile-tab="control"]),
+html[data-middle-task-controls] [data-task-feedback-hidden],
+html[data-middle-task-controls] :is([data-task-observations],[data-task-evidence]) :is([data-step-hidden],[data-task-empty],[hidden]),
+html[data-middle-task-controls] :is([data-task-observations][hidden],[data-task-evidence][data-task-empty],[data-task-evidence][hidden]),
+html[data-middle-task-controls] #taskCard :is([data-step-hidden],[hidden]) {display:none!important}
+
+[data-task-observations] {
+  display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;
+  box-sizing:border-box;inline-size:100%;max-width:100%;margin-block-start:6px;padding:8px 10px;
+  border:1px solid #435263;border-radius:10px;background:#111c27;color:#eaf2ff;
+}
+[data-theme="light"] [data-task-observations] {background:#f5f8fc;color:#25374d;border-color:#ccd7e4}
+[data-task-observations] > * {min-width:0;max-width:100%;margin:0!important}
+[data-task-observations] :is(button,select,input:not([type="range"])) {
+  min-height:44px;max-width:100%;box-sizing:border-box;
+}
+[data-task-observations] :is(.status-grid,.live-grid,.readout-grid,.read-grid,.meter-row,.measure-card,.readout) {
+  display:flex;flex-wrap:wrap;gap:5px 8px;
+}
+[data-task-observations] :is(.field,.row,.freeControls) {max-width:100%}
+[data-task-observations] #controlFields {display:flex;flex-wrap:wrap;align-items:center;gap:6px 14px}
+[data-task-observations] #controlFields .field {
+  display:flex;flex-wrap:wrap;align-items:center;gap:6px;
+  margin:0;padding:0;border:0;background:none;
+}
+[data-task-observations] #controlFields .field .name {margin:0}
+[data-task-observations] #controlFields .field:has(select) .name > [id^="pill_"] {display:none}
+[data-task-observations] #controlFields .field :is(input,select) {width:auto;max-width:100%}
+[data-task-observations] #controlFields .field input[type="range"] + * {white-space:nowrap}
+[data-task-observations] [data-task-chart] {flex:1 1 100%;min-width:0;max-width:100%}
+[data-task-observations] [data-task-chart] canvas {display:block;width:100%;max-width:100%}
+#stage [data-task-evidence] {min-width:0;max-width:100%;box-sizing:border-box;overflow-wrap:anywhere}
+#stage [data-task-result][data-task-evidence] {grid-column:1 / -1}
+
+html[data-middle-task-controls] body #app#app #taskCard[data-task-layout] {
+  position:relative;
+  grid-template-columns:auto minmax(0,1fr) auto!important;
+  align-items:center;
+  column-gap:clamp(6px,1.5vw,16px)!important;
+  row-gap:6px!important;
+}
+#taskCard[data-task-layout]:has(> [data-task-pop]:not([hidden])) {z-index:80}
+#taskCard[data-task-layout]:has(> [data-task-pop]:not([hidden])) > [data-task-actions] {z-index:0!important}
+html[data-middle-task-controls] #taskCard[data-task-free] {
+  --task-reference-text:#aeb7c4;
+  --task-reference-dot:#737d8b;
+  --task-reference-dot-edge:#54606f;
+  opacity:1!important;filter:none!important;pointer-events:auto!important;
+}
+html[data-theme="light"][data-middle-task-controls] #taskCard[data-task-free] {
+  --task-reference-text:#586374;
+  --task-reference-dot:#818b99;
+  --task-reference-dot-edge:#aab0bb;
+}
+html[data-middle-task-controls] #taskCard[data-task-free]
+  :is(#taskStep,#stepNo,#taskText,#taskTitle,[data-task-summary]),
+html[data-middle-task-controls] #taskCard[data-task-free]
+  :is(#taskText,#taskTitle,[data-task-summary]) :where(*) {
+  color:var(--task-reference-text)!important;
+}
+html[data-middle-task-controls] #taskCard[data-task-free]
+  :is(#dots,#progress,#progressDots,.progress-dots,.dots) > * {
+  background:var(--task-reference-dot)!important;
+  border-color:var(--task-reference-dot-edge)!important;
+  outline-color:var(--task-reference-dot-edge)!important;
+  box-shadow:none!important;animation:none!important;transition:none!important;
+}
+html[data-middle-task-controls] body #app #stage#stage [data-task-chart]:not([data-task-empty],[hidden]) {display:block!important;min-width:0;max-width:100%}
+html[data-middle-task-controls] #stage [data-task-chart] canvas {max-width:100%}
+#taskCard[data-task-layout] > [data-task-heading] {grid-column:2;grid-row:1}
+#taskCard[data-task-layout] > :is(#dots,#progress,#progressDots,.progress-dots) {grid-column:3;grid-row:1;justify-self:end}
+#taskCard [data-task-tools] {grid-column:3;grid-row:2;display:flex;gap:5px;align-items:center;justify-self:end;align-self:start}
+#taskCard [data-task-summary] {font-weight:700}
+#taskCard [data-task-tools] > button {
+  position:static!important;inset:auto!important;transform:none!important;
+  display:grid!important;place-items:center;box-sizing:border-box;
+  width:44px!important;height:44px!important;min-width:44px!important;min-height:44px!important;
+  margin:0!important;padding:0!important;font-size:19px!important;
+  border:1px solid color-mix(in srgb,currentColor 30%,transparent)!important;
+  border-radius:9px!important;background:transparent!important;
+}
+#taskCard [data-task-tools] > [data-hint-attention] {
+  color:#17120a!important;background:#ffd269!important;
+  border-color:#ffd269!important;box-shadow:0 0 0 2px #ad6f1d;
+}
+#taskCard [data-task-tools] > [data-hint-pulse] {animation:middle-task-hint-pulse 620ms ease-out 3!important}
+@keyframes middle-task-hint-pulse {
+  0%,100% {box-shadow:0 0 0 2px #ad6f1d}
+  50% {box-shadow:0 0 0 5px #ffc85a,0 0 15px #ffb02e}
+}
+@media(prefers-reduced-motion:reduce) {
+  #taskCard [data-task-tools] > [data-hint-pulse] {animation:none!important}
+}
+#taskCard [data-task-pop] {
+  position:absolute;grid-area:2 / 1 / 3 / 3;
+  inset-block-start:0;inset-inline-end:0;z-index:80;box-sizing:border-box;
+  inline-size:max-content;max-inline-size:min(100%,36em);
+  max-block-size:min(40vh,18em);overflow:auto;overscroll-behavior:contain;
+  padding:8px 11px;border:1px solid #b68731;border-radius:8px;
+  background:#30281a;color:#fff4db;line-height:1.5;overflow-wrap:anywhere;
+  box-shadow:0 8px 22px rgb(0 0 0 / .28);
+}
+:root[data-theme="light"] #taskCard [data-task-pop] {background:#fff7e2;color:#332511}
+#taskCard [data-task-announcement] {
+  position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap;
+}
+#taskCard [data-task-actions] {
+  grid-area:2 / 1 / 3 / 3;position:static!important;inset:auto!important;transform:none!important;
+  width:100%!important;min-width:0!important;max-width:none!important;height:auto!important;
+  opacity:1!important;pointer-events:auto!important;display:block!important;
+  margin:0!important;padding:0!important;overflow:visible!important;
+  background:transparent!important;border:0!important;box-shadow:none!important;backdrop-filter:none!important;
+}
+#taskCard [data-task-actions] [data-task-panel-header],
+#taskCard [data-task-actions] .sheet-close {display:none!important}
+#taskCard [data-task-actions] [data-task-panel-body] {
+  position:static!important;inset:auto!important;transform:none!important;
+  width:100%!important;min-width:0!important;max-width:none!important;
+  height:auto!important;max-height:none!important;overflow:visible!important;
+  opacity:1!important;pointer-events:auto!important;display:flex!important;
+  flex-wrap:wrap;align-items:flex-start;justify-content:flex-start;gap:6px 10px;
+  margin:0!important;padding:0!important;
+  background:transparent!important;border:0!important;box-shadow:none!important;backdrop-filter:none!important;
+}
+#taskCard [data-task-panel-body] > * {min-width:0;max-width:100%}
+#taskCard [data-task-panel-body] > :is([data-task-group],button) {order:-1}
+#taskCard [data-task-panel-body] > [data-task-group]:not([data-task-empty],[data-step-hidden],[hidden]) {
+  display:flex!important;align-items:center;justify-content:flex-start;flex-wrap:wrap;gap:6px;
+  flex:0 1 auto;width:auto!important;margin:0!important;padding:0!important;
+}
+#taskCard [data-task-panel-body] :is(button,select,input:not([type="range"])) {
+  min-height:44px;max-width:100%;box-sizing:border-box;
+}
+#taskCard [data-task-panel-body] button {
+  width:auto!important;flex:0 1 auto!important;white-space:normal;line-height:1.25;
+}
+#taskCard [data-task-panel-body] > [data-task-result] {
+  flex:0 0 100%;max-width:100%;box-sizing:border-box;margin:0!important;
+  padding:5px 0 5px 10px!important;line-height:1.5;overflow-wrap:anywhere;
+  background:transparent!important;border:0!important;border-radius:0!important;
+  border-inline-start:2px solid color-mix(in srgb,currentColor 36%,transparent)!important;
+}
+[data-task-demo-pointer]:not([hidden]) {
+  position:fixed;z-index:90;pointer-events:none;transform:translate(-50%,-50%);
+  width:18px;height:18px;border:2px solid #7bf8f1;border-radius:50%;
+  background:#11303a80;box-shadow:0 0 0 3px #091c2bb0,0 0 8px #64e8de;
+}
+@media(max-width:720px) {
+  html[data-middle-task-controls] body #app #stage#stage:has(:is(#dataTab,#mobileDataTab,[data-sheet="data"]))
+    :is(#dataToggleBtn,[data-drawer="dataDrawer"]) {display:none!important}
+  html[data-middle-task-controls] body #app #stage#stage .mobile-tabs {grid-template-columns:minmax(0,1fr)!important}
+  html[data-middle-task-controls] body #app#app #taskCard[data-task-layout] {
+    grid-template-columns:minmax(0,1fr) auto!important;row-gap:4px!important;
+  }
+  html[data-middle-task-controls] #app#app #taskCard[data-task-layout] > [data-task-heading] {
+    grid-column:1!important;grid-row:1!important;align-self:end;
+  }
+  html[data-middle-task-controls] #app#app #taskCard[data-task-layout] > :is(#dots,#progress,#progressDots,.progress-dots,.dots) {
+    grid-column:1!important;grid-row:2!important;justify-self:start!important;align-self:start!important;
+    width:max-content;max-width:100%;justify-content:flex-start!important;
+  }
+  #taskCard [data-task-tools] {grid-column:2;grid-row:1/3;align-self:center}
+  #taskCard [data-task-actions] {grid-area:3 / 1 / 4 / -1}
+  #taskCard [data-task-pop] {grid-area:1 / 1 / 3 / 2}
+}
+</style>
+<script data-middle-task-controls="v1">
+(() => {
+  'use strict';
+  const config = JSON.parse(document.querySelector('[data-middle-task-config]').textContent);
+  const find = (selector, root = document) => root.querySelector(selector);
+  const clean = value => (value || '').replace(/\s+/g, ' ').trim();
+
+  function placeObservations(stage, elements, after = false) {
+    if (!elements.length) return null;
+    const strip = document.createElement('section');
+    strip.setAttribute('data-task-observations', '');
+    strip.setAttribute('aria-label', '实验区器材与实时观测');
+    for (const element of elements) {
+      if (element.querySelector('canvas')) element.setAttribute('data-task-chart', '');
+      strip.append(element);
+    }
+    stage[after ? 'after' : 'before'](strip);
+    return strip;
+  }
+
+  function showDataPanel(stage, dataBody) {
+    if (dataBody.getClientRects().length) return;
+    const toggles = stage.querySelectorAll(
+      '#dataTab,#mobileDataTab,[data-sheet="data"],#dataToggleBtn,[data-drawer="dataDrawer"]'
+    );
+    const toggle = [...toggles].find(element => element.getClientRects().length &&
+      getComputedStyle(element).visibility !== 'hidden');
+    toggle?.click();
+  }
+
+  function mount() {
+    const card = find('#taskCard,.task-card');
+    const stage = find('#stage');
+    const panel = find('#controlDock,#controlDrawer');
+    const number = card && find('#taskStep,#stepNo', card);
+    const title = card && find('#taskText,#taskTitle', card);
+    if (!card || !stage || !panel || !number || !title || card.hasAttribute('data-task-layout')) return;
+
+    const nativeHint = find('#taskHint', card);
+    const mode = find('#modeTag,#modeChip');
+    const status = find('#statusTag,#stateTag,#statusChip,#stateChip');
+    const dots = find('#dots,#progress,#progressDots,.progress-dots', card);
+    const toast = find('#toast');
+    const lamp = find('#hintLamp,#hintLampBtn,#helpBtn,.hint-lamp', stage) || document.createElement('button');
+    const data = find('#dataDock,#dataDrawer');
+    const oldPop = find('#hintPop,#hintPopup,.hint-pop', stage);
+    const audio = find('#audioToggle', stage);
+    const body = find('[data-codex-panel-body],.dock-body,.drawer-body,.dockBody,.panelBody,#controlBody,#panelBody', panel);
+    const header = find('[data-codex-panel-header],.dock-header,.dock-head,.drawer-head,.drawer-header,.dockHead,.panelHead', panel);
+    if (!body || !header) return;
+    const dataBody = data && find('[data-codex-panel-body],.dock-body,.drawer-body,.dockBody,.panelBody,.resultsBody,.data-scroll', data);
+    const results = dataBody && config.results?.length ? [...panel.querySelectorAll(config.results.join(','))] : [];
+    const hintSources = (config.hintSources || []).flatMap(source => {
+      const element = find(source.selector);
+      if (!element) return [];
+      if (source.hide !== false) element.setAttribute('data-task-feedback-hidden', '');
+      return [{...source, element}];
+    });
+    const selectPanel = selectors => selectors?.length ? [...panel.querySelectorAll(selectors.join(','))] : [];
+    const observations = [
+      placeObservations(stage, selectPanel(config.stage)),
+      placeObservations(stage, selectPanel(config.stageAfter), true),
+    ].filter(Boolean);
+    const controlRoots = [panel, ...observations];
+    const selectControls = selector => controlRoots.flatMap(root => [...root.querySelectorAll(selector)]);
+    if (dataBody) {
+      for (const selector of config.data || []) {
+        const evidence = find(selector);
+        if (!evidence || dataBody.contains(evidence)) continue;
+        if (evidence.querySelector('canvas')) evidence.setAttribute('data-task-chart', '');
+        dataBody.append(evidence);
+      }
+      for (const result of results) {
+        result.setAttribute('data-task-evidence', '');
+        result.setAttribute('data-task-result', '');
+        dataBody.prepend(result);
+      }
+      const recordCharts = (config.recordCharts || []).map(selector => find(selector, dataBody)).filter(Boolean);
+      for (const chart of recordCharts) chart.setAttribute('data-task-evidence', '');
+      const records = find('#recordBody', dataBody);
+      if (records && recordCharts.length) {
+        const syncCharts = () => {
+          const hasData = [...records.rows].some(row => row.cells.length > 1);
+          for (const chart of recordCharts) chart.toggleAttribute('data-task-empty', !hasData);
+        };
+        new MutationObserver(syncCharts).observe(records, {childList:true, subtree:true});
+        syncCharts();
+      }
+    }
+    if (typeof scheduleChart === 'function') {
+      const charts = [...observations, dataBody].filter(Boolean)
+        .flatMap(container => [...container.querySelectorAll('[data-task-chart]')]);
+      if (charts.length) {
+        const resize = new ResizeObserver(entries => {
+          if (entries.some(entry => entry.contentRect.width > 0)) scheduleChart();
+        });
+        for (const chart of charts) resize.observe(chart);
+      }
+    }
+    const nativeAction = find('#taskActionBtn', card)?.closest('.task-actions');
+    if (nativeAction) body.prepend(nativeAction);
+    const groups = body.querySelectorAll(
+      ':scope > :is(.task-actions,.controls,.buttons,.btn-row,.btnRow,.matRow,.control-row,.actions,.action-grid,.miniBtns,.quizRow,.load-controls,.panel-actions,.sampleRow,.liquidBtns,.board-tabs)'
+    );
+    const resultSelector = ':scope > :is(.analysis,.analysisBox,.analysis-box,.codex-final-analysis)';
+    const placeholder = /^(?:(?:分析|结论)[：:]\s*)?(?:暂无(?:[。！.]|$)|待完成|完成[^。]*后[，,]?\s*(?:在这里|这里|分析|比较|生成|点击)|请按关卡完成|拉动粗绳，记录筒面温度变化后分析|新增了测量点[。！.])/;
+    const guidance = /^(?:(?:分析|结论)[：:]\s*)?(?:自由模式不推进|自由切换|用画面上方|请|先|至少)/;
+    for (const group of groups) group.setAttribute('data-task-group', '');
+
+    const tools = document.createElement('div');
+    tools.setAttribute('data-task-tools', '');
+    const pop = document.createElement('div');
+    pop.id = 'currentTaskHint';
+    pop.setAttribute('data-task-pop', '');
+    pop.hidden = true;
+    const announcement = document.createElement('span');
+    announcement.setAttribute('data-task-announcement', '');
+    announcement.setAttribute('role', 'status');
+    const summary = document.createElement('div');
+    summary.setAttribute('data-task-summary', '');
+    summary.hidden = true;
+    title.after(summary);
+    if (title.parentElement === card) {
+      title.setAttribute('data-task-heading', '');
+      summary.setAttribute('data-task-heading', '');
+    } else if (title.parentElement.parentElement === card) {
+      title.parentElement.setAttribute('data-task-heading', '');
+    }
+
+    lamp.id ||= 'hintLamp';
+    lamp.type = 'button';
+    if (!clean(lamp.textContent) && !lamp.querySelector('svg')) lamp.textContent = '💡';
+    lamp.setAttribute('aria-controls', pop.id);
+    tools.append(lamp);
+    if (audio) tools.append(audio);
+    card.append(tools, pop, announcement, panel);
+    panel.setAttribute('data-task-actions', '');
+    panel.setAttribute('aria-label', '当前操作');
+    header.setAttribute('data-task-panel-header', '');
+    body.setAttribute('data-task-panel-body', '');
+    oldPop?.setAttribute('data-task-feedback-hidden', '');
+    card.setAttribute('data-task-layout', '');
+    document.documentElement.setAttribute('data-middle-task-controls', 'v1');
+
+    let hint = '';
+    let context = '';
+    let warning = '';
+    let scheduled = false;
+    let warned = false;
+    let toastChanged = false;
+
+    function expand(open) {
+      pop.hidden = !open;
+      lamp.setAttribute('aria-expanded', String(open));
+      lamp.setAttribute('aria-label', open ? '收起操作提示' : '查看操作提示');
+      if (open) lamp.removeAttribute('data-hint-attention');
+    }
+
+    function showHint() {
+      const text = warning || hint;
+      if (pop.textContent !== text) pop.textContent = text;
+    }
+
+    function indicateWarning(text) {
+      warning = text;
+      lamp.setAttribute('data-hint-attention', '');
+      lamp.removeAttribute('data-hint-pulse');
+      void lamp.offsetWidth;
+      lamp.setAttribute('data-hint-pulse', '');
+      announcement.textContent = '';
+      announcement.textContent = warning;
+    }
+
+    function ready(condition) {
+      if (!condition) return false;
+      const live = window.state || window.labState;
+      if (Number.isInteger(condition.test)) return window.__labTaskMatches?.(condition.test) === true;
+      if (condition.state) {
+        const value = condition.state.split('.').reduce((value, key) => value?.[key], live);
+        return value === (condition.value ?? condition.equals ?? true);
+      }
+      if (condition.status) return clean(status?.textContent).includes(condition.status);
+      if (condition.matches) {
+        const element = find(condition.matches);
+        return Boolean(element?.getClientRects().length);
+      }
+      return false;
+    }
+
+    function sync() {
+      scheduled = false;
+      const modeText = clean(mode?.textContent);
+      const step = Number(clean(number.textContent).match(/(\d+)\s*\/\s*\d+/)?.[1]);
+      const free = /自由/.test(modeText) || window.state?.freeMode === true;
+      card.toggleAttribute('data-task-free', free);
+      const completed = clean(status?.textContent).includes('已完成') || /已通关/.test(modeText) || window.state?.completed === true;
+      const matchingStep = config.steps[step - 1];
+      const current = free ? null : matchingStep;
+      const concise = current || (free && clean(title.textContent).length > 26 ? matchingStep : null);
+      summary.hidden = !concise;
+      title.toggleAttribute('data-task-source-hidden', Boolean(concise));
+      if (concise && summary.textContent !== concise.title) summary.textContent = concise.title;
+      const provided = clean(window.__labCurrentTaskHint?.());
+      const phases = free ? config.freeHint : current?.when;
+      const baseHint = phases?.find(item => ready(item))?.hint
+        || provided || (config.liveHint ? clean(oldPop?.textContent) : '')
+        || current?.hint || clean(nativeHint?.textContent) || clean(oldPop?.textContent)
+        || '操作实验台上的器材，观察现象；使用任务卡中的按钮记录。';
+      const extraHints = hintSources
+        .filter(source => source.free == null || source.free === free)
+        .filter(source => !source.when || source.element.matches(source.when))
+        .map(source => clean(source.element.textContent))
+        .filter(text => text && !baseHint.includes(text));
+      const nextHint = [baseHint, ...new Set(extraHints)].join(' ');
+      const nextContext = [step, free, completed, clean(status?.textContent), nextHint].join('|');
+      if (nextContext !== context) {
+        if (context && !warned) {
+          warning = '';
+          lamp.removeAttribute('data-hint-attention');
+        }
+        context = nextContext;
+      }
+      hint = nextHint;
+      for (const control of config.controls || []) {
+        if (control.variants) {
+          for (const button of selectControls(control.selector)) {
+            const steps = control.variants[button.dataset.key];
+            if (steps) button.toggleAttribute('data-step-hidden', !free && step > 0 && !steps.includes(step));
+          }
+        }
+        const elements = control.id ? [document.getElementById(control.id)].filter(Boolean)
+          : selectControls(control.selector);
+        for (const element of elements) {
+          const wrapper = control.wrapper ? element.closest(control.wrapper) : element;
+          const visible = free ? control.free !== false : !step || control.steps.includes(step);
+          wrapper?.toggleAttribute('data-step-hidden', !visible);
+        }
+      }
+      if (config.hide?.length) {
+        const selector = config.hide.join(',');
+        for (const element of panel.querySelectorAll(selector + ',[data-task-redundant]')) {
+          element.toggleAttribute('data-task-redundant', element.matches(selector));
+        }
+      }
+      for (const group of groups) {
+        const hasContent = [...group.querySelectorAll('button,input,select,textarea,[role="status"]:not(:empty)')].some(element =>
+          !element.closest('[hidden],[data-step-hidden],[data-task-redundant]') &&
+          getComputedStyle(element).display !== 'none'
+        );
+        group.toggleAttribute('data-task-empty', !hasContent || group.style.display === 'none');
+      }
+      for (const strip of observations) {
+        strip.toggleAttribute('hidden', ![...strip.children].some(element => {
+          if (element.matches('[hidden],[data-step-hidden]') || getComputedStyle(element).display === 'none') return false;
+          const controls = [...element.querySelectorAll('button,input,select,textarea')];
+          return !controls.length || controls.some(control =>
+            !control.closest('[data-step-hidden],[hidden]:not([data-task-observations])') &&
+            getComputedStyle(control).display !== 'none');
+        }));
+      }
+      for (const result of [...body.querySelectorAll(resultSelector), ...results]) {
+        const text = clean(result.textContent);
+        result.setAttribute('data-task-result', '');
+        const pending = !result.matches('.ok,.danger') &&
+          (placeholder.test(text) || result.matches('.is-empty,.codex-placeholder-hidden') ||
+            (results.includes(result) && guidance.test(text)));
+        result.toggleAttribute('data-task-empty', !text || pending);
+      }
+      if (toastChanged) {
+        toastChanged = false;
+        const message = clean(toast?.textContent);
+        const isWarning = toast?.classList.contains('error') ||
+          /^(?:请|先|还需|需先|必须|再核对一次|不能|未对准|不正确|错误|无效|继续缓慢下拉|这两个接线柱已经连接|该状态已经记录|这组已记录|当前步骤.*(?:缺|先|未|应))/.test(message);
+        if (toast?.classList.contains('show')) warned ||= isWarning;
+        toast?.toggleAttribute('data-task-feedback-hidden', warned || isWarning || /^下一步[：:]/.test(message));
+      }
+      if (warned) {
+        warned = false;
+        const message = clean(toast?.textContent);
+        indicateWarning(phases?.find(item => ready(item))?.hint
+          || (config.liveHint || provided ||
+              /^(先操作实验台|当前步骤证据|当前步骤应记录|先按照当前|请先完成当前|提示$)/.test(message) ? hint : message)
+          || hint);
+      }
+      showHint();
+    }
+
+    const schedule = () => {
+      if (!scheduled) {
+        scheduled = true;
+        queueMicrotask(sync);
+      }
+    };
+    const observer = new MutationObserver(records => {
+      toastChanged ||= records.some(record => toast && (toast.contains(record.target)) &&
+        (record.type !== 'attributes' || toast.classList.contains('show')));
+      if (records.some(record => (
+        (record.target === lamp && lamp.classList.contains('flash')) ||
+        (dots?.contains(record.target) && record.target.classList?.contains('warn'))
+      ))) warned = true;
+      schedule();
+    });
+    for (const element of [number,title,nativeHint,oldPop,mode,status,dots,panel].filter(Boolean)) {
+      observer.observe(element, {childList:true,characterData:true,subtree:true,
+        attributes:element === dots,attributeFilter:element === dots ? ['class'] : undefined});
+    }
+    observer.observe(panel, {childList:true,characterData:true,subtree:true,attributes:true,
+      attributeFilter:['hidden','disabled','class','style']});
+    for (const element of [...observations, ...results, ...hintSources.map(source => source.element)]) {
+      observer.observe(element, {childList:true,characterData:true,subtree:true,attributes:true,
+        attributeFilter:['hidden','class','style']});
+    }
+    observer.observe(lamp, {attributes:true,attributeFilter:['class'],attributeOldValue:true});
+    if (toast) observer.observe(toast, {childList:true,characterData:true,subtree:true,attributes:true,attributeOldValue:true,attributeFilter:['class']});
+    if (results.length) {
+      card.addEventListener('click', event => {
+        if (!event.isTrusted || !event.target.closest('#analyzeBtn,#fitBtn')) return;
+        queueMicrotask(() => {
+          sync();
+          const ready = results.some(result => !result.matches('[hidden],[data-task-empty]'));
+          if (ready) {
+            if (config.openResults !== false) showDataPanel(stage, dataBody);
+            return;
+          }
+          const detail = results.map(result => clean(result.textContent))
+            .find(text => guidance.test(text) && !placeholder.test(text));
+          if (detail) {
+            indicateWarning(detail);
+            showHint();
+          }
+        });
+      });
+    }
+    document.addEventListener('click', event => {
+      if (!lamp.contains(event.target)) return;
+      event.stopImmediatePropagation();
+      sync();
+      expand(pop.hidden);
+    }, true);
+    document.addEventListener('click', event => {
+      if (!pop.hidden && !tools.contains(event.target) && !pop.contains(event.target)) expand(false);
+    });
+    document.addEventListener('keydown', event => {
+      if (event.key === 'Escape' && !pop.hidden) {
+        expand(false);
+        lamp.focus({preventScroll:true});
+      }
+    });
+    expand(false);
+    sync();
+    keepDemoPointerVisible(stage, card);
+  }
+  function keepDemoPointerVisible(stage, card) {
+    const cursor = find('#demoCursor,.demo-cursor,.demoCursor', stage);
+    if (!cursor) return;
+    const marker = document.createElement('div');
+    marker.setAttribute('data-task-demo-pointer', '');
+    marker.setAttribute('aria-hidden', 'true');
+    marker.hidden = true;
+    document.body.append(marker);
+    let frame = 0;
+    function draw() {
+      frame = 0;
+      if (Number(getComputedStyle(cursor).opacity) < .05) {
+        marker.hidden = true;
+        return;
+      }
+      const point = cursor.getBoundingClientRect();
+      const boundary = stage.getBoundingClientRect();
+      const cardBounds = card.getBoundingClientRect();
+      const x = point.left + point.width / 2;
+      const y = point.top + point.height / 2;
+      marker.hidden = point.bottom >= boundary.top || !point.width || !point.height ||
+        x < cardBounds.left || x > cardBounds.right || y < cardBounds.top || y > cardBounds.bottom;
+      if (!marker.hidden) {
+        marker.style.left = `${x}px`;
+        marker.style.top = `${y}px`;
+      }
+      frame = requestAnimationFrame(draw);
+    }
+    const observer = new MutationObserver(() => {
+      if (!frame) frame = requestAnimationFrame(draw);
+    });
+    observer.observe(cursor, {attributes:true, attributeFilter:['class','style']});
+    window.addEventListener('pagehide', () => {
+      cancelAnimationFrame(frame);
+      frame = 0;
+    });
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', mount, {once:true});
+  else mount();
+})();
+</script>
+</body>
+</html>

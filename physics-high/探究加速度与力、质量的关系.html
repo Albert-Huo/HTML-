@@ -1,0 +1,2964 @@
+<!DOCTYPE html>
+<html data-middle-task-layout="v1" lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=5" />
+  <title>探究加速度与力、质量的关系</title>
+  <script id="codex-theme-bootstrap">
+    (() => {
+      const themeKey = "xingnian.physics.theme";
+      let theme = "dark";
+      try {
+        const storedTheme = localStorage.getItem(themeKey);
+        if (storedTheme === "light" || storedTheme === "dark") theme = storedTheme;
+      } catch (error) {
+        console.warn("[theme-pilot] failed to read saved theme", error);
+      }
+      document.documentElement.dataset.theme = theme;
+    })();
+  </script>
+
+  <style>
+    :root{
+      --bg:#1a1a1a;
+      --ink:#ffffff;
+      --card-bg:rgba(255,255,255,0.08);
+      --panel-bg:rgba(15,15,15,0.55);
+      --line:rgba(255,255,255,0.12);
+      --accent:#3ddc97;
+      --warn:#ffb74d;
+      --error:#ff6b6b;
+      --drawer-collapsed-width:164px;
+      --drawer-stack-offset:26px;
+      --shell-tool-size:13px;
+      --shell-tool-ink:#d9e8f8;
+      --shell-tool-bg:rgba(255,255,255,.075);
+      --shell-title-size:20px;
+      --shell-title-ink:#9bd3ff;
+      --shell-copy-size:15px;
+      --shell-copy-ink:#e8f4ff;
+    }
+    *{ box-sizing:border-box; }
+    body{
+      margin:0;
+      padding:10px;
+      background:var(--bg);
+      color:var(--ink);
+      font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Arial,sans-serif;
+      display:flex;
+      flex-direction:column;
+      align-items:center;
+    }
+    #app{
+      width:100%;
+      max-width:980px;
+      display:flex;
+      flex-direction:column;
+      align-items:center;
+    }
+    #spectrum{
+      position:relative;
+      width:100%;
+      max-width:980px;
+      height:24px;
+      border-radius:10px;
+      overflow:hidden;
+      box-shadow:0 0 15px rgba(255,255,255,0.12);
+      margin:0 0 12px;
+      background:#050505;
+    }
+    #spectrum::before{
+      content:"";
+      position:absolute;
+      inset:0;
+      background-image:linear-gradient(90deg,#ff4c4c 0%,#ff9a3d 5.5%,#f7e94c 11%,#54e86d 17%,#40e0d0 24%,#4aa3ff 31%,#8757ff 38%,#ec5cff 44%,#ff4c4c 50%,#ff9a3d 55.5%,#f7e94c 61%,#54e86d 67%,#40e0d0 74%,#4aa3ff 81%,#8757ff 88%,#ec5cff 94%,#ff4c4c 100%);
+      background-size:200% 100%;
+      background-repeat:repeat;
+      filter:saturate(1.18) brightness(1.04);
+      opacity:.96;
+      animation:flowRainbow 8s linear infinite;
+    }
+    @keyframes flowRainbow{
+      0%{ background-position:0 0; }
+      100%{ background-position:-100% 0; }
+    }
+    .task-card{
+      width:100%;
+      max-width:980px;
+      background:var(--card-bg);
+      border:1px solid var(--line);
+      border-radius:12px;
+      padding:12px 14px;
+      backdrop-filter:blur(6px);
+      display:grid;
+      grid-template-columns:auto 1fr auto;
+      align-items:center;
+      gap:10px;
+      transition:opacity .2s, filter .2s;
+    }
+    .task-card.free-mode{
+      opacity:.42;
+      filter:grayscale(.86) saturate(.42);
+    }
+    .task-step{
+      background:rgba(255,255,255,0.15);
+      border-radius:8px;
+      padding:6px 10px;
+      font-weight:700;
+      white-space:nowrap;
+    }
+    .task-hint{ font-size:12px; color:#ffd54f; opacity:.95; }
+    .progress-dots{ display:flex; gap:6px; }
+    .dot{
+      width:10px;
+      height:10px;
+      border-radius:50%;
+      background:rgba(255,255,255,0.26);
+      outline:2px solid rgba(255,255,255,0.12);
+    }
+    .dot.active{ background:var(--warn); }
+    .dot.done{ background:var(--accent); outline-color:rgba(61,220,151,0.5); }
+    .quiz-card{
+      width:100%;
+      max-width:980px;
+      min-height:64px;
+      margin-top:10px;
+      padding:12px 14px;
+      border:1px solid rgba(255,255,255,.12);
+      border-radius:12px;
+      background:rgba(255,255,255,.055);
+      color:#dce9f8;
+    }
+    .quiz-card[hidden]{ display:none !important; }
+    .quiz-prompt{
+      display:flex;
+      align-items:center;
+      gap:10px;
+      min-height:38px;
+      font-size:15px;
+      line-height:1.55;
+    }
+    .quiz-row{
+      display:grid;
+      grid-template-columns:repeat(3,minmax(0,1fr));
+      gap:10px;
+      margin-top:10px;
+    }
+    .quiz-row:empty{ display:none; }
+    .quiz-row button{
+      min-height:46px;
+      padding:10px 12px;
+      border:1px solid rgba(255,255,255,.14);
+      border-radius:9px;
+      background:rgba(255,255,255,.07);
+      color:#f3f8ff;
+      font-size:14px;
+      line-height:1.45;
+      font-weight:800;
+    }
+    #stage{
+      width:100%;
+      max-width:980px;
+      height:66vh;
+      max-height:660px;
+      min-height:500px;
+      margin-top:10px;
+      position:relative;
+      overflow:hidden;
+      border-radius:12px;
+      background:#0b0f14;
+      box-shadow:0 8px 24px rgba(0,0,0,0.35);
+      border:1px solid rgba(255,255,255,0.08);
+      touch-action:none;
+      background-image:
+        radial-gradient(circle at 70% 25%, rgba(255,255,255,0.05), transparent 38%),
+        radial-gradient(circle at 25% 75%, rgba(0,255,255,0.05), transparent 44%);
+    }
+    .hud{
+      position:absolute;
+      left:10px;
+      top:10px;
+      z-index:20;
+      display:flex;
+      gap:8px;
+      flex-wrap:wrap;
+      align-items:center;
+      padding:6px 8px;
+      border-radius:10px;
+      border:1px solid var(--line);
+      background:var(--panel-bg);
+      font-size:12px;
+    }
+    .tag{
+      border:1px solid rgba(255,255,255,.26);
+      border-radius:999px;
+      padding:3px 9px;
+      font-weight:700;
+      color:#dce9ff;
+      background:rgba(255,255,255,.06);
+    }
+    .mode-strip{
+      border-color:rgba(61,220,151,.58);
+      color:#effff7;
+      box-shadow:0 0 12px rgba(61,220,151,.14);
+    }
+    .lab-area{
+      position:absolute;
+      inset:54px 10px 10px;
+      border-radius:10px;
+      border:1px solid rgba(255,255,255,.08);
+      background:rgba(5,10,16,.82);
+      overflow:hidden;
+    }
+    .playfield{
+      position:absolute;
+      inset:0;
+      z-index:1;
+    }
+    .node{
+      position:absolute;
+      left:0;
+      top:0;
+      width:86px;
+      height:86px;
+      border-radius:50%;
+      border:1px solid rgba(255,255,255,0.28);
+      box-shadow:0 8px 22px rgba(0,0,0,0.35);
+      display:flex;
+      align-items:center;
+      justify-content:center;
+      font-weight:700;
+      color:#071328;
+      user-select:none;
+      touch-action:none;
+      cursor:grab;
+      transform:translate(-9999px,-9999px);
+    }
+    .node.dragging{ cursor:grabbing; box-shadow:0 18px 40px rgba(0,0,0,0.5); }
+    .mobile-tabs,.sheet-close{ display:none; }
+    .drawer{
+      position:absolute;
+      right:12px;
+      z-index:30;
+      width:min(270px, calc(100% - 24px));
+      border:1px solid rgba(255,255,255,.14);
+      border-radius:10px;
+      overflow:hidden;
+      background:rgba(9,21,33,.94);
+      box-shadow:0 14px 36px rgba(0,0,0,.42);
+      transition:width .18s ease, box-shadow .18s ease, border-color .18s ease;
+    }
+    .drawer.control{ top:68px; }
+    .drawer.data{ top:calc(68px + var(--drawer-stack-offset)); }
+    .dock-header{
+      display:flex;
+      align-items:center;
+      justify-content:space-between;
+      gap:10px;
+      min-height:42px;
+      padding:8px 10px;
+      background:rgba(255,255,255,.06);
+      font-size:13px;
+      font-weight:800;
+    }
+    .dock-body{
+      display:grid;
+      gap:8px;
+      padding:10px;
+      background:rgba(3,10,16,.42);
+    }
+    .drawer.collapsed .dock-body{ display:none; }
+    .drawer.collapsed{
+      width:var(--drawer-collapsed-width);
+      background:rgba(15,18,22,.92);
+      border-color:rgba(255,255,255,.16);
+    }
+    .drawer.collapsed .dock-header{
+      min-height:42px;
+      cursor:pointer;
+    }
+    .drawer button{ padding:8px 10px; }
+    .empty{ color:#aebfd0; font-size:12px; line-height:1.5; }
+    .toolbar{
+      width:100%;
+      max-width:980px;
+      margin-top:12px;
+      display:flex;
+      flex-wrap:wrap;
+      align-items:center;
+      gap:9px;
+    }
+    button{
+      border:none;
+      border-radius:8px;
+      padding:10px 16px;
+      color:#fff;
+      background:#444;
+      cursor:pointer;
+      transition:background .2s, transform .05s, opacity .2s;
+    }
+    button:hover{ background:#5a5a5a; }
+    button:active{ transform:scale(.98); }
+    button:disabled{ opacity:.5; cursor:not-allowed; }
+    .primary{ background:#2e7d32; }
+    .toolbar button{
+      border:1px solid rgba(255,255,255,.09);
+      padding:9px 12px;
+      background:var(--shell-tool-bg);
+      color:var(--shell-tool-ink);
+      font-size:var(--shell-tool-size);
+      font-weight:800;
+      box-shadow:inset 0 1px 0 rgba(255,255,255,.035);
+    }
+    .toolbar button:hover{
+      border-color:rgba(155,211,255,.22);
+      background:rgba(255,255,255,.11);
+    }
+    .checkmark{
+      position:absolute;
+      left:50%;
+      top:20%;
+      width:120px;
+      height:120px;
+      border-radius:50%;
+      transform:translate(-50%,-50%) scale(.6);
+      border:3px solid var(--accent);
+      background:rgba(61,220,151,.15);
+      box-shadow:0 0 40px rgba(61,220,151,.45), inset 0 0 20px rgba(61,220,151,.25);
+      z-index:30;
+      display:none;
+      align-items:center;
+      justify-content:center;
+      pointer-events:none;
+      animation:pop .55s ease-out;
+    }
+    .checkmark.active{ display:flex; }
+    .checkmark > div{
+      width:60px;
+      height:30px;
+      border-left:8px solid var(--accent);
+      border-bottom:8px solid var(--accent);
+      transform:rotate(-45deg) translateY(-6px);
+    }
+    @keyframes pop{
+      0%{ transform:translate(-50%,-50%) scale(.4); opacity:.2; }
+      60%{ transform:translate(-50%,-50%) scale(1.08); opacity:1; }
+      100%{ transform:translate(-50%,-50%) scale(1); }
+    }
+    .toast{
+      position:fixed;
+      left:50%;
+      bottom:24px;
+      transform:translateX(-50%) translateY(20px);
+      background:rgba(0,0,0,0.8);
+      color:#fff;
+      padding:10px 14px;
+      border-radius:10px;
+      font-size:14px;
+      opacity:0;
+      pointer-events:none;
+      transition:opacity .25s, transform .25s;
+      z-index:90;
+    }
+    .toast.show{ opacity:1; transform:translateX(-50%) translateY(0); }
+    .modal-mask{
+      position:fixed;
+      inset:0;
+      display:none;
+      align-items:center;
+      justify-content:center;
+      z-index:100;
+      background:rgba(0,0,0,.5);
+    }
+    .modal{
+      width:min(90vw, 360px);
+      border-radius:14px;
+      border:1px solid rgba(255,255,255,.15);
+      background:#111;
+      color:#fff;
+      padding:18px 16px;
+      text-align:center;
+    }
+    .modal h3{ margin:8px 0 6px; font-size:20px; }
+    .modal p{ margin-top:0; color:#cfd8dc; }
+    .modal .ok{ margin-top:12px; background:var(--accent); color:#081a12; font-weight:700; }
+    .explanation{
+      width:100%;
+      max-width:980px;
+      margin:14px 0 20px;
+      line-height:1.65;
+      color:var(--shell-copy-ink);
+      font-size:var(--shell-copy-size);
+    }
+    .explanation h2{
+      margin:0 0 8px;
+      color:var(--shell-title-ink);
+      font-size:var(--shell-title-size);
+      line-height:1.35;
+      letter-spacing:.01em;
+    }
+    @media (max-width:720px){
+      #spectrum{ height:20px; margin-bottom:10px; }
+      .task-card{ grid-template-columns:minmax(0,1fr) auto; padding:10px 12px; gap:8px; }
+      .task-step{ display:none; }
+      .task-text{ min-width:0; }
+      .quiz-card{ padding:12px; }
+      .quiz-row{ grid-template-columns:1fr; }
+      .quiz-row button{ min-height:48px; font-size:15px; }
+      #stage{ height:58vh; min-height:500px; max-height:560px; }
+      .lab-area{ inset:96px 8px 10px; }
+      .node{ width:74px; height:74px; }
+      .mobile-tabs{
+        position:absolute;
+        left:12px;
+        right:12px;
+        bottom:8px;
+        z-index:44;
+        display:grid;
+        grid-template-columns:1fr 1fr;
+        gap:6px;
+        padding:5px;
+        border:1px solid rgba(91,188,255,.24);
+        border-radius:11px;
+        background:rgba(9,12,16,.9);
+        box-shadow:0 12px 30px rgba(0,0,0,.42);
+      }
+      .mobile-tabs.attached{
+        border-top:0;
+        border-radius:0 0 12px 12px;
+        background:linear-gradient(180deg,rgba(9,21,33,.96),rgba(6,14,23,.96));
+      }
+      .mobile-tab{
+        border:0;
+        border-radius:8px;
+        padding:9px 10px;
+        background:rgba(255,255,255,.04);
+        color:#cfe4ff;
+        font-weight:900;
+      }
+      .mobile-tab.active{
+        background:rgba(61,220,151,.16);
+        color:#effff7;
+        box-shadow:inset 0 0 0 1px rgba(61,220,151,.56);
+      }
+      .drawer{
+        top:auto;
+        left:12px;
+        right:12px;
+        bottom:56px;
+        width:auto;
+        border-radius:12px 12px 0 0;
+      }
+      .drawer.control,.drawer.data{ top:auto; }
+      .drawer .dock-header{ display:none; }
+      .drawer.collapsed{ display:none; }
+      .drawer .dock-body{
+        grid-template-columns:minmax(0,1fr) 36px;
+        align-items:center;
+        max-height:188px;
+        overflow:auto;
+        padding:8px;
+      }
+      .drawer .sheet-close{
+        display:inline-grid;
+        grid-column:2;
+        grid-row:1;
+        place-items:center;
+        width:36px;
+        height:36px;
+        padding:0;
+        border-radius:50%;
+        background:rgba(255,255,255,.055);
+        color:#e3f0ff;
+      }
+      .drawer .primary,.drawer .empty{ grid-column:1; grid-row:1; }
+      .toolbar{
+        display:grid;
+        grid-template-columns:repeat(3, minmax(0,1fr));
+        gap:7px;
+      }
+      .toolbar button{ min-width:0; padding:8px 6px; font-size:12px; font-weight:800; }
+    }
+  </style>
+  <style>
+    #hintLamp{border:1px solid rgba(150,170,190,.38);border-radius:8px;background:rgba(100,120,140,.13);color:#ffd54f;cursor:pointer}
+    #hintPop{display:none;padding:10px 12px;border:1px solid rgba(255,209,102,.36);border-radius:10px;background:rgba(16,18,20,.94);color:#f4efe2;font-size:13px;line-height:1.55}
+    #hintPop.open{display:block}
+  </style>
+<style id="codex-theme-pilot-style">
+    :root[data-theme="dark"]{color-scheme:dark}
+    .theme-app-contents{display:contents}
+    @property --codex-mode-ring-angle{syntax:"<angle>";inherits:false;initial-value:0deg}
+    body #app #stage#stage :is(#modeTag,#modeChip){
+      position:relative!important;isolation:isolate!important;min-width:158px!important;width:auto!important;max-width:none!important;
+      box-sizing:border-box!important;border:2px solid transparent!important;border-radius:999px!important;padding:4px 12px!important;
+      font-weight:900!important;color:#fff!important;white-space:nowrap!important;text-align:center!important;overflow:hidden!important;text-overflow:clip!important;
+      background:linear-gradient(rgba(6,10,14,.94),rgba(6,10,14,.94)) padding-box,
+        conic-gradient(from var(--codex-mode-ring-angle),#ff4c4c 0deg 45deg,#ff9a3d 45deg 90deg,#f7e94c 90deg 135deg,#54e86d 135deg 180deg,#40e0d0 180deg 225deg,#4aa3ff 225deg 270deg,#8757ff 270deg 315deg,#ec5cff 315deg 360deg) border-box!important;
+      box-shadow:0 0 13px rgba(75,216,255,.20)!important;
+      animation:codexModeRingTurn 8s linear infinite!important;
+    }
+    body #app #stage#stage :is(#modeTag,#modeChip)::before,
+    body #app #stage#stage :is(#modeTag,#modeChip)::after{content:none!important;display:none!important}
+    @keyframes codexModeRingTurn{to{--codex-mode-ring-angle:1turn}}
+    :root[data-theme="light"]{
+      color-scheme:light;
+      --theme-page:#f6f7fb;
+      --theme-surface:#fff;
+      --theme-surface-soft:#eef1f6;
+      --theme-text:#20242c;
+      --theme-muted:#667085;
+      --theme-border:#d7dce5;
+      --theme-accent:#155e75;
+    }
+    .theme-spectrum-row{
+      width:100%;max-width:980px;display:grid;grid-template-columns:minmax(0,1fr) 44px;
+      align-items:center;gap:8px;margin:0 0 12px;
+    }
+    .theme-spectrum-row #spectrum{grid-column:1;grid-row:1;width:100%!important;max-width:none!important;margin:0!important}
+    .theme-toolbar{
+      grid-column:2;grid-row:1;width:44px;max-width:none;min-height:44px;margin:0;
+      display:flex;align-items:center;justify-content:flex-end;
+    }
+    .theme-toggle{
+      width:44px;height:44px;padding:0;display:grid;place-items:center;
+      border:1px solid transparent;border-radius:999px;background:transparent;
+      color:#cbd5e1;cursor:pointer;touch-action:manipulation;
+      transition:color .18s ease,background .18s ease,border-color .18s ease,transform .08s ease;
+    }
+    .theme-toggle:hover{background:rgba(255,255,255,.08);border-color:rgba(255,255,255,.12)}
+    .theme-toggle:active{transform:scale(.96)}
+    .theme-toggle:focus-visible{outline:3px solid #5bbcff;outline-offset:3px}
+    .theme-icon{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
+    :root[data-theme="dark"] .theme-icon-moon,
+    :root[data-theme="light"] .theme-icon-sun{display:none}
+    :root[data-theme="light"] .theme-toggle{color:#5f6170}
+    :root[data-theme="light"] .theme-toggle:hover{background:#eef1f6;border-color:#d7dce5}
+    :root[data-theme="light"] body{background:var(--theme-page)!important;color:var(--theme-text)!important}
+    :root[data-theme="light"] body #app .task-card{
+      background:rgba(255,255,255,.94)!important;border-color:var(--theme-border)!important;
+      color:var(--theme-text)!important;box-shadow:0 10px 28px rgba(31,41,55,.08)!important;
+    }
+    :root[data-theme="light"] body #app .task-card .task-step{
+      background:var(--theme-surface-soft)!important;border-color:#cbd3de!important;color:var(--theme-text)!important;
+    }
+    :root[data-theme="light"] body #app .task-card .task-text{color:var(--theme-text)!important}
+    :root[data-theme="light"] body #app .task-card .task-hint,
+    :root[data-theme="light"] body #app .task-card #taskHint{color:#7a4d00!important}
+    :root[data-theme="light"] body #app .task-card .dot:not(.active):not(.done):not(.warn){
+      background:#98a2b3!important;outline-color:#667085!important;
+    }
+    :root[data-theme="light"] body #app .task-card .dot{position:relative}
+    :root[data-theme="light"] body #app .task-card .dot::after{
+      content:"";position:absolute;inset:-4px;border:1px solid #475467;border-radius:inherit;pointer-events:none;
+    }
+    :root[data-theme="light"] body #app #stage{color:var(--theme-stage-ink,var(--ink,var(--fg,#eaf2ff)))!important}
+    :root[data-theme="light"] body #app .toolbar{
+      background:rgba(255,255,255,.78)!important;border-color:var(--theme-border)!important;
+      box-shadow:0 8px 24px rgba(31,41,55,.06)!important;
+    }
+    :root[data-theme="light"] body #app .toolbar button{
+      background:#e5eaf1!important;color:#253041!important;border:1px solid #cbd3de!important;
+    }
+    :root[data-theme="light"] body #app .toolbar button:hover{background:#d9e1eb!important}
+    :root[data-theme="light"] body #app .explanation{
+      background:var(--theme-surface)!important;border-color:var(--theme-border)!important;
+      color:var(--theme-text)!important;box-shadow:0 10px 28px rgba(31,41,55,.07)!important;
+    }
+    :root[data-theme="light"] body #app .explanation :where(p,ul,ol,li,dl,dt,dd){color:var(--theme-text)!important}
+    :root[data-theme="light"] body #app .explanation .formula,
+    :root[data-theme="light"] body #app .explanation .formula *{color:var(--theme-text)!important}
+    :root[data-theme="light"] body #app .explanation h2{color:var(--theme-accent)!important}
+    :root[data-theme="light"] body #app #stage #controlDock,
+    :root[data-theme="light"] body #app #stage #dataDock{
+      background:rgba(255,255,255,.94)!important;border-color:#cbd3de!important;
+      color:var(--theme-text)!important;box-shadow:0 16px 38px rgba(31,41,55,.18)!important;
+    }
+    :root[data-theme="light"] body #app #stage #controlDock .dockHead,
+    :root[data-theme="light"] body #app #stage #dataDock .dockHead,
+    :root[data-theme="light"] body #app #stage #controlDock .dock-header,
+    :root[data-theme="light"] body #app #stage #dataDock .dock-header,
+    :root[data-theme="light"] body #app #stage #controlDock .drawer-header,
+    :root[data-theme="light"] body #app #stage #dataDock .drawer-header,
+    :root[data-theme="light"] body #app #stage #controlDock .panelHead,
+    :root[data-theme="light"] body #app #stage #dataDock .resultsHead{
+      background:rgba(238,241,246,.96)!important;border-color:#d7dce5!important;color:#20242c!important;
+    }
+    :root[data-theme="light"] body #app #stage #controlDock .dockTitle,
+    :root[data-theme="light"] body #app #stage #dataDock .dockTitle,
+    :root[data-theme="light"] body #app #stage #controlDock .dock-title,
+    :root[data-theme="light"] body #app #stage #dataDock .dock-title,
+    :root[data-theme="light"] body #app #stage #controlDock .drawer-title,
+    :root[data-theme="light"] body #app #stage #dataDock .drawer-title,
+    :root[data-theme="light"] body #app #stage #controlDock .panelHead .title,
+    :root[data-theme="light"] body #app #stage #dataDock .resultsHead .title{
+      color:#20242c!important;
+    }
+    :root[data-theme="light"] body #app #stage #controlDock .dockBody,
+    :root[data-theme="light"] body #app #stage #dataDock .dockBody,
+    :root[data-theme="light"] body #app #stage #controlDock .dock-body,
+    :root[data-theme="light"] body #app #stage #dataDock .dock-body,
+    :root[data-theme="light"] body #app #stage #controlDock .drawer-body,
+    :root[data-theme="light"] body #app #stage #dataDock .drawer-body,
+    :root[data-theme="light"] body #app #stage #controlDock .panelBody,
+    :root[data-theme="light"] body #app #stage #dataDock .resultsBody{
+      background:rgba(255,255,255,.92)!important;color:#20242c!important;
+    }
+    :root[data-theme="light"] body #app #stage #controlDock label,
+    :root[data-theme="light"] body #app #stage #dataDock label,
+    :root[data-theme="light"] body #app #stage #controlDock h3,
+    :root[data-theme="light"] body #app #stage #dataDock h3,
+    :root[data-theme="light"] body #app #stage #controlDock h4,
+    :root[data-theme="light"] body #app #stage #dataDock h4,
+    :root[data-theme="light"] body #app #stage #controlDock .source-line,
+    :root[data-theme="light"] body #app #stage #dataDock .source-line,
+    :root[data-theme="light"] body #app #stage #controlDock .mini,
+    :root[data-theme="light"] body #app #stage #dataDock .mini{color:#475467!important}
+    :root[data-theme="light"] body #app #stage #controlDock .secTitle,
+    :root[data-theme="light"] body #app #stage #dataDock .secTitle{color:#475467!important}
+    :root[data-theme="light"] body #app #stage #controlDock .status-grid .pill,
+    :root[data-theme="light"] body #app #stage #dataDock .status-grid .pill{background:#e5eaf1!important;border-color:#cbd3de!important;color:#344054!important}
+    :root[data-theme="light"] body #app #stage #controlDock .pill,
+    :root[data-theme="light"] body #app #stage #dataDock .pill,
+    :root[data-theme="light"] body #app #stage #controlDock .pill-box,
+    :root[data-theme="light"] body #app #stage #dataDock .pill-box{background:#e5eaf1!important;border-color:#cbd3de!important;color:#344054!important}
+    :root[data-theme="light"] body #app #stage #controlDock .pill *,
+    :root[data-theme="light"] body #app #stage #dataDock .pill *,
+    :root[data-theme="light"] body #app #stage #controlDock .pill-box *,
+    :root[data-theme="light"] body #app #stage #dataDock .pill-box *{color:inherit!important}
+    :root[data-theme="light"] body #app #stage #controlDock span:not([class]),
+    :root[data-theme="light"] body #app #stage #dataDock span:not([class]),
+    :root[data-theme="light"] body #app #stage #controlDock .lab-hint,
+    :root[data-theme="light"] body #app #stage #dataDock .lab-hint,
+    :root[data-theme="light"] body #app #stage #controlDock .cardTitle,
+    :root[data-theme="light"] body #app #stage #dataDock .cardTitle,
+    :root[data-theme="light"] body #app #stage #controlDock small,
+    :root[data-theme="light"] body #app #stage #dataDock small,
+    :root[data-theme="light"] body #app #stage #controlDock .val,
+    :root[data-theme="light"] body #app #stage #dataDock .val{color:#344054!important}
+    :root[data-theme="light"] body #app #stage #controlDock b,
+    :root[data-theme="light"] body #app #stage #dataDock b{color:inherit!important}
+    :root[data-theme="light"] body #app #stage #controlDock .codex-panel-note,
+    :root[data-theme="light"] body #app #stage #dataDock .codex-panel-note{background:#eef1f6!important;border-color:#cbd3de!important;color:#344054!important}
+    :root[data-theme="light"] body #app #stage #controlDock button:not(.main):not(.sub):not(.danger):not(.warn):not(.good),
+    :root[data-theme="light"] body #app #stage #dataDock button:not(.main):not(.sub):not(.danger):not(.warn):not(.good){
+      background:#e5eaf1!important;border-color:#cbd3de!important;color:#253041!important;
+    }
+    :root[data-theme="light"] body #app #stage #controlDock button.active:not(.main):not(.sub):not(.danger):not(.warn):not(.good),
+    :root[data-theme="light"] body #app #stage #dataDock button.active:not(.main):not(.sub):not(.danger):not(.warn):not(.good){
+      background:#d9f5e8!important;border-color:#6fcf9f!important;color:#14532d!important;
+    }
+    :root[data-theme="light"] body #app #stage #controlDock button.main,
+    :root[data-theme="light"] body #app #stage #dataDock button.main{background:#2e7d32!important;color:#fff!important}
+    :root[data-theme="light"] body #app #stage #controlDock button.sub,
+    :root[data-theme="light"] body #app #stage #dataDock button.sub{background:#475467!important;border-color:#475467!important;color:#fff!important}
+    :root[data-theme="light"] body #app #stage #controlDock .analysisBox,
+    :root[data-theme="light"] body #app #stage #dataDock .analysisBox{background:#f5f7fa!important;color:#344054!important}
+    :root[data-theme="light"] body #app #stage .analysis.ok{background:#f5f7fa!important;border-color:#6fcf9f!important;color:#344054!important}
+    :root[data-theme="light"] body #app #stage .record-cue.ready,
+    :root[data-theme="light"] body #app #stage .record-cue.done{background:#d9f5e8!important;border-color:#6fcf9f!important;color:#14532d!important}
+    :root[data-theme="light"] body #app #stage .record-cue.warn{background:#fff4d6!important;border-color:#e0a44c!important;color:#7a4d00!important}
+    :root[data-theme="light"] body #app #stage #dataNotice,
+    :root[data-theme="light"] body #app #stage .dataNotice,
+    :root[data-theme="light"] body #app #stage .dockNotice,
+    :root[data-theme="light"] body #app #stage .notice-badge,
+    :root[data-theme="light"] body #app #stage .dock-badge,
+    :root[data-theme="light"] body #app #stage #dataDock .badge,
+    :root[data-theme="light"] body #app #stage .mobile-badge{background:#b42318!important;color:#fff!important}
+    :root[data-theme="light"] body #app #stage #controlDock input,
+    :root[data-theme="light"] body #app #stage #controlDock select,
+    :root[data-theme="light"] body #app #stage #dataDock input,
+    :root[data-theme="light"] body #app #stage #dataDock select{
+      background:#fff!important;border-color:#cbd3de!important;color:#20242c!important;
+    }
+    :root[data-theme="light"] body #app #stage .record-cue:not(.ready):not(.warn):not(.done),
+    :root[data-theme="light"] body #app #stage .empty,
+    :root[data-theme="light"] body #app #stage .analysis:not(.ok){
+      background:#f5f7fa!important;border-color:#d7dce5!important;color:#344054!important;
+    }
+    :root[data-theme="light"] body #app #stage #controlDock .iconBtn,
+    :root[data-theme="light"] body #app #stage #dataDock .iconBtn,
+    :root[data-theme="light"] body #app #stage #controlDock .mini:not(div),
+    :root[data-theme="light"] body #app #stage #dataDock .mini:not(div),
+    :root[data-theme="light"] body #app #stage #controlDock .sheet-close,
+    :root[data-theme="light"] body #app #stage #dataDock .sheet-close{
+      background:#e5eaf1!important;border-color:#cbd3de!important;color:#253041!important;
+    }
+    :root[data-theme="light"] body #app #stage #dataDock table,
+    :root[data-theme="light"] body #app #stage #dataDock table th,
+    :root[data-theme="light"] body #app #stage #dataDock table td,
+    :root[data-theme="light"] body #app #stage #dataDock table.record,
+    :root[data-theme="light"] body #app #stage #dataDock table.record th,
+    :root[data-theme="light"] body #app #stage #dataDock table.record td,
+    :root[data-theme="light"] body #app #stage #dataDock table.table,
+    :root[data-theme="light"] body #app #stage #dataDock table.table th,
+    :root[data-theme="light"] body #app #stage #dataDock table.table td{
+      border-color:#d7dce5!important;color:#344054!important;
+    }
+    :root[data-theme="light"] body #app #stage #dataDock table th,
+    :root[data-theme="light"] body #app #stage #dataDock table.record th,
+    :root[data-theme="light"] body #app #stage #dataDock table.table th{
+      background:#eef1f6!important;color:#20242c!important;
+    }
+    :root[data-theme="light"] body #app #stage .chartWrap{
+      background:#101722!important;border-color:#334155!important;color:#eaf2ff!important;
+    }
+    :root[data-theme="light"] body #app #stage .mobile-tabs{
+      background:rgba(255,255,255,.94)!important;border-color:#cbd3de!important;
+    }
+    :root[data-theme="light"] body #app #stage .mobile-tab{background:#eef1f6!important;color:#344054!important}
+    :root[data-theme="light"] body #app #stage .mobile-tab.active{
+      background:#d9f5e8!important;color:#14532d!important;box-shadow:inset 0 0 0 1px #6fcf9f!important;
+    }
+    :root[data-theme="light"] body #app .modal{
+      background:#fff!important;border-color:#d7dce5!important;color:#20242c!important;
+    }
+    :root[data-theme="light"] body #app .modal h3{color:#155e75!important}
+    :root[data-theme="light"] body #app .modal p{color:#475467!important}
+    :root[data-theme="light"] body #app .toast{
+      background:#fff!important;border-color:#cbd3de!important;color:#20242c!important;
+    }
+    :root[data-theme="light"] body #app #stage .hint-pop,
+    :root[data-theme="light"] body #app #stage .helpCard{
+      background:#fff!important;border-color:#d7dce5!important;color:#20242c!important;
+    }
+    :root[data-theme="light"] body #app #stage .hint-pop b,
+    :root[data-theme="light"] body #app #stage .helpCard b{color:#155e75!important}
+    @media(min-width:721px){
+      body #app #stage:is(#stage) [data-codex-desktop-panel="1"]{
+        width:164px!important;min-width:164px!important;max-width:164px!important;
+        left:var(--codex-panel-left)!important;top:var(--codex-panel-top)!important;
+        right:auto!important;bottom:auto!important;z-index:var(--codex-panel-z)!important;
+        overflow:visible!important;background:transparent!important;box-shadow:none!important;transition:none!important;
+      }
+      body #app #stage:is(#stage) [data-codex-desktop-panel="1"] [data-codex-panel-header="1"]{
+        width:164px!important;min-width:164px!important;max-width:164px!important;
+        height:44px!important;min-height:44px!important;max-height:44px!important;box-sizing:border-box!important;
+        display:flex!important;align-items:center!important;flex-flow:row nowrap!important;gap:8px!important;
+        padding-top:0!important;padding-bottom:0!important;padding-left:10px!important;padding-right:10px!important;overflow:hidden!important;
+        position:relative!important;z-index:2!important;
+        touch-action:none!important;border:1px solid rgba(148,163,184,.32)!important;border-radius:12px!important;
+        background:rgba(15,23,42,.90)!important;box-shadow:0 8px 22px rgba(0,0,0,.28)!important;
+      }
+      body #app #stage:is(#stage) [data-codex-desktop-panel="1"] [data-codex-panel-header="1"]>*{min-height:0!important;max-height:40px!important;box-sizing:border-box!important}
+      body #app #stage:is(#stage) [data-codex-desktop-panel="1"] [data-codex-panel-header="1"]>*:first-child{flex:1 1 auto!important;min-width:0!important;white-space:nowrap!important;overflow:hidden!important;text-overflow:ellipsis!important}
+      body #app #stage:is(#stage) [data-codex-desktop-panel="1"] [data-codex-panel-header="1"]>*:last-child{flex:0 0 auto!important}
+      body #app #stage:is(#stage) [data-codex-desktop-panel="1"] [data-codex-panel-header="1"] button{max-height:40px!important}
+      body #app #stage:is(#stage) [data-codex-desktop-panel="1"] [data-codex-panel-header="1"]:has(#dataNotice):has(> :last-child > button:nth-of-type(2)){
+        gap:4px!important;
+        padding-left:6px!important;padding-right:6px!important;
+      }
+      body #app #stage:is(#stage) [data-codex-desktop-panel="1"] [data-codex-panel-header="1"]:has(#dataNotice):has(> :last-child > button:nth-of-type(2)) > :first-child{
+        gap:2px!important;overflow:visible!important;text-overflow:clip!important;font-size:12px!important;
+      }
+      body #app #stage:is(#stage) [data-codex-desktop-panel="1"] [data-codex-panel-header="1"]:has(#dataNotice):has(> :last-child > button:nth-of-type(2)) #dataNotice{
+        position:relative!important;z-index:3!important;flex:0 0 auto!important;
+        min-width:14px!important;height:16px!important;padding:0 2px!important;
+        font-size:10px!important;line-height:16px!important;box-sizing:border-box!important;pointer-events:auto!important;
+      }
+      body #app #stage:is(#stage) [data-codex-desktop-panel="1"] [data-codex-panel-header="1"]:has(#dataNotice):has(> :last-child > button:nth-of-type(2)) > :last-child{
+        gap:3px!important;min-width:0!important;
+      }
+      body #app #stage:is(#stage) [data-codex-desktop-panel="1"] [data-codex-panel-header="1"]:has(#dataNotice):has(> :last-child > button:nth-of-type(2)) > :last-child > button{
+        min-width:0!important;padding-left:4px!important;padding-right:4px!important;font-size:10px!important;
+      }
+      body #app #stage:is(#stage) [data-codex-desktop-panel="1"] [data-codex-panel-body="1"]{
+        position:absolute!important;z-index:1!important;display:none!important;box-sizing:border-box!important;
+        width:var(--codex-panel-body-width)!important;max-width:var(--codex-panel-body-width)!important;
+        max-height:var(--codex-panel-body-height)!important;overflow:auto!important;
+        border:1px solid rgba(148,163,184,.32)!important;border-radius:12px!important;
+        background:rgba(15,23,42,.88)!important;box-shadow:0 16px 38px rgba(0,0,0,.34)!important;
+      }
+      body #app #stage:is(#stage) [data-codex-desktop-panel="1"][data-codex-panel-open="1"] [data-codex-panel-body="1"]{display:block!important}
+      body #app #stage:is(#stage) [data-codex-desktop-panel="1"][data-codex-panel-x="right"] [data-codex-panel-body="1"]{left:0!important;right:auto!important}
+      body #app #stage:is(#stage) [data-codex-desktop-panel="1"][data-codex-panel-x="left"] [data-codex-panel-body="1"]{left:auto!important;right:0!important}
+      body #app #stage:is(#stage) [data-codex-desktop-panel="1"][data-codex-panel-y="down"] [data-codex-panel-body="1"]{top:100%!important;bottom:auto!important}
+      body #app #stage:is(#stage) [data-codex-desktop-panel="1"][data-codex-panel-y="up"] [data-codex-panel-body="1"]{top:auto!important;bottom:100%!important}
+      body #app #stage:is(#stage) [data-codex-desktop-panel="1"][data-codex-panel-dragging="1"] [data-codex-panel-body="1"]{pointer-events:none!important}
+      body #app #stage:is(#stage) #controlDock[data-codex-desktop-panel="1"]~#dataDock[data-codex-desktop-panel="1"]{opacity:1!important;pointer-events:auto!important;transform:none!important}
+      body #app #stage:is(#stage) #controlDrawer.open~#dataDrawer{opacity:1!important;pointer-events:auto!important;transform:none!important}
+      :root[data-theme="light"] body #app #stage:is(#stage) [data-codex-desktop-panel="1"]{background:transparent!important;box-shadow:none!important}
+      :root[data-theme="light"] body #app #stage:is(#stage) [data-codex-desktop-panel="1"] [data-codex-panel-header="1"]{background:rgba(255,255,255,.92)!important;color:#20242c!important;border-color:#cbd3de!important}
+      :root[data-theme="light"] body #app #stage:is(#stage) [data-codex-desktop-panel="1"] [data-codex-panel-body="1"]{background:rgba(255,255,255,.90)!important;color:#20242c!important;border-color:#cbd3de!important}
+      :root[data-theme="light"] body #app #stage:is(#stage) [data-codex-desktop-panel="1"] button:not(.main):not(.sub):not(.danger):not(.warn):not(.good){
+        background:#e5eaf1!important;border-color:#cbd3de!important;color:#253041!important;
+      }
+      :root[data-theme="light"] body #app #stage:is(#stage) [data-codex-desktop-panel="1"] button.active:not(.main):not(.sub):not(.danger):not(.warn):not(.good){
+        background:#d9f5e8!important;border-color:#6fcf9f!important;color:#14532d!important;
+      }
+      :root[data-theme="light"] body #app #stage:is(#stage) [data-codex-desktop-panel="1"] button.main{
+        background:#2e7d32!important;color:#fff!important;
+      }
+      :root[data-theme="light"] body #app #stage:is(#stage) [data-codex-desktop-panel="1"] button.sub{
+        background:#475467!important;border-color:#475467!important;color:#fff!important;
+      }
+    }
+    @media(max-width:720px){
+      .theme-spectrum-row{gap:6px;margin-bottom:10px}
+      .theme-toolbar{min-height:44px;margin:0}
+      .theme-toggle{width:44px;height:44px}
+      :root[data-theme="light"] body #app #stage #controlDock.mobile-sheet,
+      :root[data-theme="light"] body #app #stage #dataDock.mobile-sheet{
+        background:rgba(255,255,255,.94)!important;border-color:#cbd3de!important;
+      }
+      :root[data-theme="light"] body #app #stage #controlDock.mobile-sheet .dock-body,
+      :root[data-theme="light"] body #app #stage #dataDock.mobile-sheet .dock-body,
+      :root[data-theme="light"] body #app #stage #controlDock.mobile-sheet .drawer-body,
+      :root[data-theme="light"] body #app #stage #dataDock.mobile-sheet .drawer-body,
+      :root[data-theme="light"] body #app #stage #controlDock.mobile-sheet .panelBody,
+      :root[data-theme="light"] body #app #stage #dataDock.mobile-sheet .resultsBody{
+        background:rgba(255,255,255,.92)!important;color:#20242c!important;
+      }
+    }
+    @media(prefers-reduced-motion:reduce){
+      .theme-toggle,
+      body,.task-card,.toolbar,.explanation,#controlDock,#dataDock{transition:none!important}
+      body #app #stage#stage :is(#modeTag,#modeChip){animation:none!important;--codex-mode-ring-angle:0deg}
+    }
+  </style>
+<style>#stage{height:660px;max-height:none;min-height:580px;touch-action:pan-y pinch-zoom}.lab-area{border:0;background:transparent;inset:98px 10px 18px}.playfield{display:flex;flex-direction:column}#workNav{display:flex;gap:6px;justify-content:center;height:36px;flex-shrink:0}#workNav button{padding:6px 12px;font-size:13px;border:1px solid #344650;background:#17232d}#workNav button.selected{color:#88edbb;border-color:#4aa87d;background:#18372c}#sceneCaption{text-align:center;color:#b7d6e5;font-size:13px;min-height:25px;padding:5px 4px}#scene{width:100%;flex:1;min-height:0;overflow:visible;touch-action:none;user-select:none}#scene [data-tool]{cursor:grab;touch-action:none}#scene [data-tool=power]{cursor:pointer}#instrumentNote{color:#d5e7f2;font-size:12px;line-height:1.5;min-height:30px;text-align:center}#demoCursor{position:absolute;width:18px;height:18px;border:2px solid #fff;border-radius:50%;background:#3ddc9766;box-shadow:0 0 0 5px #3ddc9722;z-index:22;pointer-events:none;transform:translate(-50%,-50%)}#demoCursor.press{background:#ffcf69;box-shadow:0 0 0 9px #ffcf6933}.dot.warning{background:#ff6666!important}.drawer{background:rgba(14,25,34,.78)}.dock-body{background:rgba(5,13,22,.64)}#experimentActions{display:grid;gap:9px}.action-grid{display:grid;grid-template-columns:1fr 1fr;gap:6px}.action-grid button,form button{font-size:12px;min-height:36px}#experimentActions form{display:grid;gap:6px}#experimentActions label{font-size:12px;line-height:1.6}input{width:100%;box-sizing:border-box;border:1px solid #5c7489;border-radius:6px;background:#142335;color:white;font:inherit;padding:8px}#tapeActions{display:flex;gap:6px}#tapeActions button{flex:1;font-size:12px}.notice{display:inline-block;background:#f65d65;color:white;border-radius:12px;padding:1px 5px;font-size:11px;animation:noticeFlash 1.4s infinite}.notice[hidden]{display:none}@keyframes noticeFlash{50%{box-shadow:0 0 9px #ff6666}}#records{font-size:12px;max-height:370px;overflow:auto}.record-card{border-bottom:1px solid #536579;padding:9px 0;line-height:1.7}.record-card button{padding:4px 6px;font-size:11px}.record-grid{display:grid;grid-template-columns:1fr 1fr;gap:2px 10px}.muted{color:#a6bacb}#hintPop{max-width:calc(100% - 28px);box-sizing:border-box}.formula{color:#ffd277}#scene text{font-family:system-ui,sans-serif}.toolbar{flex-shrink:0}#doneMask{z-index:1000}.drawer [hidden],#experimentActions [hidden]{display:none!important}.modal p{line-height:1.7}#controlDock{width:280px}#dataDock{width:350px}
+@media(max-width:720px){#stage{height:650px;min-height:650px;max-height:none}.lab-area{inset:102px 7px 64px}#workNav{gap:4px}#workNav button{padding:6px 10px;font-size:12px}#sceneCaption{font-size:12px;min-height:38px}#instrumentNote{font-size:11px;min-height:36px}.drawer .dock-body{grid-template-columns:minmax(0,1fr) 36px;align-items:start;max-height:205px}.drawer #experimentActions,.drawer #records{grid-column:1;grid-row:1}.drawer #experimentActions .primary{grid-column:auto;grid-row:auto}.drawer .sheet-close{position:sticky;top:0}#controlDock,#dataDock{width:auto}.hud{font-size:11px;max-width:calc(100% - 20px);gap:4px}.tag{padding:3px 6px}#records{max-height:none}.record-grid{grid-template-columns:1fr 1fr}.task-hint{line-height:1.5}}
+/* Keep the apparatus scale stable when the hint needs extra room. */
+#stage{height:calc(660px + var(--hint-room,0px))}
+#instrumentNote{font-size:13px;line-height:1.6}
+#calculationResult,#graphResult{font-size:14px;line-height:1.7;overflow-wrap:anywhere}
+#calculationResult p,#graphResult p{margin:7px 0}
+#calculationResult .formula{font-variant-numeric:tabular-nums}
+:root[data-theme="light"] #calculationResult .formula{color:#7a4d00}
+#graphResult article+article{border-top:1px solid #62768a;padding-top:6px;margin-top:8px}
+#trialProgress{font-size:13px;line-height:1.6;color:#c5d8e7}
+#recordContent{min-width:0;grid-column:1;grid-row:1}
+:root[data-theme="light"] #trialProgress{color:#475467}
+.explanation li{font-size:16px;line-height:1.8}
+@media(max-width:720px){
+  #stage{height:calc(650px + var(--hint-room,0px))}
+  #instrumentNote,#sceneCaption{font-size:13px}
+  #records,#experimentActions label,#tapeActions button{font-size:14px}
+  .record-card button,.action-grid button,form button{font-size:13px;min-height:40px}
+  #experimentActions input{font-size:16px}
+}
+</style><style id="codex-mobile-panel-chevron-v3">
+@media (max-width:720px){
+  #stage .mobile-tab{display:flex!important;align-items:center!important;justify-content:center!important;gap:9px!important}
+  #stage .mobile-tab::after{content:""!important;width:7px!important;height:7px!important;flex:0 0 auto!important;border-right:2px solid currentColor!important;border-bottom:2px solid currentColor!important;transform:translateY(2px) rotate(225deg)!important;transition:transform .18s ease!important}
+  #stage .mobile-tab:is(.active,[aria-expanded="true"])::after{transform:translateY(-2px) rotate(45deg)!important}
+  body #app #stage#stage :is(#controlDock,#dataDock,#controlDrawer,#dataDrawer) .sheet-close{display:none!important}
+  body #app #stage#stage :is(#controlDock,#dataDock,#controlDrawer,#dataDrawer) :is(#controlBody,#panelBody,#dataBody,#resultsBody,.panelBody,.resultsBody,.dockBody,.dock-body,.drawer-body){grid-template-columns:minmax(0,1fr)!important}
+  body #app #stage#stage :is(#controlDrawer,#dataDrawer).mobile-open .drawer-body{padding-top:10px!important}
+}
+</style>
+<style id="codex-mobile-observation-clearance">
+  @media (max-width:720px){
+
+    body #app #stage#stage .hud{
+      left:10px !important; right:10px !important; top:10px !important;
+      width:auto !important; max-width:none !important; min-width:0 !important;
+      display:flex !important; flex-wrap:wrap !important; gap:4px 6px !important;
+    }
+    body #app #stage#stage :is(#modeTag,#modeChip){
+      min-width:0 !important; max-width:100% !important;
+      padding:4px 8px !important; white-space:normal !important; font-size:11px !important;
+    }
+    body #app #stage#stage :is(#statusTag,#stateChip){
+      min-width:0 !important; max-width:100% !important; white-space:normal !important;
+      overflow:visible !important; text-overflow:clip !important; overflow-wrap:anywhere;
+      line-height:1.35 !important; font-size:11px !important;
+    }
+    #stage > #hintLamp{ left:10px !important; right:auto !important; }
+    #stage .hint-lamp-wrap{ left:14px !important; right:auto !important; }
+    #stage #audioToggle{ left:52px !important; right:auto !important; }
+    #stage .hint-lamp-wrap .hint-pop{ left:0 !important; right:auto !important; }
+  }
+</style>
+<style id="codex-mobile-global-toolbar-row-v1">
+  @media (max-width:720px){
+    body #app > .toolbar{
+      display:grid !important;
+      grid-template-columns:repeat(3,minmax(0,1fr)) !important;
+      flex-wrap:nowrap !important;
+    }
+    body #app > .toolbar > button{
+      flex:none !important;
+      width:100% !important;
+      min-width:0 !important;
+      max-width:100% !important;
+      min-height:44px !important;
+      padding:8px 4px !important;
+      font-size:12px !important;
+      white-space:nowrap !important;
+    }
+  }
+</style>
+<style id="high-middle-page-adapter">
+
+  #newtonBenchControls {flex:0 0 auto;justify-content:center;margin:6px 0 0;padding:5px 8px;}
+  #newtonBenchControls:not(:has(> :not([hidden]))) {display:none;}
+  #newtonBenchControls #tapeActions {flex:0 1 auto;}
+  #taskCard [data-task-actions] > .panel-grip {display:none!important;}
+  #taskCard #experimentActions {display:flex;flex-wrap:wrap;align-items:center;}
+  #taskCard #experimentActions :is(form,.action-grid) {display:flex;flex-wrap:wrap;align-items:center;gap:6px;}
+  #taskCard #experimentActions :is(form,.action-grid):not(:has(> :not([hidden]))),
+  #taskCard #experimentActions form[hidden] {display:none!important;}
+  #taskCard #experimentActions form input {display:inline;width:9ch;max-width:100%;}
+  #taskCard #experimentActions label {display:flex;align-items:center;flex-wrap:wrap;gap:6px;}
+  #dataDock .dock-body {display:block;}
+  @media(max-width:720px){
+    #dataTab {min-height:44px;position:relative;}
+    #mobileNotice {position:absolute;top:0;left:calc(50% + 15px);}
+  }
+</style>
+</head>
+<body>
+<script id="codex-lab-sound-bus" data-native-audio="false">
+(() => {
+  'use strict';
+  if (window.labSoundBus) return;
+  const nativeAudio = document.currentScript.dataset.nativeAudio === 'true';
+  let ctx = null, master = null, muted = false, held = false, unlocked = false, outputTarget = null;
+  let button = null, warned = false;
+  const voices = new Map();
+  const lastSounds = new Map();
+  const patterns = {
+    tap: { peak:.018, duration:.055, notes:[[440,0,.045]] },
+    hint: { peak:.035, duration:.18, notes:[[783.99,0,.08],[987.77,.09,.07]] },
+    record: { peak:.04, duration:.13, notes:[[554.37,0,.09]] },
+    warn: { peak:.045, duration:.22, notes:[[220,0,.09],[164.81,.1,.09]] },
+    step: { peak:.055, duration:.24, notes:[[523.25,0,.11],[659.25,.085,.13]] },
+    finish: { peak:.07, duration:.65, notes:[[392,0,.12],[523.25,.14,.14],[659.25,.3,.24]] },
+  };
+  function report(error) {
+    if (!warned) { warned = true; console.warn('[lab-audio] 无法播放音效', error); }
+  }
+  function syncButton() {
+    if (!button || nativeAudio) return;
+    button.textContent = muted ? '🔇' : '🔊';
+    button.setAttribute('aria-pressed', String(!muted));
+    button.setAttribute('aria-label', muted ? '开启音效' : '关闭音效');
+    button.title = muted ? '开启音效' : '关闭音效';
+    button.classList.toggle('muted', muted);
+  }
+  function paused() {
+    const mode = document.querySelector('#modeTag,#modeChip')?.textContent || '';
+    return (mode.includes('演示模式') && mode.includes('已暂停')) || document.querySelector('#resetBtn')?.textContent.trim() === '继续演示';
+  }
+  function applyGate() {
+    if (!master) return;
+    const target = muted || held || document.hidden || paused() ? 0 : 1;
+    if (target === outputTarget) return;
+    outputTarget = target;
+    const now = ctx.currentTime;
+    master.gain.cancelScheduledValues(now);
+    master.gain.setTargetAtTime(target, now, .008);
+  }
+  function stopVoices() {
+    for (const [voice, stop] of voices) {
+      try { stop(ctx.currentTime); } catch (error) { report(error); }
+      voices.delete(voice);
+    }
+  }
+  function hush() {
+    held = true; stopVoices(); applyGate();
+    window.dispatchEvent(new Event('lab-audio-silence'));
+  }
+  function unlock(event) {
+    if (!event?.isTrusted || document.hidden) return null;
+    if (event.type === 'keydown' && !['Enter',' ','Spacebar'].includes(event.key)) return ctx;
+    if (held) stopVoices();
+    held = false;
+    const Audio = window.AudioContext || window.webkitAudioContext;
+    if (!Audio) {
+      if (button) { button.disabled = true; button.title = '当前浏览器不支持声音'; }
+      return null;
+    }
+    try {
+      if (!ctx) {
+        ctx = new Audio();
+        master = ctx.createGain(); master.gain.value = 0; master.connect(ctx.destination);
+        // Track scheduled one-shot voices so mute cannot revive their old tails.
+        // Continuous apparatus oscillators stay alive behind the output gate.
+        const createOscillator = ctx.createOscillator.bind(ctx);
+        ctx.createOscillator = () => {
+          const voice = createOscillator(); const stop = voice.stop.bind(voice);
+          voice.stop = when => { voices.set(voice, stop); return stop(when); };
+          voice.addEventListener('ended', () => voices.delete(voice), { once:true });
+          return voice;
+        };
+      }
+      unlocked = ctx.state === 'running';
+      if (ctx.state === 'suspended') ctx.resume().then(() => {
+        unlocked = ctx.state === 'running';
+      }).catch(error => { unlocked = false; report(error); });
+      applyGate(); return ctx;
+    } catch (error) { report(error); return null; }
+  }
+  function setMuted(value) {
+    const next = Boolean(value);
+    if (next === muted) return;
+    muted = next;
+    if (muted) { stopVoices(); window.dispatchEvent(new Event('lab-audio-silence')); }
+    applyGate(); syncButton();
+  }
+  function play(kind) {
+    if (!unlocked || !ctx || muted || held || document.hidden || paused() || ctx.state !== 'running') return false;
+    const nowMs = performance.now();
+    if (nowMs - (lastSounds.get(kind) ?? -Infinity) < (kind === 'finish' ? 650 : 100)) return false;
+    const pattern = patterns[kind] || patterns.hint;
+    lastSounds.set(kind, nowMs);
+    const start = ctx.currentTime + .005;
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(.0001, start);
+    gain.gain.linearRampToValueAtTime(pattern.peak, start + .008);
+    gain.gain.exponentialRampToValueAtTime(.0001, start + pattern.duration);
+    gain.connect(master);
+    let remaining = pattern.notes.length;
+    for (const [frequency, offset, duration] of pattern.notes) {
+      const voice = ctx.createOscillator(); voice.type = 'sine';
+      voice.frequency.value = frequency; voice.connect(gain);
+      voice.addEventListener('ended', () => { voice.disconnect(); if (--remaining === 0) gain.disconnect(); }, { once:true });
+      voice.start(start + offset); voice.stop(start + offset + duration);
+    }
+    window.dispatchEvent(new CustomEvent('lab-ui-sound', { detail:{kind} }));
+    return true;
+  }
+  window.labSoundBus = {
+    unlock, play, setMuted, hush,
+    getContext: () => unlocked && ctx?.state === 'running' ? ctx : null,
+    getInput: () => master,
+    get muted() { return muted; },
+    get unlocked() { return unlocked && ctx?.state === 'running'; },
+    get held() { return held; },
+  };
+  document.addEventListener('pointerdown', unlock, { capture:true, passive:true });
+  document.addEventListener('keydown', unlock, { capture:true });
+  document.addEventListener('visibilitychange', () => { if (document.hidden) hush(); });
+  window.addEventListener('pagehide', hush);
+  function mount() {
+    const stage = document.querySelector('#stage'); if (!stage) return;
+    button = stage.querySelector('#audioToggle');
+    if (!button) {
+      button = document.createElement('button'); button.id = 'audioToggle';
+      button.type = 'button'; button.className = 'audio-toggle'; stage.appendChild(button);
+    }
+    if (nativeAudio) {
+      const syncNativeMute = () => setMuted(button.getAttribute('aria-pressed') === 'false' || button.classList.contains('muted'));
+      new MutationObserver(syncNativeMute).observe(button, { attributes:true, attributeFilter:['aria-pressed','class'] });
+      syncNativeMute();
+    } else {
+      window.labAudio = window.labSoundBus;
+      syncButton();
+      button.addEventListener('click', event => {
+        event.stopPropagation(); if (!event.isTrusted) return;
+        setMuted(!muted); if (!muted) { held = false; applyGate(); play('hint'); }
+      });
+    }
+    const lamp = stage.querySelector('#hintLamp,.hint-lamp');
+    const mode = stage.querySelector('#modeTag,#modeChip');
+    if (mode) new MutationObserver(applyGate).observe(mode, { childList:true, characterData:true, subtree:true });
+    let quietUntil = 0;
+    let beginRound = () => {};
+    let acceptRecordClear = () => {};
+    document.addEventListener('click', event => {
+      const clicked = event.target.closest?.('button');
+      if (!clicked || clicked.disabled || clicked === button) return;
+      if (event.isTrusted && ((clicked.id === 'resetBtn' && /重置/.test(clicked.textContent)) || clicked.id === 'autoDemoBtn')) beginRound();
+      if (event.isTrusted && clicked.id === 'clearBtn') setTimeout(acceptRecordClear, 0);
+      if (/reset|autoDemo|freeBtn/i.test(clicked.id) && /暂停|退出|重置|自由/.test(clicked.textContent)) {
+        hush(); quietUntil = performance.now() + 300; return;
+      }
+      if (!nativeAudio) play(clicked === lamp ? 'hint' : 'tap');
+    }, { capture:true });
+    if (nativeAudio) return;
+    // Observe accepted state, never infer success from a button's name.
+    const snapshot = () => {
+      const body = document.querySelector('#recordBody,#dataBody,#dataDock tbody,#dataDrawer tbody');
+      const records = [...(body?.querySelectorAll('tr') || [])].filter(row =>
+        row.querySelectorAll('td').length > 1 && !row.querySelector('td[colspan]'))
+        .map(row => row.dataset.recordId || row.textContent.trim());
+      const dots = document.querySelector('#dots,#progress,.progress-dots');
+      const done = dots?.querySelectorAll('.done').length || 0;
+      const warning = Boolean(dots?.querySelector('.warning,.warn,.error') || lamp?.classList.contains('flash'));
+      const mode = stage.querySelector('#modeTag,#modeChip')?.textContent || '';
+      const modal = document.querySelector('#doneMask,#doneModal,.modal-mask');
+      const finished = Boolean(modal && getComputedStyle(modal).display !== 'none' && getComputedStyle(modal).visibility !== 'hidden');
+      return { records, done, warning, finished, free:mode.includes('自由'), mode };
+    };
+    let previous = snapshot();
+    const seenRecords = new Set(previous.records);
+    let maxDone = previous.done;
+    let finishAnnounced = previous.finished;
+    acceptRecordClear = () => {
+      // Clear only after the experiment accepted the action; completion stays announced.
+      if (snapshot().records.length === 0) seenRecords.clear();
+    };
+    beginRound = () => {
+      seenRecords.clear(); maxDone = 0; finishAnnounced = false;
+      quietUntil = performance.now() + 300;
+    };
+    const feedbackChanges = new MutationObserver(() => {
+      const current = snapshot();
+      if (performance.now() >= quietUntil && current.free === previous.free) {
+        if (!current.free && current.finished && !finishAnnounced) play('finish');
+        else if (!current.free && current.done > maxDone) play('step');
+        else if (!current.free && current.warning && !previous.warning) play('warn');
+        else if (current.records.some(record => !seenRecords.has(record))) play('record');
+      }
+      current.records.forEach(record => seenRecords.add(record));
+      maxDone = Math.max(maxDone, current.done);
+      finishAnnounced ||= current.finished;
+      previous = current;
+    });
+    // Observe only feedback surfaces; apparatus animation updates every frame.
+    for (const node of [document.querySelector('#recordBody,#dataBody,#dataDock tbody,#dataDrawer tbody'), document.querySelector('#dots,#progress,.progress-dots'), lamp, stage.querySelector('#modeTag,#modeChip'), document.querySelector('#doneMask,#doneModal,.modal-mask')].filter(Boolean)) {
+      feedbackChanges.observe(node, { subtree:true, childList:true, characterData:true, attributes:true, attributeFilter:['class','style'] });
+    }
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', mount, { once:true });
+  else mount();
+})();
+</script>
+  <div id="app">
+  <div class="theme-spectrum-row">
+  <div class="theme-toolbar">
+    <button class="theme-toggle" id="themeToggle" type="button" data-theme-module="pilot-v1" aria-label="切换到白天模式" aria-pressed="false" title="切换到白天模式">
+      <svg class="theme-icon theme-icon-sun" viewBox="0 0 24 24" aria-hidden="true">
+        <circle cx="12" cy="12" r="4"></circle>
+        <path d="M12 2v2M12 20v2M4.93 4.93l1.42 1.42M17.65 17.65l1.42 1.42M2 12h2M20 12h2M4.93 19.07l1.42-1.42M17.65 6.35l1.42-1.42"></path>
+      </svg>
+      <svg class="theme-icon theme-icon-moon" viewBox="0 0 24 24" aria-hidden="true">
+        <path d="M21 12.8A9 9 0 1 1 11.2 3 7 7 0 0 0 21 12.8Z"></path>
+      </svg>
+    </button>
+  </div>
+  <div id="spectrum"></div>
+  </div>
+
+
+  <div class="task-card" id="taskCard">
+    <div class="task-step" id="taskStep">关卡 1 / 5</div>
+    <div class="task-text">
+      <div id="taskText">用天平分别称出小车总质量与悬码质量</div>
+      <div class="task-hint" id="taskHint">先空载调零，再左物右码；称完将物体放回。</div>
+    </div>
+    <div class="progress-dots" id="dots"></div>
+  </div>
+
+  <div class="quiz-card" id="quizCard" aria-live="polite" hidden>
+    <div class="quiz-prompt">
+      <span aria-hidden="true">🧠</span>
+      <span id="quizText">完成观察后显示结论小测。</span>
+    </div>
+    <div class="quiz-row" id="quizRow"></div>
+  </div>
+
+  <main id="stage" aria-label="物理实验台">
+    <div class="hud" id="hud">
+      <span class="tag mode-strip" id="modeTag">闯关模式 · 关卡 1/5</span>
+      <span class="tag" id="statusTag">状态：待操作</span>
+    </div>
+    <button class="hint-lamp" id="hintLamp" type="button" data-stage-hint="custom" aria-label="查看提示" aria-controls="hintPop" aria-expanded="false">💡</button>
+    <div class="hint-pop" id="hintPop" role="status"></div>
+    <div class="lab-area" id="labArea">
+      <div class="playfield" id="playfield"><nav id="workNav" aria-label="实验工作区"><button data-view="rig">装置</button><button data-view="balance">天平</button><button data-view="tape">纸带</button><button data-view="graph">图像</button></nav><div data-task-observations id="newtonBenchControls" aria-label="实验台控制"><button id="freeSeriesBtn" hidden>探索分组：a—F</button><button id="pushBtn">轻推小车</button><button id="runBtn" class="primary">释放小车</button><div id="tapeActions"><button id="previousSegment">上一段</button><button id="nextSegment">下一段</button></div></div><div id="sceneCaption"></div><svg id="scene" role="img" aria-label="可操作实验器材"></svg><div id="instrumentNote"></div><div id="demoCursor" hidden></div></div>
+    </div>
+
+    <div class="mobile-tabs" id="mobileTabs" role="group" aria-label="实验数据面板切换">
+      <button class="mobile-tab active" id="experimentTab" type="button" aria-controls="controlDock" aria-expanded="true">实验面板</button>
+      <button class="mobile-tab" id="dataTab" type="button" aria-controls="dataDock" aria-expanded="false">数据面板 <span id="mobileNotice" class="notice" hidden>0</span></button>
+    </div>
+
+    <section class="dock drawer control collapsed" id="controlDock" aria-label="实验面板">
+      <div class="dock-header">
+        <span>实验面板</span>
+        <button id="controlToggleBtn" type="button">收起</button>
+      </div>
+      <div class="dock-body">
+        <div id="experimentActions"><div class="action-grid"><button id="compBtn">确认匀速</button><button id="collectBtn">取下纸带</button><button id="saveBtn" class="primary">计算并记录本条</button><button id="analyzeBtn" class="primary">分别拟合两图</button></div><form id="massForm"><label>天平读数 / g <input id="massInput" inputmode="decimal" type="number" step="1" min="0" max="1000" autocomplete="off"></label><button type="submit" class="primary">记录称量</button></form><form id="lengthForm"><label id="lengthLabel" for="lengthInput">第1段 / cm</label><input id="lengthInput" inputmode="decimal" type="number" step=".01" min="0" max="20" autocomplete="off"><button type="submit" class="primary">记录段长</button></form>
+        <div id="calculationResult" hidden></div>
+        <div id="graphResult" hidden></div></div>
+        <button class="sheet-close" id="controlSheetCloseBtn" type="button" aria-label="收起实验面板" title="收起">⌄</button>
+      </div>
+    </section>
+
+    <section class="dock drawer data collapsed" id="dataDock" aria-label="数据面板">
+      <div class="dock-header">
+        <span>数据面板 <span id="dataNotice" class="notice" hidden>0</span></span>
+        <button id="dataToggleBtn" type="button" aria-controls="dataDock" aria-expanded="false">展开</button>
+      </div>
+      <div class="dock-body">
+        <div id="recordContent"><div id="trialProgress" hidden></div>
+        <div id="records"><div class="empty">暂无记录。</div></div></div>
+        <button class="sheet-close" id="dataSheetCloseBtn" type="button" aria-label="收起数据面板" title="收起">⌄</button>
+      </div>
+    </section>
+
+    <div class="checkmark" id="checkmark"><div></div></div>
+  </main>
+
+  <div class="toolbar">
+    <button id="resetBtn">重置关卡</button>
+    <button id="autoDemoBtn">演示模式</button>
+    <button id="freeBtn">自由模式</button>
+  </div>
+
+  <div class="toast" id="toast">提示</div>
+
+  <div class="modal-mask" id="doneMask">
+    <div class="modal">
+      <h3>实验完成</h3>
+      <p>你已完成全部实验步骤。</p>
+      <button id="okBtn" class="ok">OK</button>
+    </div>
+  </div>
+
+  <div class="explanation">
+    <h2>实验名：探究加速度与力、质量的关系</h2>
+    <ul><li><b>操作：</b>先分别称量车与悬码。保持纸带穿过工作的计时器，脱开悬码，垫高木板右端并轻推小车，观察均匀点距。正式采样先通电、再从同一起点释放。</li><li><b>测量：</b>课件计时器为6 V交流、50 Hz。每10个周期取计数点，T = 0.20 s。毫米尺分度1 mm，估读至0.1 mm（0.01 cm）；测A—G之间六段位移，再用逐差法求加速度。</li><li><b>观察与结论：</b>固定M改变悬码，比较a—F；固定悬码改变M，比较a—1/M。仅有加速度减小不足以判断反比，要看a—1/M的直线关系。</li><li><b>近似范围：</b>本课件采用F ≈ mg、a = mg/M + a<sub>补偿</sub>，仅允许m/M ≤ 0.05运行。M包括车上槽码；忽略悬挂物惯性是理想近似，最多带来约5%的模型差异。</li><li><b>逐差：</b>a = [(x₄ + x₅ + x₆) − (x₁ + x₂ + x₃)] / (9T²)。先将厘米换成米；图像仅由记录的段长与称量读数计算。</li></ul>
+  </div>
+  </div>
+
+  <!-- Runtime bundle slot: inline files selected from assets/runtime/manifest.js here. -->
+  <script id="physicsRuntimeBundle">
+    
+  </script>
+
+  <script id="newtonSecondModel">(function(root,factory){const api=factory();if(typeof module==='object'&&module.exports)module.exports=api;else root.NewtonSecondLab=api;})(typeof globalThis!=='undefined'?globalThis:this,function(){
+  'use strict';
+  const G=9.8,FREQUENCY=50,INTERVAL=10,T=.2,EPS=1e-9;
+  const WEIGHTS=[200,200,100,100,10,5,2,1],HANGERS=[8,12,16,20,24];
+  const clone=x=>JSON.parse(JSON.stringify(x));
+  const finite=x=>typeof x==='number'&&Number.isFinite(x);
+  const compensation=theta=>G*(Math.sin(theta*Math.PI/180)-Math.tan(Math.PI/180)*Math.cos(theta*Math.PI/180));
+  function acceleration(M,m,theta){if(!finite(M)||M<=0||!finite(m)||m<0||!finite(theta))throw Error('INVALID_PARAMETERS');return G*m/M+compensation(theta);}
+  function difference(readings,duration=T,indices=[0,10,20,30,40,50,60]){
+    if(!Array.isArray(readings)||readings.length!==6||!readings.every(x=>finite(x)&&x>0)||!finite(duration)||duration<=0||!Array.isArray(indices)||indices.length!==7||indices.some((v,i)=>!Number.isInteger(v)||v<0||v>60||(i&&v-indices[i-1]!==10)))return null;
+    const x=readings.map(v=>v/100),parts=[0,1,2].map(i=>(x[i+3]-x[i])/(3*duration*duration));
+    return {a1:parts[0],a2:parts[1],a3:parts[2],a:parts.reduce((a,b)=>a+b,0)/3};
+  }
+  function fit(records,series,mode='guided'){
+    const rows=records.filter(r=>r.mode===mode&&r.series===series&&r.valid&&r.compensationVerified);
+    if(rows.length<3)return null;
+    const control=series==='F'?'M_g':'m_g',first=rows[0];
+    if(rows.some(r=>Math.abs(r[control]-first[control])>EPS||Math.abs(r.theta-first.theta)>EPS||r.frequency!==first.frequency||r.intervalCount!==first.intervalCount))return null;
+    const xs=rows.map(r=>series==='F'?r.m_g/1000*G:1000/r.M_g),ys=rows.map(r=>r.a);
+    if(!xs.every(finite)||!ys.every(finite)||new Set(xs).size<3)return null;
+    const mx=xs.reduce((a,b)=>a+b,0)/xs.length,my=ys.reduce((a,b)=>a+b,0)/ys.length,den=xs.reduce((a,b)=>a+(b-mx)**2,0);
+    if(den<EPS)return null;
+    const slope=xs.reduce((v,x,i)=>v+(x-mx)*(ys[i]-my),0)/den,intercept=my-slope*mx;
+    return {series,slope,intercept,xs,ys,recordIds:rows.map(r=>r.recordId),residual:xs.reduce((v,x,i)=>v+(ys[i]-slope*x-intercept)**2,0)};
+  }
+  function createLab(){
+    let s;
+    const fail=reason=>({ok:false,reason}),ok=extra=>({ok:true,...extra});
+    const M=()=>400+s.loads.filter(Boolean).length*100,m=()=>HANGERS[s.hanger];
+    function reset(){s={mode:'guided',step:0,complete:false,exploreSeries:'F',clock:0,loads:[false,false],hanger:0,hangerPlace:'rack',cartPlace:'track',position:0,velocity:0,theta:0,power:false,powerOnAt:null,tapeMounted:false,compensated:null,compObservation:null,motion:null,current:null,records:[],analysis:null,nextId:1,nextRecordId:1,measuredM:null,measuredm:null,initialMasses:false,balance:{object:null,weights:WEIGHTS.map(()=>false),rider:0,nut:4,zeroed:false},lastEvent:'ready'};return snapshot();}
+    function snapshot(){return {...clone(s),M:M(),m:m(),ac:compensation(s.theta),acceleration:acceleration(M()/1000,m()/1000,s.theta)};}
+    function restore(value,mode=value.mode){s=clone(value);delete s.M;delete s.m;delete s.ac;delete s.acceleration;s.mode=mode;if(mode==='free'&&value.mode!=='free')s.exploreSeries=value.current?.series||(value.step>=3?'M':'F');return snapshot();}
+    const idle=()=>!s.motion&&!s.power;
+    function invalidate(){s.current=null;s.analysis=null;s.complete=false;}
+    function setSeries(series){if(s.mode!=='free'||!idle()||!['F','M'].includes(series))return fail('自由探索停电后可切换记录分组');s.exploreSeries=series;invalidate();return ok();}
+    function setLoad(index,on){if(!idle()||s.balance.object)return fail('先停止、断电并把物体移出天平');if(![0,1].includes(index))return fail('槽码不存在');if(s.mode==='guided'&&s.step<3&&(s.step!==2||on))return fail('固定M系列只能卸下槽码回到400 g');s.loads[index]=!!on;s.measuredM=null;s.compensated=null;s.compObservation=null;invalidate();return ok();}
+    function selectHanger(index,place='rack'){
+      if(!idle()||s.balance.object)return fail('先停止、断电并移出称量物');
+      if(!Number.isInteger(index)||index<0||index>=HANGERS.length||!['rack','hook'].includes(place))return fail('悬码位置无效');
+      if(s.mode==='guided'&&(index>2||(s.step>=3&&index!==2)))return fail('闯关按8、12、16 g探究；质量系列保持16 g');
+      if(index!==s.hanger){s.measuredm=null;invalidate();}s.hanger=index;s.hangerPlace=place;return ok();
+    }
+    function moveCart(position){if(!idle()||s.balance.object==='cart')return fail('先停止、断电再移动小车');if(!finite(position)||position<0||position>.65)return fail('超出轨道');s.position=position;s.velocity=0;s.cartPlace='track';return ok();}
+    function putObject(object,on){
+      if(!idle())return fail('先停止并断电再称量');if(!['cart','hanger'].includes(object))return fail('物体不存在');
+      if(on){if(s.balance.object)return fail('每次只称一种物体');if(!s.balance.zeroed)return fail('先空载调零，游码归零');s.balance.object=object;if(object==='cart')s.cartPlace='balance';else s.hangerPlace='balance';}
+      else{if(s.balance.object!==object)return fail('该物体不在左盘');s.balance.object=null;if(object==='cart'){s.cartPlace='track';s.position=0;}else s.hangerPlace='rack';}
+      return ok();
+    }
+    function setWeight(index,on){if(!Number.isInteger(index)||!WEIGHTS[index])return fail('砝码不存在');s.balance.weights[index]=!!on;return ok();}
+    function setRider(value){if(!finite(value)||value<0||value>10)return fail('游码超出0—10 g');s.balance.rider=Math.round(value);return ok();}
+    function setNut(value){if(s.balance.object||s.balance.weights.some(Boolean)||s.balance.rider!==0)return fail('调零时先清空两盘、游码归零');if(!finite(value))return fail('调零无效');s.balance.nut=Math.max(-5,Math.min(5,Math.round(value)));s.balance.zeroed=s.balance.nut===0;return ok();}
+    function balanceState(){const b=s.balance,left=b.object==='cart'?M():b.object==='hanger'?m():0,right=b.weights.reduce((sum,on,i)=>sum+(on?WEIGHTS[i]:0),0)+b.rider;return {left,right,diff:left-right+b.nut,balanced:Math.abs(left-right+b.nut)<=.5};}
+    function weigh(value){const b=s.balance,bs=balanceState();if(!b.zeroed||!b.object||!bs.balanced)return fail('左物右码，调游码使指针居中后读数');if(!finite(value)||Math.abs(value-bs.right)>.5)return fail('读数为右盘砝码与游码之和，单位g');if(b.object==='cart')s.measuredM={actual:M(),value};else s.measuredm={actual:m(),value};s.lastEvent='weighed';return ok({value});}
+    function attachTape(){if(!idle()||s.cartPlace!=='track'||s.position>.005)return fail('断电，把小车拖回起点后再穿新纸带');s.tapeMounted=true;invalidate();progress();return ok();}
+    function setTheta(theta){if(!idle())return fail('停止并断电后再移动垫木');if(!finite(theta)||theta<0||theta>3)return fail('垫木范围0—3°');s.theta=Math.round(theta*100)/100;s.compensated=null;s.compObservation=null;invalidate();return ok();}
+    function setPower(on){if(on&&!s.tapeMounted)return fail('先把纸带穿过计时器并夹在车尾');if(on&&s.cartPlace!=='track')return fail('先把小车放回轨道');if(on&&!s.power)s.powerOnAt=s.clock;if(!on&&s.power&&s.motion?.kind==='run'&&s.current)s.current.reason='采样未结束就断电';s.power=on;return ok();}
+    function push(){if(s.mode==='guided'&&s.step<1)return fail('先分别称量并装好纸带');if(s.motion||!s.power||!s.tapeMounted||s.hangerPlace==='hook'||s.cartPlace!=='track')return fail('脱开悬码、带纸带通电后，轻推小车');if(s.position>.005)return fail('先把小车拖回起点');s.compensated=null;s.compObservation=null;s.motion={kind:'comp',start:s.clock,v0:.2,a:compensation(s.theta),duration:.8};s.velocity=.2;return ok();}
+    function verifyComp(){const o=s.compObservation;if(!o||o.elapsed<.6-EPS||!o.power||!o.tape||o.hanging||Math.abs(o.a)>.01||o.M!==M()||o.theta!==s.theta)return fail('轻推后观察点距；均匀运动至少0.6 s才可确认');s.compensated={M:M(),theta:s.theta,observed:o.elapsed};progress();return ok();}
+    function release(){
+      if(m()/M()>.05+EPS){s.current=null;s.analysis=null;s.complete=false;return fail('m/M超过0.05，已超出本课件近似运行范围');}
+      if(s.mode==='guided'&&s.step<2)return fail('先完成称量与匀速补偿');
+      if(s.mode==='guided'&&s.step===2&&M()!==400)return fail('固定M系列请卸下全部车载槽码，恢复400 g并重新称量补偿');
+      if(s.motion||!s.power||!s.tapeMounted||s.hangerPlace!=='hook'||s.cartPlace!=='track')return fail('挂好悬码、穿好纸带，先通电再释放');
+      if(s.position>.005)return fail('把小车拖回同一起点后释放');
+      if(!s.measuredM||s.measuredM.actual!==M()||!s.measuredm||s.measuredm.actual!==m())return fail('装件已改变，请分别重新称量');
+      if(s.mode==='guided'&&(!s.compensated||s.compensated.M!==M()||s.compensated.theta!==s.theta))return fail('改变车总质量后须重新轻推复核补偿');
+      const a=acceleration(M()/1000,m()/1000,s.theta),id=s.nextId++;
+      s.analysis=null;s.complete=false;s.current={runId:id,tapeId:'T'+id,mode:s.mode,series:s.mode==='free'?s.exploreSeries:(s.step>=3?'M':'F'),M_g:s.measuredM.value,m_g:s.measuredm.value,actualM_g:M(),actualm_g:m(),loads:s.loads.slice(),theta:s.theta,compensationVerified:!!s.compensated,frequency:FREQUENCY,intervalCount:INTERVAL,pointIndices:[0,10,20,30,40,50,60],T,unit:'cm',powerOnAt:s.powerOnAt,releaseAt:s.clock,points:[],rawReadings:Array(6).fill(null),version:0,reason:null,collected:false,derived:null};
+      s.motion={kind:'run',start:s.clock,v0:0,a,duration:1.2};s.position=0;s.velocity=0;return ok();
+    }
+    function advance(dt){
+      if(!finite(dt)||dt<0)throw Error('INVALID_TIME');s.clock+=dt;const z=s.motion;if(!z)return;
+      let elapsed=Math.min(s.clock-z.start,z.duration),stop=z.a<0?z.v0/-z.a:Infinity;
+      elapsed=Math.min(elapsed,stop);s.position=Math.max(0,z.v0*elapsed+.5*z.a*elapsed*elapsed);s.velocity=Math.max(0,z.v0+z.a*elapsed);
+      if(z.kind==='run'&&s.power){while(s.current.points.length<=60&&s.current.points.length/FREQUENCY<=elapsed+EPS){const t=s.current.points.length/FREQUENCY;s.current.points.push(Math.max(0,z.v0*t+.5*z.a*t*t));}}
+      if(s.position>=.65){s.position=.65;if(s.current)s.current.reason='碰到轨端／悬码落地，纸带无效';elapsed=z.duration;}
+      if(elapsed>=z.duration-EPS||elapsed>=stop-EPS){
+        if(z.kind==='comp')s.compObservation={elapsed,M:M(),theta:s.theta,a:z.a,power:s.power,tape:s.tapeMounted,hanging:s.hangerPlace==='hook',positions:Array.from({length:9},(_,i)=>{const t=Math.min(i*.1,elapsed);return z.v0*t+.5*z.a*t*t;})};
+        else if(s.current){s.current.caughtAt=s.clock;if(s.current.points.length!==61)s.current.reason=s.current.reason||'原始打点不足61点';}
+        s.motion=null;s.velocity=0;s.lastEvent='caught';
+      }
+    }
+    function collect(){if(s.motion||s.power)return fail('接住停止并断电后再取带');if(!s.current||s.current.reason||s.current.points.length!==61)return fail(s.current?.reason||'没有完整的有效纸带');s.current.collected=true;s.tapeMounted=false;return ok();}
+    function expected(i){const r=s.current;if(!r||!Number.isInteger(i)||i<0||i>5)return null;return (r.points[r.pointIndices[i+1]]-r.points[r.pointIndices[i]])*100;}
+    function invalidateReading(index){const r=s.current;if(!r?.collected)return fail('先完成采样、断电并取带');if(!Number.isInteger(index)||index<0||index>5)return fail('段号无效');if(r.rawReadings[index]!==null)r.version++;r.rawReadings[index]=null;r.derived=null;s.analysis=null;s.complete=false;return ok();}
+    function readSegment(index,value,zero,cursor){const invalidated=invalidateReading(index);if(!invalidated.ok)return invalidated;const r=s.current;if(!finite(value))return fail('段号或读数无效');
+      if(!finite(zero)||!finite(cursor)||Math.abs(zero)>.1||Math.abs(cursor-expected(index)*10)>.2+EPS)return fail('先把尺零对准起点，再将读数线对准终点');
+      if(value<=0||Math.abs(value-expected(index))>.02+EPS)return fail('检查毫米分度，估读到0.01 cm');r.rawReadings[index]=value;r.version++;return ok();}
+    function save(){const r=s.current;if(!r?.collected||r.reason)return fail('纸带无效');const d=difference(r.rawReadings,r.T,r.pointIndices);if(!d)return fail('六段未测齐或时间、计数点无效');r.derived=d;
+      if(s.records.some(q=>(q.sourceRunId??q.runId)===r.runId&&q.mode===s.mode&&q.version===r.version))return fail('本版本已记录');
+      const source=clone(r);if(source.mode!==s.mode){const id=s.nextId++;Object.assign(source,{sourceRunId:r.runId,sourceTapeId:r.tapeId,sourceMode:r.mode,runId:id,tapeId:'T'+id,mode:s.mode,series:s.exploreSeries});}const record={...source,...d,recordId:'R'+s.nextRecordId++,valid:true,reason:null};s.records.push(record);s.analysis=null;progress();return ok({record:clone(record)});}
+    function analyze(){const rows=s.records.filter(r=>r.mode===s.mode);const F=fit(rows,'F',s.mode),Mfit=fit(rows,'M',s.mode);s.analysis=null;if(!F||!Mfit)return fail('两系列各需3个不同条件，且控制量与补偿条件一致');s.analysis={F,M:Mfit};if(s.mode==='guided'&&s.step===4){s.complete=true;s.lastEvent='completed';}return ok({analysis:clone(s.analysis)});}
+    function progress(){if(s.mode!=='guided')return;if(s.step===0&&s.measuredM&&s.measuredm&&s.tapeMounted&&s.cartPlace==='track'&&!s.balance.object){s.initialMasses=true;s.step=1;}if(s.step===1&&s.compensated)s.step=2;if(s.step===2&&fit(s.records,'F'))s.step=3;if(s.step===3&&fit(s.records,'M'))s.step=4;}
+    function removeRecord(id){s.records=s.records.filter(r=>r.recordId!==id);s.analysis=null;s.complete=false;if(s.mode==='guided'){s.step=2;progress();}return ok();}
+    reset();return {snapshot,restore,reset,setSeries,setLoad,selectHanger,moveCart,putObject,setWeight,setRider,setNut,balanceState,weigh,attachTape,setTheta,setPower,push,verifyComp,release,advance,collect,expected,invalidateReading,readSegment,save,analyze,removeRecord};
+  }
+  return {createLab,difference,fit,compensation,acceleration,WEIGHTS,HANGERS,G,T,FREQUENCY,INTERVAL};
+});
+</script>
+<script id="physicsLabShellTemplate">(()=>{
+ 'use strict';
+ const $=q=>document.querySelector(q),all=q=>[...document.querySelectorAll(q)],api=NewtonSecondLab,lab=api.createLab(),clone=x=>JSON.parse(JSON.stringify(x)),clamp=(x,a,b)=>Math.max(a,Math.min(b,x));
+ const svg=$('#scene'),stage=$('#stage'),area=$('#labArea'),control=$('#controlDock'),data=$('#dataDock');
+ const ui={view:'balance',segment:0,zero:4,cursor:0,selectedRecord:null,unread:0,warning:false,drag:null,auto:false,paused:false,token:0,internal:false,entry:null,freeArchive:[],status:'先空载调零',cursorPoint:null};
+ const AUTO_DEMO_TIMING={cursorPress:220,panelReveal:180,buttonAim:360,dragSoft:720,actionMotion:820,observePrimary:780,observeSecondary:760,recordConfirm:420,stepTransition:460,analysisLead:620};
+ const tasks=[['用天平分别称量小车与悬码，并装纸带','先空载调零，再左物右码；称完将物体放回。'],['脱开悬码，垫高右端并轻推小车','带纸带通电，观察点距是否均匀。'],['保持小车总质量不变，改变悬码','依次取8、12、16 g；每条纸带测6段。'],['保持悬码不变，改变小车总质量','保持16 g，车总质量400、500、600 g分别称量与复核补偿。'],['分别作a—F、a—1/M图像','两组各至少3个条件，比较散点与直线。']];
+ const texts=['先将游码拖到0，空载拖动调零螺母使指针竖直。将小车拖到左盘，标准砝码拖到右盘，调游码并填写质量。取回小车后，以同样方式称悬码。最后到装置视图，把纸带拖到车尾。','把悬码拖回架上，纸带留在计时器中。断电时拖垫木改变倾角，车回起点后通电并轻推。观察点距，均匀后点击确认匀速。','悬码每换一种都须重新称量。挂好后车回起点、穿新带，先通电再释放。接住、断电、取带后把尺零和读数线分别对齐每段两端，输入六段长度。','把100 g槽码直接拖到车顶。重新称车总质量，并脱钩轻推复核补偿；保持16 g悬码不变。每个条件重新采样与测量。','每条记录的F与1/M来自称量值，加速度来自六段读数。两组分别拟合，不能合并求平均；拟合保留截距，补偿偏差不会被抹掉。'];
+ let lastWall=performance.now(),raf=0,lastKey='',toastTimer=0,checkTimer=0;
+ const text=(x,y,t,size=14,color='#d3e5ee',anchor='middle')=>`<text x="${x}" y="${y}" fill="${color}" font-size="${size}" text-anchor="${anchor}">${t}</text>`;
+ const path=(d,color,width=2,fill='none')=>`<path d="${d}" stroke="${color}" stroke-width="${width}" fill="${fill}"/>`;
+ const circle=(x,y,r,fill,stroke='#b5ccda')=>`<circle cx="${x}" cy="${y}" r="${r}" fill="${fill}" stroke="${stroke}"/>`;
+ const rect=(x,y,w,h,fill,stroke='#718b9d',r=4)=>`<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${r}" fill="${fill}" stroke="${stroke}"/>`;
+ const tool=(name,body,label=name)=>`<g data-tool="${name}" role="button" tabindex="0" aria-label="${label}">${body}</g>`;
+ function notify(message,error=false){ui.status=message;ui.warning=error&&lab.snapshot().mode==='guided';$('#toast').textContent=message;$('#toast').classList.toggle('error',error);$('#toast').classList.add('show');clearTimeout(toastTimer);toastTimer=setTimeout(()=>$('#toast').classList.remove('show'),2300);if(error)window.labSoundBus?.play(lab.snapshot().mode==='free'?'tap':'error');}
+ function call(method,...args){const before=lab.snapshot(),r=lab[method](...args);if(!r?.ok){notify(r?.reason||'操作未完成',true);render();return r;}ui.warning=false;
+   if(method==='weigh'){notify('质量已记录：'+args[0]+' g');$('#massInput').value='';}
+   if(method==='collect'){ui.view='tape';ui.selectedRecord=null;selectSegment(0);notify('纸带已取下，逐段测量');}
+   if(method==='readSegment'){$('#lengthInput').value='';if(ui.segment<5)selectSegment(ui.segment+1);notify('段长已记录');}
+   if(method==='save'){if(data.classList.contains('collapsed'))ui.unread++;window.labSoundBus?.play('record');notify(r.record.tapeId+'已保存，a='+r.record.a.toFixed(3)+' m/s²');}
+   if(method==='verifyComp')notify('点距均匀，补偿已确认');
+   if(method==='analyze'){ui.view='graph';setPanel(data,false);notify('两组图像已分别拟合');}
+   const after=lab.snapshot();if(after.step!==before.step){$('#checkmark').classList.add('active');clearTimeout(checkTimer);checkTimer=setTimeout(()=>$('#checkmark').classList.remove('active'),520);window.labSoundBus?.play('step');}
+   if(after.complete&&!before.complete){$('#doneMask').style.display='flex';$('.modal p').textContent='六条纸带形成了两组独立证据。两图的加速度均由你记录的六段长度计算。';window.labSoundBus?.play('complete');}
+   lastKey='';render();return r;
+ }
+ function setPanel(panel,collapsed){if(!collapsed&&stage.clientWidth<=720)(panel===control?data:control).classList.add('collapsed');panel.classList.toggle('collapsed',collapsed);if(panel===data&&!collapsed)ui.unread=0;syncPanels();}
+ function syncPanels(){[control,data].forEach((p,i)=>{const open=!p.classList.contains('collapsed');$(i?'#dataToggleBtn':'#controlToggleBtn').textContent=open?'收起':'展开';$(i?'#dataTab':'#experimentTab').classList.toggle('active',open);$(i?'#dataTab':'#experimentTab').setAttribute('aria-expanded',String(open));});$('#mobileTabs').classList.toggle('attached',!data.classList.contains('collapsed'));$('#dataToggleBtn').setAttribute('aria-expanded',String(!data.classList.contains('collapsed')));for(const id of ['#dataNotice','#mobileNotice']){$(id).hidden=!ui.unread;$(id).textContent=ui.unread;} }
+ function geometry(s=lab.snapshot()){
+   const width=svg.clientWidth<560?360:720,height=440,k=width<560?.48:1,boardLeft=width<560?48:75,boardRight=width-35,boardY=width<560?143:154;
+   const rad=s.theta*Math.PI/180,scale=Math.min((boardRight-boardLeft-90*k)/.9,(420-boardY-58*k)/.65);
+   const transform=(x,y)=>({x:boardLeft+(x-boardLeft)*Math.cos(rad)+(y-boardY)*Math.sin(rad),y:boardY-(x-boardLeft)*Math.sin(rad)+(y-boardY)*Math.cos(rad)});
+   const cart=transform(boardRight-87*k-s.position*scale,boardY-34*k),pulley=transform(boardLeft,boardY-13*k),r=21*k;
+   const eye={x:cart.x-34*k*Math.cos(rad),y:cart.y+34*k*Math.sin(rad)},tail={x:cart.x+34*k*Math.cos(rad),y:cart.y-34*k*Math.sin(rad)};
+   const tangent={x:pulley.x-r*Math.sin(rad),y:pulley.y-r*Math.cos(rad)},hook={x:pulley.x-r,y:pulley.y+42*k+s.position*scale};
+   const left={x:width*.27,y:158},right={x:width*.73,y:158},carHome={x:width*.22,y:292},hangerHome={x:width*.65,y:294};
+   const timer=transform(boardRight-25*k,boardY-34*k),power={x:width-70,y:width<560?242:250};
+   const terminals=[{x:power.x-20,y:power.y-15,r:4},{x:power.x+20,y:power.y-15,r:4},{x:timer.x-12*k,y:timer.y-25*k,r:4*k},{x:timer.x+10*k,y:timer.y-25*k,r:4*k}];
+   const b=s.balance,diff=(b.object==='cart'?s.M:b.object==='hanger'?s.m:0)-b.weights.reduce((v,on,i)=>v+(on?api.WEIGHTS[i]:0),0)-b.rider+b.nut,tilt=clamp(diff*.5,-12,12),ly=left.y+tilt,ry=right.y-tilt;
+   const placed=b.weights.map((on,i)=>on?i:-1).filter(i=>i>=0),balance={leftSurface:ly,rightSurface:ry,cartOrigin:ly-34*.7,hangerOrigin:ly-8*.8,weights:placed.map((index,n)=>({index,x:right.x-30+(n%4)*20,y:ry-8*.64-Math.floor(n/4)*27*.64,k:.64,covered:n+4<placed.length}))};
+   const legs=[boardLeft+25,boardRight-30].map(x=>transform(x,boardY+10)),compTape={x:width*.08,y:270,width:width*.72,scale:(width*.72-20)/(.2*.8+.5*api.compensation(3)*.8*.8),radius:1.5};
+   return {width,height,k,boardLeft,boardRight,boardY,scale,rad,cart,pulley,r,eye,tail,tangent,hook,left,right,carHome,hangerHome,timer,power,terminals,balance,legs,compTape,wedge:{x:width-65+s.theta*14,y:boardY+30},nut:{x:width/2+s.balance.nut*12,y:252},rider:{x:width/2-70+s.balance.rider*14,y:210},transform};
+ }
+ function cartGraphic(x,y,k=1,loads=[],name='cart',angle=0){return tool(name,`<g transform="translate(${x} ${y}) rotate(${-angle}) scale(${k})">${rect(-34,-19,68,34,'#3a9fbd','#acf1ff',7)}${path('M-20-14H22L30-2H-26','#bfeaff',2,'#1c5066')}${[-22,22].map(v=>circle(v,25,9,'#101923')+path(`M${v-6} 25h12m-6-6v12`,'#8ba5b6',1.4)).join('')}${loads.map((on,i)=>on?rect(-24+i*25,-32,22,12,'#bdc2c9','#f4e3bd',2)+text(-13+i*25,-23,'100',7,'#15242b'):'').join('')}</g>`,'拖动小车');}
+ function weightGraphic(name,x,y,value,scale=1,covered=false){return tool(name,`<g transform="translate(${x} ${y}) scale(${scale})">${rect(-15,-19,30,27,'#a2acb6','#f0dcc0',3)}${covered?'':path('M-6-19v-7h12v7','#d6dde5',3)}${text(0,0,value,10,'#142430')}</g>`,`${value} g砝码`);}
+ function hangerGraphic(name,x,y,value,k=1){return tool(name,`<g transform="translate(${x} ${y}) scale(${k})">${path('M0-15q-8-10 0-15q9 0 6 7','#dbe3ea',2.5)}${[0,1,2].map(i=>rect(-14,-12+i*7,28,6,'#a5aeb9','#e9e5d4',1)).join('')}${text(0,27,value+'g',12,'#efd38c')}</g>`,`${value} g悬码`);}
+ function renderBalance(s,g){
+   const b=s.balance,bs=lab.balanceState(),tilt=clamp(bs.diff*.5,-12,12),needle=clamp(bs.diff*2.5,-24,24),ly=g.balance.leftSurface,ry=g.balance.rightSurface,w=g.width,compact=w<560;
+   let h=path(`M${w/2} 88V190M${w/2-45} 193H${w/2+45}`,'#6d9ba5',9)+path(`M${g.left.x} ${ly-35}L${w/2} 120L${g.right.x} ${ry-35}`,'#a9c4c9',6);
+   h+=path(`M${g.left.x} ${ly-35}V${ly}M${g.right.x} ${ry-35}V${ry}`,'#8ab0bc',3);
+   [g.left.x,g.right.x].forEach((x,i)=>{const y=i?ry:ly;h+=path(`M${x-48} ${y}Q${x} ${y+23} ${x+48} ${y}Z`,'#bdced3',2,'#486a78');});
+   h+=path(`M${w/2-25} 65H${w/2+25}M${w/2} 51V70`,'#a9c3ca',1)+`<path id="balanceNeedle" d="M${w/2} 118L${w/2-needle} 60" stroke="#ffd276" stroke-width="3" data-diff="${bs.diff}" data-tip-x="${w/2-needle}" fill="none"/>`+circle(w/2,120,6,'#e0ddd1');
+   h+=text(w/2,30,'托盘天平 · 量程1000 g · 分度1 g',compact?12:15)+text(g.left.x,ly+40,'左物',13)+text(g.right.x,ry+40,'右码',13);
+   h+=path(`M${w/2-70} 210H${w/2+70}`,'#dbc795',5);
+   for(let v=0;v<=10;v++)h+=path(`M${w/2-70+v*14} 210v${v%5===0?11:6}`,'#f2e7ca',1)+((v%5===0)?text(w/2-70+v*14,236,v,11):'');
+   h+=tool('rider',rect(g.rider.x-7,201,14,20,'#f5c565')+rect(g.rider.x-15,192,30,38,'transparent','none'),'拖动游码');
+   h+=path(`M${w/2-60} 252H${w/2+60}`,'#7598a8',3)+tool('nut',rect(g.nut.x-12,242,24,21,'#99b7bd')+rect(g.nut.x-18,235,36,36,'transparent','none'),'拖动平衡螺母')+text(w/2,280,'空载调零螺母',12);
+   h+=cartGraphic(b.object==='cart'?g.left.x:g.carHome.x,b.object==='cart'?g.balance.cartOrigin:g.carHome.y,.7,s.loads,'cart');
+   h+=hangerGraphic('hanger',b.object==='hanger'?g.left.x:g.hangerHome.x,b.object==='hanger'?g.balance.hangerOrigin:g.hangerHome.y,s.m,.8);
+   h+=text(g.carHome.x,326,'小车（含车上槽码）',compact?10:13)+text(g.hangerHome.x,326,'当前悬码',12);
+   api.WEIGHTS.forEach((v,i)=>{const q=g.balance.weights.find(q=>q.index===i),x=q?q.x:compact?45+(i%4)*89:56+i*86,y=q?q.y:compact?360+Math.floor(i/4)*54:373;h+=weightGraphic('weight-'+i,x,y,v,q?q.k:.9,q?.covered);});
+   $('#instrumentNote').textContent=`砝码 + 游码：${bs.right.toFixed(0)} g；${bs.balanced?'指针居中':'指针'+(bs.diff>0?'偏左':'偏右')}。拖物体回下方位置可取回。`;
+   return h;
+ }
+ function renderRig(s,g){
+   const {width:w,k,boardLeft:L,boardRight:R,boardY:Y,cart,pulley,r,eye,tail,tangent,hook,timer,power,terminals}=g;
+   const a=s.theta,boardEnd=g.transform(R,Y),rackY=365;
+   let h=g.legs.map(p=>path(`M${p.x} ${p.y}V420`,'#3e5663',7)).join('')+path(`M${L-22} 424H${R+15}`,'#3e5663',7);
+   h+=path(`M${w-105} ${Y+18}H${R}L${boardEnd.x} ${boardEnd.y+8}L${w-105} ${Y+18}Z`,'#dbb17c',2,'#926443')+tool('wedge',rect(g.wedge.x-16,Y+25,32,17,'#c39b68')+rect(g.wedge.x-22,Y+16,44,36,'transparent','none'),'拖动垫木改变倾角')+text(w-60,Y+58,s.theta.toFixed(2)+'°',13,'#e7cf9e');
+   h+=`<g transform="rotate(${-a} ${L} ${Y})">${rect(L,Y,R-L,10,'#b68d61','#dfbd92',1)}${path(`M${L+5} ${Y+1}H${R-2}`,'#f0d4a3',2)}</g>`;
+   h+=circle(pulley.x,pulley.y,r+1,'#2f4553')+circle(pulley.x,pulley.y,4,'#d5e4ed')+path(`M${pulley.x-r+3} ${pulley.y}H${pulley.x+r-3}M${pulley.x} ${pulley.y-r+3}V${pulley.y+r-3}`,'#7a99ad',2);
+   h+=`<g transform="translate(${timer.x} ${timer.y}) rotate(${-a})">${path(`M${-17*k} ${23*k}V${34*k}M${17*k} ${23*k}V${34*k}`,'#aec0c5',5*k)}${rect(-25*k,-27*k,50*k,50*k,'#869aa3','#bfd2d8')}${rect(-22*k,-4*k,44*k,8*k,'#111e28')}${text(0,-9*k,'50 Hz',10*k,'#f0f6fc')}</g>`;
+   h+=rect(power.x-35,power.y-20,70,42,'#233b4e','#87aebe')+text(power.x,power.y+10,'6V AC',12);
+   h+=path(`M${terminals[0].x} ${terminals[0].y}C${w-95} ${Y+89} ${w-65} ${Y-78} ${terminals[2].x} ${terminals[2].y}`,'#ef7c7c',2.5)+path(`M${terminals[1].x} ${terminals[1].y}C${w-12} ${Y+80} ${w-7} ${Y-72} ${terminals[3].x} ${terminals[3].y}`,'#83b7e5',2.5);
+   terminals.forEach((p,i)=>h+=circle(p.x,p.y,p.r,i%2?'#7ebcfa':'#fb9292','#d9e4ed'));
+   h+=tool('power',circle(power.x,power.y-4,10,s.power?'#4ce297':'#354e61')+rect(power.x-22,power.y-17,44,36,'transparent','none'),'点击电源开关');
+   if(s.tapeMounted){const end=g.transform(R+8,Y-34*k);h+=path(`M${tail.x} ${tail.y}L${end.x} ${end.y}`,'#e8d7ae',7*k);if(s.current)h+=s.current.points.filter((_,i)=>i%4===0).map(p=>{const v=g.transform(R-25*k-s.position*g.scale+p*g.scale,Y-34*k);return circle(v.x,v.y,1.1,'#18303b','none');}).join('');h+=`<g transform="translate(${timer.x} ${timer.y}) rotate(${-a})">${path(`M${-24*k} ${-5*k}H${24*k}M${-24*k} ${5*k}H${24*k}`,'#bed0d6',2*k)}</g>`;}
+   h+=cartGraphic(cart.x,cart.y,k,s.loads,'cart',a)+circle(eye.x,eye.y,3*k,'#d6e9f0')+circle(tail.x,tail.y,3*k,'#d6e9f0');
+   if((s.motion&&s.clock-s.motion.start>(s.motion.kind==='comp'?.6:1.0))||(!s.motion&&s.lastEvent==='caught'&&s.position>0)){h+=`<g transform="translate(${cart.x-48*k} ${cart.y-20*k}) scale(${k})">${path('M0 10V-18q4-5 8 0v19-27q4-4 8 0v27-21q4-4 8 0v21-14q4-4 8 0v30q-3 16-18 14H8q-9-4-12-14l-9-16q0-7 6-2Z','#f5d4b6',2,'#c7936b')}</g>`+text(cart.x,cart.y-64*k,s.motion?'伸手接车':'接住保持',11,'#e8c8a4');}
+   if(s.hangerPlace==='hook'){h+=path(`M${eye.x} ${eye.y}L${tangent.x} ${tangent.y}A${r} ${r} 0 0 0 ${pulley.x-r} ${pulley.y}V${hook.y}`,'#eddfc2',2)+hangerGraphic('hanger',hook.x,hook.y+29*k,s.m,k);}
+   else h+=path(`M${eye.x} ${eye.y}L${tangent.x} ${tangent.y}`,'#a8b8bd',1.5)+text(L+32,Y+83,'脱开牵引',11,'#b1c5d4');
+   h+=tool('paper',rect(w-91,310,69,20,s.tapeMounted?'#516e67':'#d7c49b')+path(`M${w-86} 315h56`,'#f3dfbd',2)+rect(w-96,303,80,35,'transparent','none'),'拖纸带到车尾')+text(w-56,349,'新纸带',12);
+   api.HANGERS.forEach((v,i)=>{const x=w<560?30+i*57:95+i*85;if(!(s.hanger===i&&s.hangerPlace==='hook'))h+=hangerGraphic('hanger-'+i,x,rackY,v,w<560?.7:.9);});
+   s.loads.forEach((on,i)=>{const x=on?cart.x+(-12+i*24)*k:w-110+i*50,y=on?cart.y-30*k:391;h+=tool('load-'+i,rect(x-13*k,y-12*k,26*k,13*k,'#c2c7cb','#e6dabf',2)+(on?rect(x-12*k,y-16*k,24*k,20*k,'transparent','none'):rect(x-18,y-20,36,32,'transparent','none'))+(on?'':text(x,422,'100g',12)),'拖动100 g槽码');});
+   const obs=s.compObservation;if(obs){const q=g.compTape;h+=rect(q.x,q.y,q.width,27,'#e3d5ad','#d6c498');obs.positions.forEach(p=>h+=`<circle data-comp-dot cx="${q.x+10+p*q.scale}" cy="284" r="${q.radius}" fill="#1e3641"/>`);h+=text(q.x+q.width/2,314,Math.abs(obs.a)<=.01?'补偿试带：点距均匀':obs.a<0?'补偿试带：点距减小':'补偿试带：点距增大',11,'#dbe6ee');}
+   $('#instrumentNote').textContent=`M=${s.M} g · m=${s.m} g · m/M=${(s.m/s.M).toFixed(3)}（≤0.05）${s.motion?' · 正在'+(s.motion.kind==='comp'?'观察轻推':'打点'):s.compensated?' · 已动态补偿':' · 待复核补偿'}。采样1.20 s后实验员接住；断电只停止打点。`;
+   return h;
+ }
+ function chosen(s){return ui.selectedRecord?s.records.find(r=>r.recordId===ui.selectedRecord):s.current;}
+ function selectSegment(i){ui.segment=clamp(i,0,5);ui.zero=4;const r=chosen(lab.snapshot());const len=r?(r.points[(ui.segment+1)*10]-r.points[ui.segment*10])*1000:10;ui.cursor=Math.max(0,len-2);$('#lengthInput').value='';}
+ function tapeGeometry(s,g){const r=chosen(s),len=r?(r.points[(ui.segment+1)*10]-r.points[ui.segment*10])*1000:0;const scale=g.width<560?2.7:5,start=30,zoomScale=g.width<560?24:40,zoomStart=Math.floor(len)-4,zoomX=g.width/2-4*zoomScale;return {r,len,scale,start,zoomScale,zoomStart,zoomX,zeroHandle:{x:start+ui.zero*scale,y:187},cursorHandle:{x:zoomX+(ui.cursor-zoomStart)*zoomScale,y:315},end:{x:zoomX+(len-zoomStart)*zoomScale,y:315}};}
+ function renderTape(s,g){
+   const q=tapeGeometry(s,g),{r,len,scale,start,zoomScale,zoomStart,zoomX}=q,w=g.width,screenScale=Math.max(.1,Math.min(svg.clientWidth/g.width,svg.clientHeight/440)),label=size=>size/screenScale;
+   if(!r?.collected){$('#instrumentNote').textContent='完成采样后断电，再取下纸带。';return rect(25,130,w-50,35,'#c5b89d')+text(w/2,204,'还没有可测纸带',18);}
+   let h=text(w/2,22,r.tapeId+' · A—G：6段位移',label(13));
+   h+=rect(20,43,w-40,27,'#d9cca9');const total=r.points[60],map=p=>25+p/total*(w-50);
+   r.points.forEach((p,i)=>{h+=circle(map(p),57,i%10===0?2.7:1,'#233f49','none');if(i%10===0)h+=text(map(p),i/10%2?104:86,String.fromCharCode(65+i/10),label(12),i/10===ui.segment?'#ffd475':'#d6e7ee');});
+   h+=text(w/2,126,'第'+(ui.segment+1)+'段 '+String.fromCharCode(65+ui.segment)+'—'+String.fromCharCode(66+ui.segment)+' · T=0.20 s',label(13),'#ffdb8a');
+   h+=rect(start-10,138,Math.min(w-start-5,Math.max(90,len*scale+28)),28,'#e3d4ad')+circle(start,152,3,'#29404a','none')+circle(start+len*scale,152,3,'#29404a','none');
+   h+=tool('ruler',rect(start+ui.zero*scale,176,w-45,47,'#e9dfc9')+rect(start+ui.zero*scale-13,171,27,58,'transparent','none'),'拖动尺零对齐本段起点');
+   for(let mm=0;mm*scale<w-54;mm++)h+=path(`M${start+(mm+ui.zero)*scale} 177v${mm%10===0?17:mm%5===0?12:7}`,'#2b424b',1)+(mm%(w<560?20:10)===0?text(start+(mm+ui.zero)*scale,214,mm,label(12),'#233b45'):'');
+   h+=text(w/2,248,'分度1 mm · 估读至0.1 mm',label(12));
+   h+=rect(8,268,w-16,113,'#162733','#537084')+rect(14,302,w-28,26,'#e1d4b0')+circle(zoomX+(len-zoomStart)*zoomScale,315,3,'#233a45','none')+rect(14,335,w-28,39,'#e9dfca');
+   for(let mm=Math.max(0,zoomStart-1);mm<=zoomStart+10;mm++){const x=zoomX+(mm+ui.zero-zoomStart)*zoomScale;if(x<16||x>w-16)continue;h+=path(`M${x} 336v${mm%5===0?15:9}`,'#2f4044',1.3)+text(x,367,mm,label(12),'#24383f');}
+   h+=tool('cursor',path(`M${q.cursorHandle.x} 280V375`,'#76d8fa',2)+path(`M${q.cursorHandle.x-7} 281l7 10 7-10Z`,'#8fe5ff',1,'#8fe5ff')+rect(q.cursorHandle.x-14,277,28,102,'transparent','none'),'拖动蓝色读数线对齐段末点，左右键微调0.1 mm');
+   h+=text(w/2,408,'已测 '+r.rawReadings.filter(Number.isFinite).length+' / 6 段'+(r.derived?' · a='+r.derived.a.toFixed(3)+' m/s²':''),label(13),'#9ee4bf');
+   $('#instrumentNote').textContent=ui.selectedRecord?'历史记录只读，条件与读数不会被当前操作改写。':'先拖尺零到左端点；在放大窗拖蓝线对准右端点，再以cm输入。';
+   return h;
+ }
+ function visibleAnalysis(s){return s.analysis&&['F','M'].every(series=>s.analysis[series].recordIds.every(id=>s.records.some(r=>r.recordId===id&&r.mode===s.mode)))?s.analysis:null;}
+ function graphRows(s,series){return s.records.filter(r=>r.mode===s.mode&&r.series===series&&r.valid&&Number.isFinite(r.a));}
+ function renderGraph(s,g){
+   const w=g.width,h=g.height,half=h/2,font=13,analysis=visibleAnalysis(s);let out='';
+   ['F','M'].forEach((series,i)=>{
+     const rows=graphRows(s,series),f=analysis?.[series],top=i*half,left=48,right=w-18,base=top+half-57,plotTop=top+43,plotH=base-plotTop;
+     const xs=rows.map(r=>series==='F'?r.m_g/1000*api.G:1000/r.M_g),ys=rows.map(r=>r.a);
+     const niceMax=v=>{const rough=v/3,unit=10**Math.floor(Math.log10(rough)),step=[1,2,2.5,5,10].find(n=>n*unit>=rough)*unit;return step*3;};
+     const xmax=niceMax(Math.max(...xs,series==='F'?.16:2.5)*1.08);
+     const lineValues=f?[f.intercept,f.slope*xmax+f.intercept]:[];
+     const ymax=niceMax(Math.max(...ys,...lineValues,.1)*1.06),ymin=Math.min(0,...ys,...lineValues)<0?-niceMax(Math.abs(Math.min(...ys,...lineValues))):0;
+     const x=v=>left+v/xmax*(right-left),y=v=>base-(v-ymin)/(ymax-ymin)*plotH;
+     out+=text(left,top+18,series==='F'?'固定 M · a—F':'固定 m · a—1/M',14,'#9bd3ff','start');
+     out+=text(left,top+36,'a / (m/s²)',font,'#d6e8f0','start');
+     out+=`<defs><clipPath id="plot-${series}"><rect x="${left}" y="${plotTop}" width="${right-left}" height="${plotH}"/></clipPath></defs>`;
+     out+=path(`M${left} ${plotTop}V${base}H${right}`,'#93aab8',1.5);
+     for(let j=0;j<=3;j++){
+       const xv=xmax*j/3,yv=ymin+(ymax-ymin)*j/3;
+       out+=path(`M${left} ${y(yv)}H${right}`,'#354959',.7);
+       out+=text(x(xv),base+17,xv.toFixed(series==='F'?2:1),font)+text(left-6,y(yv)+4,yv.toFixed(2),font,'#bbd0db','end');
+     }
+     out+=text(right,base+37,series==='F'?'F ≈ mg / N':'1/M / kg⁻¹',font,'#d6e8f0','end');
+     out+=`<g clip-path="url(#plot-${series})">`;
+     if(f)out+=`<path data-fit-line="${series}" d="M${x(0)} ${y(f.intercept)}L${x(xmax)} ${y(f.slope*xmax+f.intercept)}" stroke="#57d8ad" stroke-width="2" fill="none"/>`;
+     rows.forEach((r,j)=>{out+=`<circle data-graph-record="${r.recordId}" cx="${x(xs[j])}" cy="${y(ys[j])}" r="4" fill="${r.compensationVerified?'#ffd16e':'#ff9f80'}" stroke="#fff1c6"><title>${r.recordId}：M=${r.M_g} g，m=${r.m_g} g，a=${r.a.toFixed(3)} m/s²</title></circle>`;});
+     out+='</g>';
+     if(!rows.length)out+=text((left+right)/2,(plotTop+base)/2,'测得数据后，散点逐个出现',font,'#a7bdcb');
+     out+=text(left,top+half-4,f?`斜率 ${f.slope.toFixed(3)} ${series==='F'?'kg⁻¹':'N'} · 截距 ${f.intercept.toFixed(3)}`:`${rows.length}条记录 · ${new Set(xs).size}/3种条件`,font,f?'#e6d498':'#c5d8e7','start');
+   });
+   $('#instrumentNote').textContent=analysis?'绿线为实测拟合；实验面板内可比较斜率与预期值。':'黄点来自已保存读数。补齐两组条件后点击“分别拟合两图”，再比较斜率与截距。';
+   return out;
+ }
+ function renderCalculations(s){
+   const r=chosen(s),d=r?.derived,box=$('#calculationResult');
+   box.hidden=ui.view!=='tape'||!d;
+   if(!box.hidden){
+     const v=r.rawReadings,parts=[d.a1,d.a2,d.a3],front=v.slice(0,3).reduce((a,b)=>a+b,0),back=v.slice(3).reduce((a,b)=>a+b,0);
+     box.innerHTML=`<b>${r.tapeId} · 逐差计算</b><p>每段 T=${r.T.toFixed(2)} s；1 cm = 0.01 m。</p>`+parts.map((a,i)=>`<p class="formula">a${i+1} = (${v[i+3].toFixed(2)} − ${v[i].toFixed(2)}) × 0.01 ÷ (3 × ${r.T.toFixed(2)}²)<br>= ${a.toFixed(3)} m/s²</p>`).join('')+`<p><b>平均 a = ${d.a.toFixed(3)} m/s²</b><br>也可用 (${back.toFixed(2)} − ${front.toFixed(2)}) × 0.01 ÷ (9 × ${r.T.toFixed(2)}²)。</p><p>以上均由这条纸带的六段确认读数计算。</p>`;
+   }
+   const result=$('#graphResult'),analysis=visibleAnalysis(s);result.hidden=ui.view!=='graph'||!analysis;
+   if(!result.hidden)result.innerHTML=['F','M'].map(series=>{
+     const f=analysis[series],row=s.records.find(r=>r.recordId===f.recordIds[0]),fixed=series==='F'?`M=${row.M_g} g`:`m=${row.m_g} g`,expected=series==='F'?1000/row.M_g:row.m_g/1000*api.G,unit=series==='F'?'kg⁻¹':'N';
+     return `<article><b>${series==='F'?'a—F':'a—1/M'}：固定 ${fixed}</b><p>实测斜率 ${f.slope.toFixed(3)} ${unit}<br>近似模型预期 ${series==='F'?'1/M':'mg'}=${expected.toFixed(3)} ${unit}<br>实测截距 ${f.intercept.toFixed(4)} m/s²</p></article>`;
+   }).join('')+'<p>两组斜率的单位不同，不能直接比较数值。结合散点、斜率和截距判断比例关系；拟合保留了读数误差。</p>';
+   const progress=$('#trialProgress');progress.hidden=s.mode!=='guided'||s.step<2;
+   if(!progress.hidden)progress.innerHTML=['F','M'].map(series=>{
+     const rows=graphRows(s,series),values=series==='F'?[8,12,16]:[400,500,600],key=series==='F'?'m_g':'M_g';
+     return `<p>${series==='F'?'固定M=400 g，悬码':'固定m=16 g，车总质量'}：<br>`+values.map(value=>`${rows.some(r=>Math.abs(r[key]-value)<=.5)?'✓':'○'} ${value} g`).join('　')+'</p>';
+   }).join('');
+ }
+ function render(){
+   const s=lab.snapshot(),g=geometry(s),graph=ui.view==='graph',drawing=graph?{width:Math.max(1,svg.clientWidth),height:Math.max(1,svg.clientHeight)}:g;svg.setAttribute('viewBox',`0 0 ${drawing.width} ${graph?drawing.height:440}`);
+   if(!s.complete||s.mode==='free')$('#doneMask').style.display='none';
+   $('#taskStep').textContent=`关卡 ${s.step+1} / 5`;$('#taskText').textContent=tasks[s.step][0];$('#taskHint').textContent=tasks[s.step][1];$('#taskCard').classList.toggle('free-mode',s.mode==='free');$('#taskCard').dataset.mode=s.mode==='free'?'free':'challenge';
+   $('#dots').innerHTML=tasks.map((_,i)=>`<span class="dot ${s.complete||i<s.step?'done':i===s.step?(ui.warning?'warning':'active'):''}"></span>`).join('');
+   $('#modeTag').textContent=ui.auto?(ui.paused?'演示模式 · 已暂停':'演示模式 · 自动运行'):s.mode==='free'?'自由模式 · 自主探索':s.complete?'闯关模式 · 已通关':`闯关模式 · 关卡 ${s.step+1}/5`;
+   $('#statusTag').textContent='状态：'+(ui.paused?'演示已暂停':s.motion?(s.motion.kind==='comp'?'轻推观察中':'采样中'):ui.status);
+   $('#resetBtn').textContent=ui.auto?(ui.paused?'继续演示':'暂停演示'):s.mode==='free'?'重置操作':'重置关卡';$('#autoDemoBtn').textContent=ui.auto?'退出演示':'演示模式';$('#autoDemoBtn').disabled=s.mode==='free';$('#freeBtn').disabled=ui.auto;$('#freeBtn').textContent=s.mode==='free'?'退出自由模式':'自由模式';
+   $('#hintPop').textContent=texts[s.step];$('#hintLamp').setAttribute('aria-expanded',String($('#hintPop').classList.contains('open')));
+   all('[data-view]').forEach(b=>b.classList.toggle('selected',b.dataset.view===ui.view));
+   $('#sceneCaption').textContent=ui.view==='balance'?'拖物体与砝码入盘 · 拖游码微调':ui.view==='rig'?(s.mode==='free'?(s.exploreSeries==='F'?'a—F分组：保持车总质量M不变':'a—1/M分组：保持悬码质量m不变'):s.step>=3?'保持m=16 g，改变车总质量':'车总质量M包括车上槽码'):ui.view==='tape'?'每10个周期取点，中间9点；读六段长度':'原始记录 → 六段逐差 → 两组图';
+   const key=JSON.stringify([s,ui.view,ui.segment,ui.zero,ui.cursor,ui.selectedRecord,ui.drag&&{tool:ui.drag.tool,x:ui.drag.x,y:ui.drag.y},g.width,drawing.width,drawing.height]);
+   if(key!==lastKey){lastKey=key;svg.innerHTML=ui.view==='balance'?renderBalance(s,g):ui.view==='rig'?renderRig(s,g):ui.view==='tape'?renderTape(s,g):renderGraph(s,drawing);
+     if(ui.drag&&!['nut','rider','wedge','ruler','cursor'].includes(ui.drag.tool))svg.innerHTML+=circle(ui.drag.x,ui.drag.y,17,'#97dbf855','#b7f0ff');}
+   const tape=ui.view==='tape',balance=ui.view==='balance',rig=ui.view==='rig';
+   $('#freeSeriesBtn').hidden=s.mode!=='free';$('#freeSeriesBtn').textContent='探索分组：'+(s.exploreSeries==='F'?'a—F（点击切换）':'a—1/M（点击切换）');
+   $('#massForm').hidden=!balance;$('#lengthForm').hidden=!tape||!!ui.selectedRecord||!s.current?.collected;$('#lengthLabel').textContent=`第${ui.segment+1}段 / cm（两位小数）`;$('#tapeActions').hidden=!tape;
+   $('#pushBtn').hidden=!rig;$('#compBtn').hidden=!rig;$('#runBtn').hidden=!rig;$('#collectBtn').hidden=!rig;$('#saveBtn').hidden=!tape||!!ui.selectedRecord;$('#analyzeBtn').hidden=ui.view!=='graph';
+   all(':is(#experimentActions,#newtonBenchControls) :is(button,input)').forEach(b=>b.disabled=ui.auto&&!ui.internal);
+   const records=s.records.filter(r=>r.mode===s.mode);$('#records').innerHTML=records.length?records.map(r=>`<article class="record-card"><b>${r.recordId} · ${r.tapeId} · ${r.series==='F'?'a—F':'a—1/M'}</b><div class="record-grid"><span>M=${r.M_g} g</span><span>m=${r.m_g} g</span><span>θ=${r.theta.toFixed(2)}°</span><span>T=${r.T.toFixed(2)} s</span><span>a=${r.a.toFixed(3)} m/s²</span><span>${r.compensationVerified?'已补偿':'未补偿'}</span></div><div class="muted">六段 / cm：${r.rawReadings.map(v=>v.toFixed(2)).join('、')}</div><div class="muted">a₁=${r.a1.toFixed(3)}；a₂=${r.a2.toFixed(3)}；a₃=${r.a3.toFixed(3)}</div><button data-review="${r.recordId}">查看纸带</button> <button data-delete="${r.recordId}">删除</button></article>`).join(''):'<div class="empty">暂无记录。</div>';
+   renderCalculations(s);syncPanels();
+ }
+ function local(e){const p=svg.createSVGPoint();p.x=e.clientX;p.y=e.clientY;return p.matrixTransform(svg.getScreenCTM().inverse());}
+ function pointerStart(e){if(ui.auto&&!ui.internal)return;const visible=document.elementFromPoint(e.clientX,e.clientY);if(!visible||!svg.contains(visible))return;const t=visible.closest('[data-tool]');ui.pointerHit={nativeTarget:e.target.tagName,visibleTarget:visible.tagName,tool:t?.dataset.tool||null,x:e.clientX,y:e.clientY,pointerType:e.pointerType};if(!t){if(e.pointerType==='touch'&&!ui.drag){ui.pan={id:e.pointerId,y:e.clientY,scrollY:window.scrollY};svg.setPointerCapture(e.pointerId);e.preventDefault();}return;}if(ui.drag||ui.pan)return;const p=local(e);ui.drag={tool:t.dataset.tool,id:e.pointerId,startX:p.x,startY:p.y,x:p.x,y:p.y,before:lab.snapshot(),view:{zero:ui.zero,cursor:ui.cursor}};if(e.isTrusted)svg.setPointerCapture(e.pointerId);e.preventDefault();}
+ function pointerMove(e){if(ui.pan?.id===e.pointerId){window.scrollTo({top:ui.pan.scrollY+ui.pan.y-e.clientY,behavior:'instant'});e.preventDefault();return;}const d=ui.drag;if(!d||d.id!==e.pointerId)return;const p=local(e),s=lab.snapshot(),g=geometry(s);d.x=clamp(p.x,0,g.width);d.y=clamp(p.y,0,440);
+   if(d.tool==='rider')lab.setRider(clamp((p.x-g.width/2+70)/14,0,10));
+   if(d.tool==='nut')lab.setNut(clamp((p.x-g.width/2)/12,-5,5));
+   if(d.tool==='wedge'){let theta=clamp((p.x-g.width+65)/14,0,3);if(Math.abs(theta-1)<.08)theta=1;lab.setTheta(theta);}
+   if(d.tool==='ruler'){const q=tapeGeometry(s,g);ui.zero=clamp(d.view.zero+(p.x-d.startX)/q.scale,-4,10);if(Math.abs(ui.zero)<.1)ui.zero=0;}
+   if(d.tool==='cursor'){const q=tapeGeometry(s,g);ui.cursor=Math.round(clamp(q.zoomStart+(p.x-q.zoomX)/q.zoomScale,0,150)*10)/10;}
+   lastKey='';render();e.preventDefault();
+ }
+ function pointerEnd(e,cancel=false){if(ui.pan?.id===e.pointerId){ui.pan=null;if(svg.hasPointerCapture(e.pointerId))svg.releasePointerCapture(e.pointerId);return;}const d=ui.drag;if(!d||d.id!==e.pointerId)return;const p=local(e),s=lab.snapshot(),g=geometry(s);ui.drag=null;if(svg.hasPointerCapture(e.pointerId))svg.releasePointerCapture(e.pointerId);
+   if(cancel){lab.restore(d.before);ui.zero=d.view.zero;ui.cursor=d.view.cursor;lastKey='';render();requestAnimationFrame(resize);return;}
+   const near=(a,b,r)=>Math.hypot(a.x-b.x,a.y-b.y)<r;
+   if(ui.view==='balance'){
+     if(d.tool==='cart'||d.tool==='hanger'){const on=near(p,g.left,65);call('putObject',d.tool,on);}
+     if(d.tool.startsWith('weight-'))call('setWeight',+d.tool.split('-')[1],near(p,g.right,65));
+   }else if(ui.view==='rig'){
+     if(d.tool==='cart')call('moveCart',clamp((g.boardRight-87*g.k-p.x)/g.scale,0,.65));
+     if(d.tool==='paper'){if(near(p,g.tail,55))call('attachTape');else notify('把纸带端拖到小车尾夹',true);}
+     if(d.tool==='power')call('setPower',!s.power);
+     if(d.tool==='hanger'||d.tool.startsWith('hanger-')){const i=d.tool==='hanger'?s.hanger:+d.tool.split('-')[1];call('selectHanger',i,near(p,g.hook,65)?'hook':'rack');}
+     if(d.tool.startsWith('load-'))call('setLoad',+d.tool.split('-')[1],near(p,g.cart,50));
+   }
+   if(['nut','rider','wedge'].includes(d.tool))ui.status=d.tool==='wedge'?'垫木已移动，请通电轻推复核':'对照刻度与指针读数';lastKey='';render();requestAnimationFrame(resize);
+ }
+ svg.addEventListener('pointerdown',pointerStart);svg.addEventListener('pointermove',pointerMove);svg.addEventListener('pointerup',e=>pointerEnd(e));svg.addEventListener('pointercancel',e=>pointerEnd(e,true));
+ svg.addEventListener('keydown',e=>{if(ui.auto)return;const toolName=e.target.closest('[data-tool]')?.dataset.tool;if(toolName==='cursor'&&['ArrowLeft','ArrowRight'].includes(e.key)){ui.cursor=clamp(Math.round((ui.cursor+(e.key==='ArrowRight'?.1:-.1))*10)/10,0,150);e.preventDefault();render();}});
+ function switchView(v){ui.view=v;ui.selectedRecord=null;lastKey='';render();}
+ all('[data-view]').forEach(b=>b.addEventListener('click',()=>{if(!ui.auto||ui.internal)switchView(b.dataset.view);}));
+ const bind=(id,fn)=>$(id).addEventListener('click',()=>{if(!ui.auto||ui.internal)fn();});
+ bind('#pushBtn',()=>call('push'));bind('#compBtn',()=>call('verifyComp'));bind('#runBtn',()=>call('release'));bind('#collectBtn',()=>call('collect'));bind('#saveBtn',()=>call('save'));bind('#analyzeBtn',()=>call('analyze'));
+ bind('#freeSeriesBtn',()=>call('setSeries',lab.snapshot().exploreSeries==='F'?'M':'F'));
+ $('#massForm').addEventListener('submit',e=>{e.preventDefault();if(!ui.auto||ui.internal)call('weigh',$('#massInput').value===''?NaN:Number($('#massInput').value));});
+ $('#lengthInput').addEventListener('input',()=>{if((!ui.auto||ui.internal)&&!ui.selectedRecord&&lab.snapshot().current?.collected){lab.invalidateReading(ui.segment);lastKey='';render();}});
+ $('#lengthForm').addEventListener('submit',e=>{e.preventDefault();if(!ui.auto||ui.internal)call('readSegment',ui.segment,$('#lengthInput').value===''?NaN:Number($('#lengthInput').value),ui.zero,ui.cursor);});
+ bind('#previousSegment',()=>{selectSegment(ui.segment-1);render();});bind('#nextSegment',()=>{selectSegment(ui.segment+1);render();});
+ $('#records').addEventListener('click',e=>{if(ui.auto)return;const r=e.target.closest('[data-review]'),d=e.target.closest('[data-delete]');if(r){ui.selectedRecord=r.dataset.review;ui.view='tape';selectSegment(0);setPanel(data,true);render();}if(d)call('removeRecord',d.dataset.delete);});
+ for(const id of ['#dataToggleBtn','#dataTab'])$(id).addEventListener('click',()=>setPanel(data,!data.classList.contains('collapsed')));
+ $('#dataSheetCloseBtn').onclick=()=>setPanel(data,true);$('#okBtn').onclick=()=>{$('#doneMask').style.display='none';};
+ function captureForm(){return Object.fromEntries(['massInput','lengthInput'].map(id=>{const el=$('#'+id);return [id,{value:el.value,start:el.selectionStart,end:el.selectionEnd,direction:el.selectionDirection,focused:document.activeElement===el,scrollLeft:el.scrollLeft}];}));}
+ function restoreForm(forms){for(const [id,v] of Object.entries(forms||{})){const el=$('#'+id);el.value=v.value;if(v.start!==null&&v.start!==undefined)el.setSelectionRange(v.start,v.end,v.direction);if(v.focused)el.focus({preventScroll:true});el.scrollLeft=v.scrollLeft;}}
+ function captureView(){const detail={value:[]};document.dispatchEvent(new CustomEvent('newton:capture-panels',{detail}));return {forms:captureForm(),view:ui.view,segment:ui.segment,zero:ui.zero,cursor:ui.cursor,selectedRecord:ui.selectedRecord,unread:ui.unread,status:ui.status,warning:ui.warning,hintOpen:Boolean($('#currentTaskHint:not([hidden])')),done:$('#doneMask').style.display,panelAnchors:detail.value,panels:[control,data].map(p=>({collapsed:p.classList.contains('collapsed'),style:p.getAttribute('style'),left:p.style.getPropertyValue('--codex-panel-left'),top:p.style.getPropertyValue('--codex-panel-top')}))};}
+ function restoreView(v){Object.assign(ui,{view:v.view,segment:v.segment,zero:v.zero,cursor:v.cursor,selectedRecord:v.selectedRecord,unread:v.unread,status:v.status,warning:v.warning,drag:null});if($('#currentTaskHint')&&Boolean($('#currentTaskHint:not([hidden])'))!==v.hintOpen)$('#hintLamp').click();$('#doneMask').style.display=v.done;v.panels.forEach((p,i)=>{const el=i?data:control;el.classList.toggle('collapsed',p.collapsed);if(p.style!==null)el.setAttribute('style',p.style);});document.dispatchEvent(new CustomEvent('newton:restore-panels',{detail:{value:v.panelAnchors}}));lastKey='';lastWall=performance.now();render();restoreForm(v.forms);}
+ function reset(){ui.token++;ui.auto=false;ui.paused=false;ui.drag=null;ui.pan=null;ui.entry=null;ui.autoDiagnostics={buttonHits:0,dragHits:0,last:null};lab.reset();Object.assign(ui,{view:'balance',segment:0,zero:4,cursor:0,selectedRecord:null,unread:0,warning:false,status:'先空载调零'});$('#doneMask').style.display='none';if($('#currentTaskHint:not([hidden])'))$('#hintLamp').click();$('#demoCursor').hidden=true;clearTimeout(checkTimer);$('#checkmark').classList.remove('active');setPanel(control,true);setPanel(data,true);lastWall=performance.now();lastKey='';render();}
+ $('#freeBtn').addEventListener('pointerdown',()=>{if(lab.snapshot().mode==='guided')ui.entryView=captureView();});
+ $('#freeBtn').onclick=()=>{if(ui.auto)return;const s=lab.snapshot();if(s.mode==='guided'){ui.entry={model:s,view:ui.entryView||captureView()};ui.entryView=null;lab.restore(s,'free');ui.status='自由探索';$('#doneMask').style.display='none';}else{ui.freeArchive.push(...s.records.filter(r=>r.mode==='free'));const entry=ui.entry;lab.restore(entry.model,'guided');restoreView(entry.view);ui.entry=null;}lastWall=performance.now();lastKey='';render();};
+ $('#resetBtn').onclick=()=>{if(ui.auto){ui.paused=!ui.paused;lastWall=performance.now();window.labSoundBus?.stopAll?.();render();return;}if(lab.snapshot().mode==='free'&&ui.entry){lab.restore(ui.entry.model,'free');restoreView(ui.entry.view);$('#doneMask').style.display='none';ui.warning=false;ui.status='自由探索';render();return;}reset();};
+ function resize(){
+   if(ui.drag||ui.pan)return;
+   const sr=stage.getBoundingClientRect(),hud=$('#hud').getBoundingClientRect();
+   const top=Math.ceil(hud.bottom-sr.top+10);
+   if(area.style.top!==top+'px')area.style.top=top+'px';
+   lastKey='';render();
+ }
+ let resizeTimer;window.addEventListener('resize',()=>{clearTimeout(resizeTimer);resizeTimer=setTimeout(resize,120);});window.addEventListener('orientationchange',()=>{clearTimeout(resizeTimer);resizeTimer=setTimeout(resize,120);});
+ const hudObserver=new ResizeObserver(()=>{clearTimeout(resizeTimer);resizeTimer=setTimeout(resize,60);});hudObserver.observe($('#hud'));hudObserver.observe(svg);
+ function frame(now){const dt=Math.min((now-lastWall)/1000,.04);lastWall=now;if(!(ui.auto&&ui.paused)&&!document.hidden){const s=lab.snapshot();if(s.motion){lab.advance(dt);lastKey='';render();}}raf=requestAnimationFrame(frame);}
+ document.addEventListener('visibilitychange',()=>{lastWall=performance.now();if(document.hidden&&ui.auto){ui.paused=true;render();}});window.addEventListener('pagehide',()=>{ui.token++;cancelAnimationFrame(raf);clearTimeout(toastTimer);clearTimeout(checkTimer);});
+ // Review-only interface. Mutating model and demo internals are deliberately not exposed.
+ window.NewtonSecondReview=Object.freeze({snapshot:()=>({model:lab.snapshot(),view:captureView(),auto:{running:ui.auto,paused:ui.paused,diagnostics:clone(ui.autoDiagnostics||null)},pointerHit:clone(ui.pointerHit||null),drag:ui.drag?{tool:ui.drag.tool,x:ui.drag.x,y:ui.drag.y}:null}),geometry:()=>{const s=lab.snapshot(),g=geometry(s);return {...g,transform:undefined,tape:tapeGeometry(s,g)};}});
+ reset();requestAnimationFrame(resize);raf=requestAnimationFrame(frame);
+ function checkpoint(token){if(token!==ui.token||!ui.auto)throw Error('AUTO_CANCELLED');}
+ async function wait(ms,token){let left=ms;while(left>0){checkpoint(token);await new Promise(resolve=>setTimeout(resolve,16));if(!ui.paused)left-=16;}checkpoint(token);}
+ function pointClient(p){const v=svg.createSVGPoint();v.x=p.x;v.y=p.y;return v.matrixTransform(svg.getScreenCTM());}
+ function cursorAt(p){const sr=$('#playfield').getBoundingClientRect();$('#demoCursor').hidden=false;$('#demoCursor').style.left=p.x-sr.left+'px';$('#demoCursor').style.top=p.y-sr.top+'px';ui.cursorPoint={x:p.x,y:p.y};}
+ function internal(fn){ui.internal=true;try{return fn();}finally{ui.internal=false;}}
+ function autoDiagnostic(kind,name,from,target,hit){const b=svg.getBoundingClientRect(),s=lab.snapshot();const detail={kind,name,from:{x:from.x,y:from.y},target:target?{x:target.x,y:target.y}:null,hit:{tag:hit?.tagName||null,id:hit?.id||null,tool:hit?.closest('[data-tool]')?.dataset.tool||null},viewport:{width:innerWidth,height:innerHeight,scrollY},svg:{x:b.x,y:b.y,width:b.width,height:b.height,viewBox:svg.getAttribute('viewBox')},phase:{view:ui.view,step:s.step,records:s.records.length,points:s.current?.points.length||0,motion:s.motion?.kind||null}};ui.autoDiagnostics.last=detail;return detail;}
+ function autoToolPoint(name){const el=svg.querySelector(`[data-tool="${name}"]`);if(!el)throw Error('AUTO_TOOL_MISSING '+name);if(name==='power'){const g=geometry();return {el,point:pointClient({x:g.power.x,y:g.power.y-4})};}const b=el.getBoundingClientRect();return {el,point:{x:b.left+b.width/2,y:b.top+b.height/2}};}
+ async function demoButton(selector,token,value){checkpoint(token);let el=$(selector);if(!el)throw Error('AUTO_ELEMENT_MISSING '+selector);if(control.contains(el))await wait(AUTO_DEMO_TIMING.panelReveal,token);el.scrollIntoView({block:'nearest',inline:'nearest',behavior:'instant'});await wait(80,token);let b=el.getBoundingClientRect();cursorAt({x:b.left+b.width/2,y:b.top+b.height/2});await wait(AUTO_DEMO_TIMING.buttonAim,token);$('#demoCursor').classList.add('press');await wait(AUTO_DEMO_TIMING.cursorPress,token);
+   el=$(selector);el.scrollIntoView({block:'nearest',inline:'nearest',behavior:'instant'});await wait(32,token);el=$(selector);b=el.getBoundingClientRect();const from={x:b.left+b.width/2,y:b.top+b.height/2},hit=document.elementFromPoint(from.x,from.y),detail=autoDiagnostic('button',selector,from,null,hit);cursorAt(from);if(!b.width||!b.height||!(hit===el||el.contains(hit)))throw Error('AUTO_BUTTON_HIT_MISMATCH '+JSON.stringify(detail));ui.autoDiagnostics.buttonHits++;
+   internal(()=>{el.disabled=false;if(value!==undefined){el.value=value;el.dispatchEvent(new Event('input',{bubbles:true}));el.dispatchEvent(new Event('change',{bubbles:true}));}else el.click();});$('#demoCursor').classList.remove('press');await wait(AUTO_DEMO_TIMING.actionSettle||120,token);render();}
+ async function demoDrag(name,targetProvider,token){
+   checkpoint(token);await wait(320,token);svg.scrollIntoView({block:'center',behavior:'instant'});await wait(64,token);cursorAt(autoToolPoint(name).point);await wait(AUTO_DEMO_TIMING.cursorPress,token);
+   const from=autoToolPoint(name).point,target=targetProvider(geometry(),lab.snapshot()),hit=document.elementFromPoint(from.x,from.y),detail=autoDiagnostic('drag',name,from,target,hit);cursorAt(from);$('#demoCursor').classList.add('press');if(hit?.closest('[data-tool]')?.dataset.tool!==name)throw Error('AUTO_HIT_TARGET_MISMATCH '+JSON.stringify(detail));ui.autoDiagnostics.dragHits++;
+   const origin=local({clientX:from.x,clientY:from.y}),pointerId=91;internal(()=>hit.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true,clientX:from.x,clientY:from.y,pointerId,buttons:1})));const count=26;
+   for(let i=1;i<=count;i++){await wait(AUTO_DEMO_TIMING.actionMotion/count,token);const start=pointClient(origin),end=pointClient(targetProvider(geometry(),lab.snapshot())),p={x:start.x+(end.x-start.x)*i/count,y:start.y+(end.y-start.y)*i/count};cursorAt(p);internal(()=>svg.dispatchEvent(new PointerEvent('pointermove',{bubbles:true,clientX:p.x,clientY:p.y,pointerId,buttons:1})));}
+   const to=pointClient(targetProvider(geometry(),lab.snapshot()));cursorAt(to);internal(()=>svg.dispatchEvent(new PointerEvent('pointerup',{bubbles:true,clientX:to.x,clientY:to.y,pointerId,buttons:0})));$('#demoCursor').classList.remove('press');await wait(120,token);
+ }
+ async function demoView(view,token){await demoButton(`[data-view="${view}"]`,token);}
+ async function clearWeights(token){for(let i=0;i<lab.snapshot().balance.weights.length;i++)if(lab.snapshot().balance.weights[i])await demoDrag('weight-'+i,g=>({x:g.width<560?45+(i%4)*89:56+i*86,y:g.width<560?360+Math.floor(i/4)*54:373}),token);await demoDrag('rider',g=>({x:g.width/2-70,y:210}),token);}
+ async function demoWeigh(object,token){
+   await demoView('balance',token);await clearWeights(token);let s=lab.snapshot();
+   if(!s.balance.zeroed)await demoDrag('nut',g=>({x:g.width/2,y:252}),token);
+   await demoDrag(object,g=>g.left,token);s=lab.snapshot();
+   if(object==='cart'){for(let i=0;i<2;i++)await demoDrag('weight-'+i,g=>g.right,token);if(s.M>=500)await demoDrag('weight-2',g=>g.right,token);if(s.M>=600)await demoDrag('weight-3',g=>g.right,token);}
+   else{if(s.m>=10)await demoDrag('weight-4',g=>g.right,token);await demoDrag('rider',g=>({x:g.width/2-70+(s.m>=10?s.m-10:s.m)*14,y:210}),token);}
+   await wait(AUTO_DEMO_TIMING.observePrimary,token);await demoButton('#massInput',token,String(object==='cart'?s.M:s.m));await demoButton('#massForm button',token);if(!(object==='cart'?lab.snapshot().measuredM:lab.snapshot().measuredm))throw Error('AUTO_WEIGH_NOT_PERSISTED');
+   await demoDrag(object,g=>object==='cart'?g.carHome:g.hangerHome,token);await clearWeights(token);
+ }
+ async function power(on,token){if(lab.snapshot().power!==on)await demoDrag('power',g=>({x:g.power.x,y:g.power.y-4}),token);}
+ async function resetCart(token){await demoDrag('cart',g=>g.transform(g.boardRight-87*g.k,g.boardY-34*g.k),token);}
+ async function tapeOn(token){await demoDrag('paper',g=>g.tail,token);}
+ async function demoComp(token){await demoView('rig',token);await power(false,token);if(lab.snapshot().hangerPlace==='hook')await demoDrag('hanger',()=>({x:95,y:365}),token);await resetCart(token);await tapeOn(token);await demoDrag('wedge',g=>({x:g.width-51,y:g.boardY+30}),token);await power(true,token);await demoButton('#pushBtn',token);await wait(900+AUTO_DEMO_TIMING.observePrimary,token);await demoButton('#compBtn',token);if(!lab.snapshot().compensated)throw Error('AUTO_COMPENSATION_FAILED');await power(false,token);}
+ async function demoTrial(token){
+   await demoView('rig',token);await power(false,token);await resetCart(token);await tapeOn(token);const s=lab.snapshot();await demoDrag(s.hangerPlace==='hook'?'hanger':'hanger-'+s.hanger,g=>g.hook,token);await power(true,token);await demoButton('#runBtn',token);if(!lab.snapshot().motion)throw Error('AUTO_RELEASE_REJECTED');await wait(1300+AUTO_DEMO_TIMING.observePrimary,token);await power(false,token);await demoButton('#collectBtn',token);if(!lab.snapshot().current?.collected)throw Error('AUTO_TAPE_NOT_COLLECTED');
+   const before=lab.snapshot().records.length,run=lab.snapshot().current.runId;
+   for(let i=0;i<6;i++){await demoDrag('ruler',g=>{const q=tapeGeometry(lab.snapshot(),g),b=svg.querySelector('[data-tool="ruler"]').getBoundingClientRect(),p=local({clientX:b.left+b.width/2,clientY:b.top+b.height/2});return {x:p.x-ui.zero*q.scale,y:p.y};},token);await demoDrag('cursor',(g,s)=>tapeGeometry(s,g).end,token);await wait(AUTO_DEMO_TIMING.observePrimary,token);const reading=(Math.round(tapeGeometry(lab.snapshot(),geometry()).len*10)/100).toFixed(2);await demoButton('#lengthInput',token,reading);await demoButton('#lengthForm button',token);if(lab.snapshot().current.rawReadings[i]===null)throw Error('AUTO_SEGMENT_NOT_PERSISTED '+i);}
+   await demoButton('#saveBtn',token);const after=lab.snapshot();if(after.records.length!==before+1||after.records.at(-1).runId!==run||after.records.at(-1).tapeId!==after.current.tapeId)throw Error('AUTO_RECORD_NOT_PERSISTED');await wait(before===0?1800:AUTO_DEMO_TIMING.recordConfirm,token);
+ }
+ async function autoDemo(){
+   if(ui.auto){reset();notify('已退出演示');return;}if(lab.snapshot().mode==='free')return;
+   reset();ui.auto=true;ui.token++;const token=ui.token;render();
+   try{
+     await demoWeigh('cart',token);await demoWeigh('hanger',token);await demoComp(token);
+     for(let i=0;i<3;i++){if(i){await demoView('rig',token);await demoDrag('hanger-'+i,()=>({x:150,y:365}),token);await demoWeigh('hanger',token);}await demoTrial(token);}
+     await demoTrial(token);
+     for(let i=0;i<2;i++){await demoView('rig',token);await power(false,token);await demoDrag('load-'+i,g=>g.cart,token);await demoWeigh('cart',token);await demoComp(token);await demoTrial(token);}
+     await wait(AUTO_DEMO_TIMING.analysisLead,token);await demoView('graph',token);await demoButton('#analyzeBtn',token);if(!lab.snapshot().complete)throw Error('AUTO_NOT_COMPLETE');
+   }catch(error){if(error.message!=='AUTO_CANCELLED'){console.error('[NewtonSecond auto]',error);if(token===ui.token){ui.auto=false;ui.paused=false;notify('演示已停止：'+error.message,true);}}}
+   finally{if(token===ui.token){ui.auto=false;ui.paused=false;ui.internal=false;ui.drag=null;$('#demoCursor').hidden=true;lastWall=performance.now();render();}}
+ }
+ $('#autoDemoBtn').onclick=autoDemo;
+})();
+</script>
+  <script id="codex-theme-pilot-runtime">
+    (() => {
+      const themeKey = "xingnian.physics.theme";
+      const root = document.documentElement;
+      const button = document.getElementById("themeToggle");
+      if (!button) {
+        console.warn("[theme-pilot] theme toggle button was not found");
+        return;
+      }
+      const normalizeTheme = (value) => value === "light" ? "light" : "dark";
+      const stage = document.getElementById("stage");
+      if (stage) {
+        const activeTheme = normalizeTheme(root.dataset.theme);
+        try {
+          root.dataset.theme = "dark";
+          stage.style.setProperty("--theme-stage-ink", getComputedStyle(stage).color);
+        } finally {
+          root.dataset.theme = activeTheme;
+        }
+      }
+      const syncButton = (theme) => {
+        const lightEnabled = theme === "light";
+        const nextLabel = lightEnabled ? "切换到黑夜模式" : "切换到白天模式";
+        button.setAttribute("aria-pressed", String(lightEnabled));
+        button.setAttribute("aria-label", nextLabel);
+        button.title = nextLabel;
+      };
+      const applyTheme = (value, persist) => {
+        const theme = normalizeTheme(value);
+        root.dataset.theme = theme;
+        syncButton(theme);
+        if (persist) {
+          try {
+            localStorage.setItem(themeKey, theme);
+          } catch (error) {
+            console.warn("[theme-pilot] failed to save theme", error);
+          }
+        }
+      };
+      const isolateThemePointer = (event) => {
+        if (button.contains(event.target)) event.stopPropagation();
+      };
+      window.addEventListener("pointerdown", isolateThemePointer, true);
+      window.addEventListener("mousedown", isolateThemePointer, true);
+      window.addEventListener("touchstart", isolateThemePointer, { capture:true, passive:true });
+      window.addEventListener("click", (event) => {
+        if (!button.contains(event.target)) return;
+        event.stopPropagation();
+        applyTheme(root.dataset.theme === "light" ? "dark" : "light", true);
+      }, true);
+      window.addEventListener("storage", (event) => {
+        if (event.key === themeKey) applyTheme(event.newValue, false);
+      });
+      applyTheme(root.dataset.theme, false);
+    })();
+  </script>
+<script id="sharedDesktopPanelCoordinator">(()=>{const root=document.documentElement,stage=document.getElementById('stage');      const panelStandardVersion = "physics-middle-panel-v1";
+      const desktopBreakpoint = 720;
+      const panelWidth = 164;
+      const panelHeaderHeight = 44;
+      const panelSafe = 6;
+      const bodySafe = 8;
+      const panelBodyMinWidth = 280;
+      const panelBodyMaxWidth = 520;
+      const panelBodyMinAvailableWidth = 120;
+      const panelBodyMinHeight = 80;
+      const panelBodyMaxHeight = 420;
+      const panelBodyMinAvailableHeight = 64;
+      const panelHeaderSelector = "[data-drag-handle],.dock-header,.dockHead,.dock-head,.drawer-header,.drawer-head,.panelHead,.resultsHead";
+      const panelBodySelector = ".dock-body,.dockBody,.drawer-body,.panelBody,.resultsBody";
+      const panelVariants = [
+        {
+          kind:"dock",
+          panels:[
+            { id:"controlDock", toggleSelector:"#controlToggleBtn" },
+            { id:"dataDock", toggleSelector:"#dataToggleBtn" },
+          ],
+        },
+        {
+          kind:"drawer63",
+          panels:[
+            { id:"controlDrawer", toggleSelector:"[data-drawer=\"controlDrawer\"]" },
+            { id:"dataDrawer", toggleSelector:"[data-drawer=\"dataDrawer\"]" },
+          ],
+        },
+      ];
+      let desktopPanels = [];
+      let desktopActive = false;
+      let desktopInitialized = false;
+      let panelCoordinatorInstalled = false;
+      let panelMutationFrame = 0;
+      let panelResizeTimer = 0;
+      let panelToggleGeneration = 0;
+      let panelToggleTransaction = null;
+      let panelToggleFrame = 0;
+      let panelToggleTimer = 0;
+      let panelLastTransaction = null;
+      const panelToggleSettleMs = 280;
+      let mutationObserver = null;
+      let positionedParentObserver = null;
+      let resizeObserver = null;
+      let lifecycleObserver = null;
+      const panelCleanupCallbacks = [];
+
+      const clampPanelValue = (value, minimum, maximum) => Math.min(maximum, Math.max(minimum, value));
+      const getStageSize = () => {
+        if (!stage) return { width:0, height:0 };
+        const rect = stage.getBoundingClientRect();
+        return {
+          width:stage.clientWidth || rect.width,
+          height:stage.clientHeight || rect.height,
+        };
+      };
+      const desktopPanelMutationAllowed = () => {
+        if (!desktopActive) return false;
+        const { width } = getStageSize();
+        if (width && width <= desktopBreakpoint) {
+          syncDesktopPanelMode();
+          return false;
+        }
+        return true;
+      };
+      const resolveDesktopPanels = () => {
+        if (!stage) {
+          panelVariants.forEach((variant) => variant.panels.forEach((panel) => {
+            console.warn("[desktop-panels] stage was not found for panel", panel.id);
+          }));
+          return null;
+        }
+        const presentVariants = panelVariants.filter((variant) => variant.panels.some(({ id }) =>
+          document.querySelectorAll(`[id="${id}"]`).length > 0));
+        if (!presentVariants.length) {
+          panelVariants.forEach((variant) => variant.panels.forEach((panel) => {
+            console.warn("[desktop-panels] panel shell was not found", panel.id);
+          }));
+          return null;
+        }
+        if (presentVariants.length > 1) {
+          presentVariants.forEach((variant) => variant.panels.forEach((panel) => {
+            console.warn("[desktop-panels] ambiguous panel variant", panel.id);
+          }));
+          return null;
+        }
+        const variant = presentVariants[0];
+        let valid = true;
+        const panels = variant.panels.map((definition, index) => {
+          const panel = { id:definition.id };
+          const wrappers = Array.from(document.querySelectorAll(`[id="${definition.id}"]`));
+          const toggles = Array.from(document.querySelectorAll(definition.toggleSelector));
+          const wrapper = wrappers.length === 1 ? wrappers[0] : null;
+          const headerMatches = wrapper
+            ? Array.from(wrapper.children).filter((child) => child.matches(panelHeaderSelector))
+            : [];
+          const bodyMatches = wrapper
+            ? Array.from(wrapper.children).filter((child) => child.matches(panelBodySelector))
+            : [];
+          const toggle = toggles.length === 1 ? toggles[0] : null;
+          const issues = [];
+          if (!wrapper) issues.push(`wrapper count ${wrappers.length}`);
+          if (headerMatches.length !== 1) issues.push(`direct header count ${headerMatches.length}`);
+          if (bodyMatches.length !== 1) issues.push(`direct body count ${bodyMatches.length}`);
+          if (headerMatches[0] && headerMatches[0] === bodyMatches[0]) issues.push("header and body are the same element");
+          if (!toggle || !toggle.matches("button") || !wrapper?.contains(toggle)) {
+            issues.push(`contained toggle count ${toggles.length}`);
+          }
+          if (issues.length) {
+            valid = false;
+            console.warn("[desktop-panels] invalid panel", panel.id, issues.join(", "));
+            return null;
+          }
+          return {
+            id:definition.id,
+            kind:variant.kind,
+            index,
+            wrapper,
+            header:headerMatches[0],
+            body:bodyMatches[0],
+            toggle,
+            originalMoved:null,
+            anchor:null,
+            zIndex:index === 0 ? 36 : 30,
+            drag:null,
+            measureFrame:0,
+            measureRetried:false,
+            measureWarned:false,
+          };
+        });
+        return valid ? panels : null;
+      };
+      const panelIsOpen = (panel) => panel.kind === "dock"
+        ? !panel.wrapper.classList.contains("collapsed")
+        : panel.wrapper.classList.contains("open");
+      const setPanelOpen = (panel, open) => {
+        if (panel.kind === "dock") panel.wrapper.classList.toggle("collapsed", !open);
+        else panel.wrapper.classList.toggle("open", open);
+        panel.body.classList.toggle("collapsed", !open);
+      };
+      const setPanelDragging = (panel, dragging) => {
+        panel.wrapper.dataset.codexPanelDragging = dragging ? "1" : "0";
+      };
+      const getDefaultAnchors = () => {
+        const { width } = getStageSize();
+        const control = { x:Math.max(panelSafe, width - panelWidth - 12), y:58 };
+        return [control, document.documentElement.hasAttribute("data-middle-task-layout") ? control : { x:control.x, y:control.y + panelHeaderHeight + 10 }];
+      };
+      const applyAnchor = (panel, nextAnchor) => {
+        if (!desktopPanelMutationAllowed()) return false;
+        const { width, height } = getStageSize();
+        const maximumX = Math.max(panelSafe, width - panelWidth - panelSafe);
+        const maximumY = Math.max(panelSafe, height - panelHeaderHeight - panelSafe);
+        panel.anchor = {
+          x:clampPanelValue(nextAnchor.x, panelSafe, maximumX),
+          y:clampPanelValue(nextAnchor.y, panelSafe, maximumY),
+        };
+        const offsetParent = panel.wrapper.offsetParent;
+        const stageRect = stage.getBoundingClientRect();
+        const offsetParentRect = offsetParent?.getBoundingClientRect?.() || stageRect;
+        const containingBlockOffset = offsetParent && offsetParent !== stage ? {
+          x:offsetParentRect.left + offsetParent.clientLeft - stageRect.left - stage.clientLeft,
+          y:offsetParentRect.top + offsetParent.clientTop - stageRect.top - stage.clientTop,
+        } : { x:0, y:0 };
+        panel.wrapper.style.setProperty("--codex-panel-left", `${panel.anchor.x - containingBlockOffset.x}px`);
+        panel.wrapper.style.setProperty("--codex-panel-top", `${panel.anchor.y - containingBlockOffset.y}px`);
+        return true;
+      };
+      const fitAvailableDimension = (desired, available, minimum, maximum) => {
+        const safeAvailable = Math.max(0, available);
+        if (safeAvailable < minimum) return safeAvailable;
+        return clampPanelValue(Math.min(desired, safeAvailable), minimum, maximum);
+      };
+      const choosePanelPlacement = (panel) => {
+        const { width:stageWidth, height:stageHeight } = getStageSize();
+        const anchor = panel.anchor || { x:panelSafe, y:panelSafe };
+        const bodyRect = panel.body.getBoundingClientRect();
+        const measuredWidth = Math.max(panel.body.scrollWidth || 0, bodyRect.width || 0);
+        const measuredHeight = Math.max(panel.body.scrollHeight || 0, bodyRect.height || 0);
+        const open = panelIsOpen(panel);
+        if (open && (!measuredWidth || !measuredHeight)) return null;
+        const desiredWidth = clampPanelValue(
+          Math.max(measuredWidth, panelBodyMinWidth),
+          panelBodyMinWidth,
+          panelBodyMaxWidth,
+        );
+        const desiredHeight = clampPanelValue(
+          Math.max(measuredHeight, panelBodyMinHeight),
+          panelBodyMinHeight,
+          panelBodyMaxHeight,
+        );
+        const leftSpace = Math.max(0, anchor.x + panelWidth - bodySafe);
+        const rightSpace = Math.max(0, stageWidth - anchor.x - bodySafe);
+        const leftFits = leftSpace >= desiredWidth;
+        const rightFits = rightSpace >= desiredWidth;
+        let x;
+        if (leftFits && rightFits) x = "left";
+        else if (leftFits) x = "left";
+        else if (rightFits) x = "right";
+        else x = leftSpace >= rightSpace ? "left" : "right";
+        const availableWidth = x === "left" ? leftSpace : rightSpace;
+        const downSpace = Math.max(0, stageHeight - anchor.y - panelHeaderHeight - bodySafe);
+        const upSpace = Math.max(0, anchor.y - bodySafe);
+        const y = downSpace < desiredHeight && upSpace > downSpace ? "up" : "down";
+        const availableHeight = y === "up" ? upSpace : downSpace;
+        return {
+          x,
+          y,
+          width:fitAvailableDimension(desiredWidth, availableWidth, panelBodyMinAvailableWidth, panelBodyMaxWidth),
+          height:fitAvailableDimension(desiredHeight, availableHeight, panelBodyMinAvailableHeight, panelBodyMaxHeight),
+        };
+      };
+      const layoutPanel = (panel) => {
+        const placement = choosePanelPlacement(panel);
+        if (!placement) {
+          if (!panel.measureRetried) {
+            if (!panel.measureFrame) {
+              panel.measureFrame = requestAnimationFrame(() => {
+                panel.measureFrame = 0;
+                if (desktopActive && panel.wrapper.isConnected && panelIsOpen(panel)) {
+                  panel.measureRetried = true;
+                  layoutPanel(panel);
+                }
+              });
+            }
+            return;
+          }
+          if (!panel.measureWarned) {
+            panel.measureWarned = true;
+            console.warn("[desktop-panels] panel body measurement failed", panel.id);
+          }
+          return;
+        }
+        if (panel.measureFrame) cancelAnimationFrame(panel.measureFrame);
+        panel.measureFrame = 0;
+        panel.measureRetried = false;
+        panel.measureWarned = false;
+        panel.wrapper.dataset.codexPanelX = placement.x;
+        panel.wrapper.dataset.codexPanelY = placement.y;
+        panel.wrapper.style.setProperty("--codex-panel-body-width", `${Math.round(placement.width)}px`);
+        panel.wrapper.style.setProperty("--codex-panel-body-height", `${Math.round(placement.height)}px`);
+      };
+      const assertPanelManaged = (panel) => {
+        const { wrapper, header, body } = panel;
+        wrapper.dataset.codexDesktopPanel = "1";
+        header.dataset.codexPanelHeader = "1";
+        body.dataset.codexPanelBody = "1";
+        wrapper.dataset.codexPanelDragging = panel.drag?.active ? "1" : "0";
+        if (wrapper.dataset.moved !== "1") wrapper.dataset.moved = "1";
+      };
+      const syncPanel = (panel) => {
+        if (!desktopPanelMutationAllowed()) return;
+        assertPanelManaged(panel);
+        const defaults = getDefaultAnchors();
+        if (!applyAnchor(panel, panel.anchor || defaults[panel.index])) return;
+        applyPanelLayer(panel);
+        const open = panelIsOpen(panel);
+        panel.wrapper.dataset.codexPanelOpen = open ? "1" : "0";
+        panel.toggle.setAttribute("aria-expanded", open ? "true" : "false");
+        panel.toggle.textContent = open ? "收起" : "展开";
+        layoutPanel(panel);
+      };
+      const applyPanelLayer = (panel) => {
+        panel.wrapper.style.setProperty("--codex-panel-z", String(panel.zIndex));
+      };
+      const promotePanel = (panel) => {
+        if (!desktopActive) return;
+        desktopPanels.forEach((candidate) => {
+          candidate.zIndex = candidate === panel ? 36 : 30;
+          applyPanelLayer(candidate);
+        });
+      };
+      const preservePanelAudioUnlock = (panel) => {
+        const panelId = panel.id;
+        try {
+          const labAudio = window.labAudio;
+          if (!labAudio || labAudio.unlocked === true) return;
+          let result;
+          if (typeof labAudio.unlock === "function") result = labAudio.unlock();
+          else if (typeof labAudio.resume === "function") result = labAudio.resume();
+          else if (typeof labAudio.play === "function") result = labAudio.play("tap");
+          if (result && typeof result.catch === "function") {
+            result.catch((error) => {
+              console.warn("[desktop-panels] audio unlock failed for panel", panelId, error);
+            });
+          }
+        } catch (error) {
+          console.warn("[desktop-panels] audio unlock failed for panel", panelId, error);
+        }
+      };
+      const releasePanelPointer = (panel, pointerId) => {
+        try {
+          if (!panel.header.hasPointerCapture || panel.header.hasPointerCapture(pointerId)) {
+            panel.header.releasePointerCapture(pointerId);
+          }
+        } catch (error) {
+          console.warn("[desktop-panels] pointer release failed for panel", panel.id, error);
+        }
+      };
+      const cancelPanelDrag = (panel) => {
+        const drag = panel.drag;
+        if (!drag) {
+          if (desktopActive) setPanelDragging(panel, false);
+          return;
+        }
+        try {
+          releasePanelPointer(panel, drag.pointerId);
+        } finally {
+          panel.drag = null;
+          if (desktopActive) setPanelDragging(panel, false);
+        }
+      };
+      const bindPanelListener = (target, type, listener, options) => {
+        target.addEventListener(type, listener, options);
+        panelCleanupCallbacks.push(() => target.removeEventListener(type, listener, options));
+      };
+      const snapshotPanelToggleTransaction = (transaction, status) => transaction ? {
+        generation:transaction.generation,
+        sourceId:transaction.sourceId,
+        panelWasOpen:transaction.panelWasOpen,
+        peerWasOpen:transaction.peerWasOpen,
+        targets:{ ...transaction.targets },
+        applications:transaction.applications,
+        lastReason:transaction.lastReason,
+        status,
+      } : null;
+      const clearPanelToggleHandles = () => {
+        if (panelToggleFrame) cancelAnimationFrame(panelToggleFrame);
+        if (panelToggleTimer) clearTimeout(panelToggleTimer);
+        panelToggleFrame = 0;
+        panelToggleTimer = 0;
+      };
+      const cancelPanelToggleTransaction = (reason = "cancelled") => {
+        panelToggleGeneration += 1;
+        if (panelToggleTransaction) {
+          panelLastTransaction = snapshotPanelToggleTransaction(panelToggleTransaction, reason);
+        }
+        clearPanelToggleHandles();
+        panelToggleTransaction = null;
+        return panelToggleGeneration;
+      };
+      const applyPanelToggleTransaction = (generation, reason) => {
+        if (!desktopPanelMutationAllowed()) return false;
+        const transaction = panelToggleTransaction;
+        if (!transaction || transaction.generation !== generation || panelToggleGeneration !== generation) return false;
+        desktopPanels.forEach((candidate) => {
+          if (Object.prototype.hasOwnProperty.call(transaction.targets, candidate.id)) {
+            setPanelOpen(candidate, transaction.targets[candidate.id]);
+          }
+        });
+        desktopPanels.forEach(syncPanel);
+        transaction.applications += 1;
+        transaction.lastReason = reason;
+        return true;
+      };
+      const schedulePanelToggleTransaction = (generation, reason) => {
+        if (!desktopActive || !panelToggleTransaction || panelToggleTransaction.generation !== generation || panelToggleGeneration !== generation) return;
+        if (panelToggleFrame) return;
+        panelToggleFrame = requestAnimationFrame(() => {
+          panelToggleFrame = 0;
+          if (panelToggleGeneration !== generation || panelToggleTransaction?.generation !== generation) return;
+          applyPanelToggleTransaction(generation, reason);
+        });
+      };
+      const armPanelToggleTransaction = (generation) => {
+        panelToggleTimer = setTimeout(() => {
+          panelToggleTimer = 0;
+          if (panelToggleGeneration !== generation || panelToggleTransaction?.generation !== generation) return;
+          if (!applyPanelToggleTransaction(generation, "settle-expiry")) return;
+          panelLastTransaction = snapshotPanelToggleTransaction(
+            panelToggleTransaction,
+            panelToggleTransaction.commitStatus || "committed",
+          );
+          panelToggleTransaction = null;
+        }, panelToggleSettleMs);
+      };
+      const beginPanelToggleTransaction = (panel) => {
+        if (!desktopPanelMutationAllowed()) return null;
+        const previousTargets = panelToggleTransaction?.targets || null;
+        if (panelToggleTransaction) {
+          panelLastTransaction = snapshotPanelToggleTransaction(panelToggleTransaction, "superseded");
+        }
+        clearPanelToggleHandles();
+        const generation = ++panelToggleGeneration;
+        const peer = desktopPanels.find((candidate) => candidate !== panel) || null;
+        const panelWasOpen = previousTargets && Object.prototype.hasOwnProperty.call(previousTargets, panel.id)
+          ? previousTargets[panel.id]
+          : panelIsOpen(panel);
+        const peerWasOpen = peer && previousTargets && Object.prototype.hasOwnProperty.call(previousTargets, peer.id)
+          ? previousTargets[peer.id]
+          : peer ? panelIsOpen(peer) : false;
+        panelToggleTransaction = {
+          generation,
+          sourceId:panel.id,
+          panelWasOpen,
+          peerWasOpen,
+          targets:{
+            [panel.id]:!panelWasOpen,
+            ...(peer ? { [peer.id]:peerWasOpen } : {}),
+          },
+          applications:0,
+          lastReason:"captured",
+        };
+        armPanelToggleTransaction(generation);
+        return generation;
+      };
+      const beginPanelResetTransaction = () => {
+        if (!desktopPanelMutationAllowed()) return null;
+        if (panelToggleTransaction) {
+          panelLastTransaction = snapshotPanelToggleTransaction(panelToggleTransaction, "reset-requested");
+        }
+        clearPanelToggleHandles();
+        const generation = ++panelToggleGeneration;
+        const [panel, peer] = desktopPanels;
+        panelToggleTransaction = {
+          generation,
+          sourceId:"resetBtn",
+          panelWasOpen:panel ? panelIsOpen(panel) : false,
+          peerWasOpen:peer ? panelIsOpen(peer) : false,
+          targets:Object.fromEntries(desktopPanels.map((candidate) => [candidate.id, false])),
+          applications:0,
+          lastReason:"captured",
+          commitStatus:"reset-committed",
+        };
+        applyPanelToggleTransaction(generation, "reset-capture");
+        armPanelToggleTransaction(generation);
+        return generation;
+      };
+      const panelToggleDebugSnapshot = () => ({
+        generation:panelToggleGeneration,
+        settleMs:panelToggleSettleMs,
+        pending:Number(Boolean(panelToggleFrame)) + Number(Boolean(panelToggleTimer)),
+        active:desktopActive,
+        current:snapshotPanelToggleTransaction(panelToggleTransaction, "active"),
+        last:panelLastTransaction ? { ...panelLastTransaction, targets:{ ...panelLastTransaction.targets } } : null,
+      });
+      const bindPanelDrag = (panel) => {
+        const { wrapper, header, toggle } = panel;
+        const onWrapperPointerDown = (event) => {
+          if (!desktopActive) return;
+          if (toggle.contains(event.target)) wrapper.dataset.moved = "1";
+          promotePanel(panel);
+        };
+        const onWrapperClick = () => promotePanel(panel);
+        const onToggleClickCapture = () => {
+          if (!desktopActive) return;
+          beginPanelToggleTransaction(panel);
+        };
+        const onToggleClick = () => {
+          const generation = panelToggleTransaction?.generation;
+          if (!desktopActive || !generation || panelToggleTransaction.sourceId !== panel.id) return;
+          schedulePanelToggleTransaction(generation, "click-bubble");
+        };
+        const onHeaderPointerDown = (event) => {
+          if (!desktopActive || event.target.closest?.("button")) return;
+          if (event.button !== undefined && event.button !== 0) return;
+          preservePanelAudioUnlock(panel);
+          event.stopImmediatePropagation();
+          event.preventDefault();
+          const wrapperRect = wrapper.getBoundingClientRect();
+          panel.drag = {
+            pointerId:event.pointerId,
+            startX:event.clientX,
+            startY:event.clientY,
+            offsetX:event.clientX - wrapperRect.left,
+            offsetY:event.clientY - wrapperRect.top,
+            active:false,
+          };
+          promotePanel(panel);
+          try {
+            header.setPointerCapture(event.pointerId);
+          } catch (error) {
+            console.warn("[desktop-panels] pointer capture failed for panel", panel.id, error);
+            panel.drag = null;
+            setPanelDragging(panel, false);
+          }
+        };
+        const onHeaderPointerMove = (event) => {
+          const drag = panel.drag;
+          if (!drag || event.pointerId !== drag.pointerId) return;
+          event.stopImmediatePropagation();
+          if (!drag.active && Math.hypot(event.clientX - drag.startX, event.clientY - drag.startY) < 4) return;
+          drag.active = true;
+          setPanelDragging(panel, true);
+          const stageRect = stage.getBoundingClientRect();
+          if (!applyAnchor(panel, {
+            x:event.clientX - stageRect.left - drag.offsetX,
+            y:event.clientY - stageRect.top - drag.offsetY,
+          })) return;
+          layoutPanel(panel);
+          event.preventDefault();
+        };
+        const finishDrag = (event) => {
+          const drag = panel.drag;
+          if (!drag || event.pointerId !== drag.pointerId) return;
+          event.stopImmediatePropagation();
+          try {
+            releasePanelPointer(panel, event.pointerId);
+          } finally {
+            panel.drag = null;
+            if (desktopActive) {
+              setPanelDragging(panel, false);
+              layoutPanel(panel);
+            }
+          }
+        };
+        const onLostPointerCapture = (event) => {
+          if (!panel.drag || event.pointerId !== panel.drag.pointerId) return;
+          panel.drag = null;
+          if (desktopActive) setPanelDragging(panel, false);
+        };
+        bindPanelListener(wrapper, "pointerdown", onWrapperPointerDown, true);
+        bindPanelListener(wrapper, "click", onWrapperClick, true);
+        bindPanelListener(toggle, "click", onToggleClickCapture, true);
+        bindPanelListener(toggle, "click", onToggleClick);
+        bindPanelListener(header, "pointerdown", onHeaderPointerDown, true);
+        bindPanelListener(header, "pointermove", onHeaderPointerMove, true);
+        bindPanelListener(header, "pointerup", finishDrag, true);
+        bindPanelListener(header, "pointercancel", finishDrag, true);
+        bindPanelListener(header, "lostpointercapture", onLostPointerCapture, true);
+      };
+      const cancelPanelFrames = (panel) => {
+        if (panel.measureFrame) cancelAnimationFrame(panel.measureFrame);
+        panel.measureFrame = 0;
+        panel.measureRetried = false;
+        panel.measureWarned = false;
+      };
+      const resetDesktopPanelLayout = () => {
+        if (!desktopPanelMutationAllowed()) return;
+        const anchors = getDefaultAnchors();
+        desktopPanels.forEach((panel, index) => {
+          cancelPanelDrag(panel);
+          cancelPanelFrames(panel);
+          panel.zIndex = index === 0 ? 36 : 30;
+          if (!applyAnchor(panel, anchors[index])) return;
+          applyPanelLayer(panel);
+        });
+      };
+      const resetDesktopPanels = (cancelTransaction = true) => {
+        if (!desktopActive) return;
+        if (cancelTransaction) cancelPanelToggleTransaction("reset");
+        resetDesktopPanelLayout();
+        desktopPanels.forEach((panel) => {
+          setPanelOpen(panel, false);
+          syncPanel(panel);
+        });
+      };
+      const rememberPanelMoved = (panel) => {
+        panel.originalMoved = {
+          present:panel.wrapper.hasAttribute("data-moved"),
+          value:panel.wrapper.getAttribute("data-moved"),
+        };
+      };
+      const activateDesktopPanels = () => {
+        desktopActive = true;
+        desktopPanels.forEach((panel) => {
+          rememberPanelMoved(panel);
+          const { wrapper, header, body } = panel;
+          wrapper.dataset.codexDesktopPanel = "1";
+          header.dataset.codexPanelHeader = "1";
+          body.dataset.codexPanelBody = "1";
+          wrapper.dataset.codexPanelOpen = panelIsOpen(panel) ? "1" : "0";
+          wrapper.dataset.codexPanelDragging = "0";
+          wrapper.dataset.moved = "1";
+        });
+        if (!desktopInitialized) {
+          desktopInitialized = true;
+          resetDesktopPanels();
+          return;
+        }
+        const defaults = getDefaultAnchors();
+        desktopPanels.forEach((panel, index) => {
+          if (!applyAnchor(panel, panel.anchor || defaults[index])) return;
+          applyPanelLayer(panel);
+          syncPanel(panel);
+        });
+      };
+      const deactivateDesktopPanels = () => {
+        if (!desktopActive) return;
+        cancelPanelToggleTransaction("deactivate");
+        desktopPanels.forEach((panel) => {
+          cancelPanelDrag(panel);
+          cancelPanelFrames(panel);
+          const { wrapper, header, body, originalMoved } = panel;
+          delete wrapper.dataset.codexDesktopPanel;
+          delete header.dataset.codexPanelHeader;
+          delete body.dataset.codexPanelBody;
+          delete wrapper.dataset.codexPanelOpen;
+          delete wrapper.dataset.codexPanelDragging;
+          delete wrapper.dataset.codexPanelX;
+          delete wrapper.dataset.codexPanelY;
+          wrapper.style.removeProperty("--codex-panel-body-width");
+          wrapper.style.removeProperty("--codex-panel-body-height");
+          wrapper.style.removeProperty("--codex-panel-left");
+          wrapper.style.removeProperty("--codex-panel-top");
+          wrapper.style.removeProperty("--codex-panel-z");
+          if (originalMoved.present) wrapper.setAttribute("data-moved", originalMoved.value ?? "");
+          else wrapper.removeAttribute("data-moved");
+        });
+        desktopActive = false;
+      };
+      const syncDesktopPanelMode = () => {
+        const { width } = getStageSize();
+        if (!width) return;
+        if (width <= desktopBreakpoint) {
+          deactivateDesktopPanels();
+          return;
+        }
+        if (!desktopActive) {
+          activateDesktopPanels();
+          return;
+        }
+        desktopPanels.forEach((panel) => {
+          if (!applyAnchor(panel, panel.anchor)) return;
+          applyPanelLayer(panel);
+          syncPanel(panel);
+        });
+      };
+      const queuePanelSync = (records = []) => {
+        if (!desktopPanelMutationAllowed()) return;
+        const transaction = panelToggleTransaction;
+        const panelClassChanged = records.some((record) => record.type === "attributes" && record.attributeName === "class");
+        if (transaction && panelClassChanged) {
+          schedulePanelToggleTransaction(transaction.generation, "class-mutation");
+          return;
+        }
+        if (panelMutationFrame) return;
+        const generation = panelToggleGeneration;
+        panelMutationFrame = requestAnimationFrame(() => {
+          panelMutationFrame = 0;
+          if (!desktopPanelMutationAllowed() || generation !== panelToggleGeneration) return;
+          desktopPanels.forEach(syncPanel);
+        });
+      };
+      const schedulePanelResize = () => {
+        clearTimeout(panelResizeTimer);
+        panelResizeTimer = setTimeout(syncDesktopPanelMode, 120);
+      };
+      const isResetIntent = (button) => button.textContent.includes("重置");
+      const managedPanelNodesConnected = () => stage?.isConnected && desktopPanels.every((panel) =>
+        [panel.wrapper, panel.header, panel.body, panel.toggle].every((node) => node.isConnected));
+      const teardownDesktopPanels = () => {
+        cancelPanelToggleTransaction("disconnect");
+        clearTimeout(panelResizeTimer);
+        panelResizeTimer = 0;
+        if (panelMutationFrame) cancelAnimationFrame(panelMutationFrame);
+        panelMutationFrame = 0;
+        if (desktopActive) deactivateDesktopPanels();
+        else desktopPanels.forEach((panel) => {
+          cancelPanelDrag(panel);
+          cancelPanelFrames(panel);
+        });
+        if (mutationObserver) mutationObserver.disconnect();
+        if (positionedParentObserver) positionedParentObserver.disconnect();
+        if (resizeObserver) resizeObserver.disconnect();
+        if (lifecycleObserver) lifecycleObserver.disconnect();
+        mutationObserver = null;
+        positionedParentObserver = null;
+        resizeObserver = null;
+        lifecycleObserver = null;
+        panelCleanupCallbacks.splice(0).reverse().forEach((cleanup) => cleanup());
+        desktopPanels = [];
+      };
+      const installDesktopPanels = () => {
+        if (panelCoordinatorInstalled) return;
+        panelCoordinatorInstalled = true;
+        const resolved = resolveDesktopPanels();
+        if (!resolved) return;
+        desktopPanels = resolved;
+        desktopPanels.forEach(bindPanelDrag);
+        mutationObserver = new MutationObserver(queuePanelSync);
+        desktopPanels.forEach((panel) => {
+          mutationObserver.observe(panel.wrapper, {
+            attributes:true,
+            attributeFilter:["class", "data-moved"],
+          });
+          mutationObserver.observe(panel.body, {
+            attributes:true,
+            attributeFilter:["class"],
+          });
+        });
+        const positionedParents = [...new Set(desktopPanels.map((panel) => panel.wrapper.offsetParent))]
+          .filter((parent) => parent && parent !== stage);
+        if (positionedParents.length) {
+          positionedParentObserver = new MutationObserver(schedulePanelResize);
+          positionedParents.forEach((parent) => positionedParentObserver.observe(parent, {
+            attributes:true,
+            attributeFilter:["class", "style"],
+          }));
+        }
+        bindPanelListener(window, "resize", schedulePanelResize);
+        if ("ResizeObserver" in window) {
+          resizeObserver = new ResizeObserver(schedulePanelResize);
+          resizeObserver.observe(stage);
+          positionedParents.forEach((parent) => resizeObserver.observe(parent));
+        }
+        lifecycleObserver = new MutationObserver(() => {
+          if (!managedPanelNodesConnected()) teardownDesktopPanels();
+        });
+        lifecycleObserver.observe(document.documentElement, { childList:true, subtree:true });
+        const resetButtons = document.querySelectorAll("#resetBtn");
+        if (resetButtons.length === 1) {
+          const resetButton = document.getElementById("resetBtn");
+          const onResetClick = () => {
+            if (!isResetIntent(resetButton)) return;
+            resetDesktopPanelLayout();
+            beginPanelResetTransaction();
+          };
+          bindPanelListener(resetButton, "click", onResetClick, true);
+        } else {
+          console.warn("[desktop-panels] expected one reset button", "resetBtn");
+        }
+        const panelCoordinatorApi = { version:panelStandardVersion };
+        if (window.__CODEX_PHYSICS_PANEL_TEST__ === true) panelCoordinatorApi.getTransactionState = panelToggleDebugSnapshot;
+        window.__codexDesktopPanels = Object.freeze(panelCoordinatorApi);
+        syncDesktopPanelMode();
+      };
+
+installDesktopPanels();
+// Page adapter: preserve the shared coordinator's own anchors across free-mode snapshots.
+document.addEventListener('newton:capture-panels',event=>{event.detail.value=desktopPanels.map(p=>({id:p.id,anchor:p.anchor?{...p.anchor}:null,zIndex:p.zIndex,open:panelIsOpen(p)}));});
+document.addEventListener('newton:restore-panels',event=>{if(!desktopActive)return;clearPanelToggleHandles();panelToggleTransaction=null;panelToggleGeneration++;for(const saved of event.detail.value||[]){const p=desktopPanels.find(p=>p.id===saved.id);if(!p)continue;cancelPanelDrag(p);p.zIndex=saved.zIndex;setPanelOpen(p,saved.open);if(saved.anchor)applyAnchor(p,saved.anchor);syncPanel(p);}});
+})();</script>
+<script type="application/json" data-middle-task-config>{"steps":[{"title":"称量小车和悬码","hint":"在天平视图空载调零。左盘放待称物，右盘配标准砝码并拖游码。分别记录质量，归位后在装置视图穿纸带。"},{"title":"调节垫木并检验匀速","hint":"先脱开悬码。保留纸带，断电时拖动垫木，通电后轻推。观察到均匀点距再确认补偿。"},{"title":"固定车重，改变悬码","hint":"依次称量并挂 8、12、16 g 悬码。通电后放车，断电取下纸带。每段拖尺归零、对齐读线，确认六个段长。"},{"title":"固定悬码，改变车重","hint":"悬码保持 16 g。拖槽码上车，分别称量 400、500、600 g 小车总质量。每次先复验补偿，再采样和读尺。"},{"title":"比较两组加速度图","hint":"进入图像视图并分别拟合 a–F 与 a–1/M。两组各需三个不同条件，使用实际称量和每条纸带的六段长度。"}],"results":["#calculationResult","#graphResult"],"openResults":false}</script>
+<style data-middle-task-controls="v1">
+html[data-middle-task-controls] #taskCard #taskEntryActions,
+html[data-middle-task-controls] #taskCard #taskHint,
+html[data-middle-task-controls] #taskCard :is([data-task-source-hidden],[data-task-redundant],[data-task-empty]),
+html[data-middle-task-controls] #stage :is(#experimentTab,#mobileControlTab,[data-sheet="controls"],[data-codex-mobile-tab="control"]),
+html[data-middle-task-controls] [data-task-feedback-hidden],
+html[data-middle-task-controls] :is([data-task-observations],[data-task-evidence]) :is([data-step-hidden],[data-task-empty],[hidden]),
+html[data-middle-task-controls] :is([data-task-observations][hidden],[data-task-evidence][data-task-empty],[data-task-evidence][hidden]),
+html[data-middle-task-controls] #taskCard :is([data-step-hidden],[hidden]) {display:none!important}
+
+[data-task-observations] {
+  display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;
+  box-sizing:border-box;inline-size:100%;max-width:100%;margin-block-start:6px;padding:8px 10px;
+  border:1px solid #435263;border-radius:10px;background:#111c27;color:#eaf2ff;
+}
+[data-theme="light"] [data-task-observations] {background:#f5f8fc;color:#25374d;border-color:#ccd7e4}
+[data-task-observations] > * {min-width:0;max-width:100%;margin:0!important}
+[data-task-observations] :is(button,select,input:not([type="range"])) {
+  min-height:44px;max-width:100%;box-sizing:border-box;
+}
+[data-task-observations] :is(.status-grid,.live-grid,.readout-grid,.read-grid,.meter-row,.measure-card,.readout) {
+  display:flex;flex-wrap:wrap;gap:5px 8px;
+}
+[data-task-observations] :is(.field,.row,.freeControls) {max-width:100%}
+[data-task-observations] #controlFields {display:flex;flex-wrap:wrap;align-items:center;gap:6px 14px}
+[data-task-observations] #controlFields .field {
+  display:flex;flex-wrap:wrap;align-items:center;gap:6px;
+  margin:0;padding:0;border:0;background:none;
+}
+[data-task-observations] #controlFields .field .name {margin:0}
+[data-task-observations] #controlFields .field:has(select) .name > [id^="pill_"] {display:none}
+[data-task-observations] #controlFields .field :is(input,select) {width:auto;max-width:100%}
+[data-task-observations] #controlFields .field input[type="range"] + * {white-space:nowrap}
+[data-task-observations] [data-task-chart] {flex:1 1 100%;min-width:0;max-width:100%}
+[data-task-observations] [data-task-chart] canvas {display:block;width:100%;max-width:100%}
+#stage [data-task-evidence] {min-width:0;max-width:100%;box-sizing:border-box;overflow-wrap:anywhere}
+#stage [data-task-result][data-task-evidence] {grid-column:1 / -1}
+
+html[data-middle-task-controls] body #app#app #taskCard[data-task-layout] {
+  position:relative;
+  grid-template-columns:auto minmax(0,1fr) auto!important;
+  align-items:center;
+  column-gap:clamp(6px,1.5vw,16px)!important;
+  row-gap:6px!important;
+}
+#taskCard[data-task-layout]:has(> [data-task-pop]:not([hidden])) {z-index:80}
+#taskCard[data-task-layout]:has(> [data-task-pop]:not([hidden])) > [data-task-actions] {z-index:0!important}
+html[data-middle-task-controls] #taskCard[data-task-free] {
+  --task-reference-text:#aeb7c4;
+  --task-reference-dot:#737d8b;
+  --task-reference-dot-edge:#54606f;
+  opacity:1!important;filter:none!important;pointer-events:auto!important;
+}
+html[data-theme="light"][data-middle-task-controls] #taskCard[data-task-free] {
+  --task-reference-text:#586374;
+  --task-reference-dot:#818b99;
+  --task-reference-dot-edge:#aab0bb;
+}
+html[data-middle-task-controls] #taskCard[data-task-free]
+  :is(#taskStep,#stepNo,#taskText,#taskTitle,[data-task-summary]),
+html[data-middle-task-controls] #taskCard[data-task-free]
+  :is(#taskText,#taskTitle,[data-task-summary]) :where(*) {
+  color:var(--task-reference-text)!important;
+}
+html[data-middle-task-controls] #taskCard[data-task-free]
+  :is(#dots,#progress,#progressDots,.progress-dots,.dots) > * {
+  background:var(--task-reference-dot)!important;
+  border-color:var(--task-reference-dot-edge)!important;
+  outline-color:var(--task-reference-dot-edge)!important;
+  box-shadow:none!important;animation:none!important;transition:none!important;
+}
+html[data-middle-task-controls] body #app #stage#stage [data-task-chart]:not([data-task-empty],[hidden]) {display:block!important;min-width:0;max-width:100%}
+html[data-middle-task-controls] #stage [data-task-chart] canvas {max-width:100%}
+#taskCard[data-task-layout] > [data-task-heading] {grid-column:2;grid-row:1}
+#taskCard[data-task-layout] > :is(#dots,#progress,#progressDots,.progress-dots) {grid-column:3;grid-row:1;justify-self:end}
+#taskCard [data-task-tools] {grid-column:3;grid-row:2;display:flex;gap:5px;align-items:center;justify-self:end;align-self:start}
+#taskCard [data-task-summary] {font-weight:700}
+#taskCard [data-task-tools] > button {
+  position:static!important;inset:auto!important;transform:none!important;
+  display:grid!important;place-items:center;box-sizing:border-box;
+  width:44px!important;height:44px!important;min-width:44px!important;min-height:44px!important;
+  margin:0!important;padding:0!important;font-size:19px!important;
+  border:1px solid color-mix(in srgb,currentColor 30%,transparent)!important;
+  border-radius:9px!important;background:transparent!important;
+}
+#taskCard [data-task-tools] > [data-hint-attention] {
+  color:#17120a!important;background:#ffd269!important;
+  border-color:#ffd269!important;box-shadow:0 0 0 2px #ad6f1d;
+}
+#taskCard [data-task-tools] > [data-hint-pulse] {animation:middle-task-hint-pulse 620ms ease-out 3!important}
+@keyframes middle-task-hint-pulse {
+  0%,100% {box-shadow:0 0 0 2px #ad6f1d}
+  50% {box-shadow:0 0 0 5px #ffc85a,0 0 15px #ffb02e}
+}
+@media(prefers-reduced-motion:reduce) {
+  #taskCard [data-task-tools] > [data-hint-pulse] {animation:none!important}
+}
+#taskCard [data-task-pop] {
+  position:absolute;grid-area:2 / 1 / 3 / 3;
+  inset-block-start:0;inset-inline-end:0;z-index:80;box-sizing:border-box;
+  inline-size:max-content;max-inline-size:min(100%,36em);
+  max-block-size:min(40vh,18em);overflow:auto;overscroll-behavior:contain;
+  padding:8px 11px;border:1px solid #b68731;border-radius:8px;
+  background:#30281a;color:#fff4db;line-height:1.5;overflow-wrap:anywhere;
+  box-shadow:0 8px 22px rgb(0 0 0 / .28);
+}
+:root[data-theme="light"] #taskCard [data-task-pop] {background:#fff7e2;color:#332511}
+#taskCard [data-task-announcement] {
+  position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap;
+}
+#taskCard [data-task-actions] {
+  grid-area:2 / 1 / 3 / 3;position:static!important;inset:auto!important;transform:none!important;
+  width:100%!important;min-width:0!important;max-width:none!important;height:auto!important;
+  opacity:1!important;pointer-events:auto!important;display:block!important;
+  margin:0!important;padding:0!important;overflow:visible!important;
+  background:transparent!important;border:0!important;box-shadow:none!important;backdrop-filter:none!important;
+}
+#taskCard [data-task-actions] [data-task-panel-header],
+#taskCard [data-task-actions] .sheet-close {display:none!important}
+#taskCard [data-task-actions] [data-task-panel-body] {
+  position:static!important;inset:auto!important;transform:none!important;
+  width:100%!important;min-width:0!important;max-width:none!important;
+  height:auto!important;max-height:none!important;overflow:visible!important;
+  opacity:1!important;pointer-events:auto!important;display:flex!important;
+  flex-wrap:wrap;align-items:flex-start;justify-content:flex-start;gap:6px 10px;
+  margin:0!important;padding:0!important;
+  background:transparent!important;border:0!important;box-shadow:none!important;backdrop-filter:none!important;
+}
+#taskCard [data-task-panel-body] > * {min-width:0;max-width:100%}
+#taskCard [data-task-panel-body] > :is([data-task-group],button) {order:-1}
+#taskCard [data-task-panel-body] > [data-task-group]:not([data-task-empty],[data-step-hidden],[hidden]) {
+  display:flex!important;align-items:center;justify-content:flex-start;flex-wrap:wrap;gap:6px;
+  flex:0 1 auto;width:auto!important;margin:0!important;padding:0!important;
+}
+#taskCard [data-task-panel-body] :is(button,select,input:not([type="range"])) {
+  min-height:44px;max-width:100%;box-sizing:border-box;
+}
+#taskCard [data-task-panel-body] button {
+  width:auto!important;flex:0 1 auto!important;white-space:normal;line-height:1.25;
+}
+#taskCard [data-task-panel-body] > [data-task-result] {
+  flex:0 0 100%;max-width:100%;box-sizing:border-box;margin:0!important;
+  padding:5px 0 5px 10px!important;line-height:1.5;overflow-wrap:anywhere;
+  background:transparent!important;border:0!important;border-radius:0!important;
+  border-inline-start:2px solid color-mix(in srgb,currentColor 36%,transparent)!important;
+}
+[data-task-demo-pointer]:not([hidden]) {
+  position:fixed;z-index:90;pointer-events:none;transform:translate(-50%,-50%);
+  width:18px;height:18px;border:2px solid #7bf8f1;border-radius:50%;
+  background:#11303a80;box-shadow:0 0 0 3px #091c2bb0,0 0 8px #64e8de;
+}
+@media(max-width:720px) {
+  html[data-middle-task-controls] body #app #stage#stage:has(:is(#dataTab,#mobileDataTab,[data-sheet="data"]))
+    :is(#dataToggleBtn,[data-drawer="dataDrawer"]) {display:none!important}
+  html[data-middle-task-controls] body #app #stage#stage .mobile-tabs {grid-template-columns:minmax(0,1fr)!important}
+  html[data-middle-task-controls] body #app#app #taskCard[data-task-layout] {
+    grid-template-columns:minmax(0,1fr) auto!important;row-gap:4px!important;
+  }
+  html[data-middle-task-controls] #app#app #taskCard[data-task-layout] > [data-task-heading] {
+    grid-column:1!important;grid-row:1!important;align-self:end;
+  }
+  html[data-middle-task-controls] #app#app #taskCard[data-task-layout] > :is(#dots,#progress,#progressDots,.progress-dots,.dots) {
+    grid-column:1!important;grid-row:2!important;justify-self:start!important;align-self:start!important;
+    width:max-content;max-width:100%;justify-content:flex-start!important;
+  }
+  #taskCard [data-task-tools] {grid-column:2;grid-row:1/3;align-self:center}
+  #taskCard [data-task-actions] {grid-area:3 / 1 / 4 / -1}
+  #taskCard [data-task-pop] {grid-area:1 / 1 / 3 / 2}
+}
+</style>
+<script data-middle-task-controls="v1">
+(() => {
+  'use strict';
+  const config = JSON.parse(document.querySelector('[data-middle-task-config]').textContent);
+  const find = (selector, root = document) => root.querySelector(selector);
+  const clean = value => (value || '').replace(/\s+/g, ' ').trim();
+
+  function placeObservations(stage, elements, after = false) {
+    if (!elements.length) return null;
+    const strip = document.createElement('section');
+    strip.setAttribute('data-task-observations', '');
+    strip.setAttribute('aria-label', '实验区器材与实时观测');
+    for (const element of elements) {
+      if (element.querySelector('canvas')) element.setAttribute('data-task-chart', '');
+      strip.append(element);
+    }
+    stage[after ? 'after' : 'before'](strip);
+    return strip;
+  }
+
+  function showDataPanel(stage, dataBody) {
+    if (dataBody.getClientRects().length) return;
+    const toggles = stage.querySelectorAll(
+      '#dataTab,#mobileDataTab,[data-sheet="data"],#dataToggleBtn,[data-drawer="dataDrawer"]'
+    );
+    const toggle = [...toggles].find(element => element.getClientRects().length &&
+      getComputedStyle(element).visibility !== 'hidden');
+    toggle?.click();
+  }
+
+  function mount() {
+    const card = find('#taskCard,.task-card');
+    const stage = find('#stage');
+    const panel = find('#controlDock,#controlDrawer');
+    const number = card && find('#taskStep,#stepNo', card);
+    const title = card && find('#taskText,#taskTitle', card);
+    if (!card || !stage || !panel || !number || !title || card.hasAttribute('data-task-layout')) return;
+
+    const nativeHint = find('#taskHint', card);
+    const mode = find('#modeTag,#modeChip');
+    const status = find('#statusTag,#stateTag,#statusChip,#stateChip');
+    const dots = find('#dots,#progress,#progressDots,.progress-dots', card);
+    const toast = find('#toast');
+    const lamp = find('#hintLamp,#hintLampBtn,#helpBtn,.hint-lamp', stage) || document.createElement('button');
+    const data = find('#dataDock,#dataDrawer');
+    const oldPop = find('#hintPop,#hintPopup,.hint-pop', stage);
+    const audio = find('#audioToggle', stage);
+    const body = find('[data-codex-panel-body],.dock-body,.drawer-body,.dockBody,.panelBody,#controlBody,#panelBody', panel);
+    const header = find('[data-codex-panel-header],.dock-header,.dock-head,.drawer-head,.drawer-header,.dockHead,.panelHead', panel);
+    if (!body || !header) return;
+    const dataBody = data && find('[data-codex-panel-body],.dock-body,.drawer-body,.dockBody,.panelBody,.resultsBody,.data-scroll', data);
+    const results = dataBody && config.results?.length ? [...panel.querySelectorAll(config.results.join(','))] : [];
+    const hintSources = (config.hintSources || []).flatMap(source => {
+      const element = find(source.selector);
+      if (!element) return [];
+      if (source.hide !== false) element.setAttribute('data-task-feedback-hidden', '');
+      return [{...source, element}];
+    });
+    const selectPanel = selectors => selectors?.length ? [...panel.querySelectorAll(selectors.join(','))] : [];
+    const observations = [
+      placeObservations(stage, selectPanel(config.stage)),
+      placeObservations(stage, selectPanel(config.stageAfter), true),
+    ].filter(Boolean);
+    const controlRoots = [panel, ...observations];
+    const selectControls = selector => controlRoots.flatMap(root => [...root.querySelectorAll(selector)]);
+    if (dataBody) {
+      for (const selector of config.data || []) {
+        const evidence = find(selector);
+        if (!evidence || dataBody.contains(evidence)) continue;
+        if (evidence.querySelector('canvas')) evidence.setAttribute('data-task-chart', '');
+        dataBody.append(evidence);
+      }
+      for (const result of results) {
+        result.setAttribute('data-task-evidence', '');
+        result.setAttribute('data-task-result', '');
+        dataBody.prepend(result);
+      }
+      const recordCharts = (config.recordCharts || []).map(selector => find(selector, dataBody)).filter(Boolean);
+      for (const chart of recordCharts) chart.setAttribute('data-task-evidence', '');
+      const records = find('#recordBody', dataBody);
+      if (records && recordCharts.length) {
+        const syncCharts = () => {
+          const hasData = [...records.rows].some(row => row.cells.length > 1);
+          for (const chart of recordCharts) chart.toggleAttribute('data-task-empty', !hasData);
+        };
+        new MutationObserver(syncCharts).observe(records, {childList:true, subtree:true});
+        syncCharts();
+      }
+    }
+    if (typeof scheduleChart === 'function') {
+      const charts = [...observations, dataBody].filter(Boolean)
+        .flatMap(container => [...container.querySelectorAll('[data-task-chart]')]);
+      if (charts.length) {
+        const resize = new ResizeObserver(entries => {
+          if (entries.some(entry => entry.contentRect.width > 0)) scheduleChart();
+        });
+        for (const chart of charts) resize.observe(chart);
+      }
+    }
+    const nativeAction = find('#taskActionBtn', card)?.closest('.task-actions');
+    if (nativeAction) body.prepend(nativeAction);
+    const groups = body.querySelectorAll(
+      ':scope > :is(.task-actions,.controls,.buttons,.btn-row,.btnRow,.matRow,.control-row,.actions,.action-grid,.miniBtns,.quizRow,.load-controls,.panel-actions,.sampleRow,.liquidBtns,.board-tabs)'
+    );
+    const resultSelector = ':scope > :is(.analysis,.analysisBox,.analysis-box,.codex-final-analysis)';
+    const placeholder = /^(?:(?:分析|结论)[：:]\s*)?(?:暂无(?:[。！.]|$)|待完成|完成[^。]*后[，,]?\s*(?:在这里|这里|分析|比较|生成|点击)|请按关卡完成|拉动粗绳，记录筒面温度变化后分析|新增了测量点[。！.])/;
+    const guidance = /^(?:(?:分析|结论)[：:]\s*)?(?:自由模式不推进|自由切换|用画面上方|请|先|至少)/;
+    for (const group of groups) group.setAttribute('data-task-group', '');
+
+    const tools = document.createElement('div');
+    tools.setAttribute('data-task-tools', '');
+    const pop = document.createElement('div');
+    pop.id = 'currentTaskHint';
+    pop.setAttribute('data-task-pop', '');
+    pop.hidden = true;
+    const announcement = document.createElement('span');
+    announcement.setAttribute('data-task-announcement', '');
+    announcement.setAttribute('role', 'status');
+    const summary = document.createElement('div');
+    summary.setAttribute('data-task-summary', '');
+    summary.hidden = true;
+    title.after(summary);
+    if (title.parentElement === card) {
+      title.setAttribute('data-task-heading', '');
+      summary.setAttribute('data-task-heading', '');
+    } else if (title.parentElement.parentElement === card) {
+      title.parentElement.setAttribute('data-task-heading', '');
+    }
+
+    lamp.id ||= 'hintLamp';
+    lamp.type = 'button';
+    if (!clean(lamp.textContent) && !lamp.querySelector('svg')) lamp.textContent = '💡';
+    lamp.setAttribute('aria-controls', pop.id);
+    tools.append(lamp);
+    if (audio) tools.append(audio);
+    card.append(tools, pop, announcement, panel);
+    panel.setAttribute('data-task-actions', '');
+    panel.setAttribute('aria-label', '当前操作');
+    header.setAttribute('data-task-panel-header', '');
+    body.setAttribute('data-task-panel-body', '');
+    oldPop?.setAttribute('data-task-feedback-hidden', '');
+    card.setAttribute('data-task-layout', '');
+    document.documentElement.setAttribute('data-middle-task-controls', 'v1');
+
+    let hint = '';
+    let context = '';
+    let warning = '';
+    let scheduled = false;
+    let warned = false;
+    let toastChanged = false;
+
+    function expand(open) {
+      pop.hidden = !open;
+      lamp.setAttribute('aria-expanded', String(open));
+      lamp.setAttribute('aria-label', open ? '收起操作提示' : '查看操作提示');
+      if (open) lamp.removeAttribute('data-hint-attention');
+    }
+
+    function showHint() {
+      const text = warning || hint;
+      if (pop.textContent !== text) pop.textContent = text;
+    }
+
+    function indicateWarning(text) {
+      warning = text;
+      lamp.setAttribute('data-hint-attention', '');
+      lamp.removeAttribute('data-hint-pulse');
+      void lamp.offsetWidth;
+      lamp.setAttribute('data-hint-pulse', '');
+      announcement.textContent = '';
+      announcement.textContent = warning;
+    }
+
+    function ready(condition) {
+      if (!condition) return false;
+      const live = window.state || window.labState;
+      if (Number.isInteger(condition.test)) return window.__labTaskMatches?.(condition.test) === true;
+      if (condition.state) {
+        const value = condition.state.split('.').reduce((value, key) => value?.[key], live);
+        return value === (condition.value ?? condition.equals ?? true);
+      }
+      if (condition.status) return clean(status?.textContent).includes(condition.status);
+      if (condition.matches) {
+        const element = find(condition.matches);
+        return Boolean(element?.getClientRects().length);
+      }
+      return false;
+    }
+
+    function sync() {
+      scheduled = false;
+      const modeText = clean(mode?.textContent);
+      const step = Number(clean(number.textContent).match(/(\d+)\s*\/\s*\d+/)?.[1]);
+      const free = /自由/.test(modeText) || window.state?.freeMode === true;
+      card.toggleAttribute('data-task-free', free);
+      const completed = clean(status?.textContent).includes('已完成') || /已通关/.test(modeText) || window.state?.completed === true;
+      const matchingStep = config.steps[step - 1];
+      const current = free ? null : matchingStep;
+      const concise = current || (free && clean(title.textContent).length > 26 ? matchingStep : null);
+      summary.hidden = !concise;
+      title.toggleAttribute('data-task-source-hidden', Boolean(concise));
+      if (concise && summary.textContent !== concise.title) summary.textContent = concise.title;
+      const provided = clean(window.__labCurrentTaskHint?.());
+      const phases = free ? config.freeHint : current?.when;
+      const baseHint = phases?.find(item => ready(item))?.hint
+        || provided || (config.liveHint ? clean(oldPop?.textContent) : '')
+        || current?.hint || clean(nativeHint?.textContent) || clean(oldPop?.textContent)
+        || '操作实验台上的器材，观察现象；使用任务卡中的按钮记录。';
+      const extraHints = hintSources
+        .filter(source => source.free == null || source.free === free)
+        .filter(source => !source.when || source.element.matches(source.when))
+        .map(source => clean(source.element.textContent))
+        .filter(text => text && !baseHint.includes(text));
+      const nextHint = [baseHint, ...new Set(extraHints)].join(' ');
+      const nextContext = [step, free, completed, clean(status?.textContent), nextHint].join('|');
+      if (nextContext !== context) {
+        if (context && !warned) {
+          warning = '';
+          lamp.removeAttribute('data-hint-attention');
+        }
+        context = nextContext;
+      }
+      hint = nextHint;
+      for (const control of config.controls || []) {
+        if (control.variants) {
+          for (const button of selectControls(control.selector)) {
+            const steps = control.variants[button.dataset.key];
+            if (steps) button.toggleAttribute('data-step-hidden', !free && step > 0 && !steps.includes(step));
+          }
+        }
+        const elements = control.id ? [document.getElementById(control.id)].filter(Boolean)
+          : selectControls(control.selector);
+        for (const element of elements) {
+          const wrapper = control.wrapper ? element.closest(control.wrapper) : element;
+          const visible = free ? control.free !== false : !step || control.steps.includes(step);
+          wrapper?.toggleAttribute('data-step-hidden', !visible);
+        }
+      }
+      if (config.hide?.length) {
+        const selector = config.hide.join(',');
+        for (const element of panel.querySelectorAll(selector + ',[data-task-redundant]')) {
+          element.toggleAttribute('data-task-redundant', element.matches(selector));
+        }
+      }
+      for (const group of groups) {
+        const hasContent = [...group.querySelectorAll('button,input,select,textarea,[role="status"]:not(:empty)')].some(element =>
+          !element.closest('[hidden],[data-step-hidden],[data-task-redundant]') &&
+          getComputedStyle(element).display !== 'none'
+        );
+        group.toggleAttribute('data-task-empty', !hasContent || group.style.display === 'none');
+      }
+      for (const strip of observations) {
+        strip.toggleAttribute('hidden', ![...strip.children].some(element => {
+          if (element.matches('[hidden],[data-step-hidden]') || getComputedStyle(element).display === 'none') return false;
+          const controls = [...element.querySelectorAll('button,input,select,textarea')];
+          return !controls.length || controls.some(control =>
+            !control.closest('[data-step-hidden],[hidden]:not([data-task-observations])') &&
+            getComputedStyle(control).display !== 'none');
+        }));
+      }
+      for (const result of [...body.querySelectorAll(resultSelector), ...results]) {
+        const text = clean(result.textContent);
+        result.setAttribute('data-task-result', '');
+        const pending = !result.matches('.ok,.danger') &&
+          (placeholder.test(text) || result.matches('.is-empty,.codex-placeholder-hidden') ||
+            (results.includes(result) && guidance.test(text)));
+        result.toggleAttribute('data-task-empty', !text || pending);
+      }
+      if (toastChanged) {
+        toastChanged = false;
+        const message = clean(toast?.textContent);
+        const isWarning = toast?.classList.contains('error') ||
+          /^(?:请|先|还需|需先|必须|再核对一次|不能|未对准|不正确|错误|无效|继续缓慢下拉|这两个接线柱已经连接|该状态已经记录|这组已记录|当前步骤.*(?:缺|先|未|应))/.test(message);
+        if (toast?.classList.contains('show')) warned ||= isWarning;
+        toast?.toggleAttribute('data-task-feedback-hidden', warned || isWarning || /^下一步[：:]/.test(message));
+      }
+      if (warned) {
+        warned = false;
+        const message = clean(toast?.textContent);
+        indicateWarning(phases?.find(item => ready(item))?.hint
+          || (config.liveHint || provided ||
+              /^(先操作实验台|当前步骤证据|当前步骤应记录|先按照当前|请先完成当前|提示$)/.test(message) ? hint : message)
+          || hint);
+      }
+      showHint();
+    }
+
+    const schedule = () => {
+      if (!scheduled) {
+        scheduled = true;
+        queueMicrotask(sync);
+      }
+    };
+    const observer = new MutationObserver(records => {
+      toastChanged ||= records.some(record => toast && (toast.contains(record.target)) &&
+        (record.type !== 'attributes' || toast.classList.contains('show')));
+      if (records.some(record => (
+        (record.target === lamp && lamp.classList.contains('flash')) ||
+        (dots?.contains(record.target) && record.target.classList?.contains('warn'))
+      ))) warned = true;
+      schedule();
+    });
+    for (const element of [number,title,nativeHint,oldPop,mode,status,dots,panel].filter(Boolean)) {
+      observer.observe(element, {childList:true,characterData:true,subtree:true,
+        attributes:element === dots,attributeFilter:element === dots ? ['class'] : undefined});
+    }
+    observer.observe(panel, {childList:true,characterData:true,subtree:true,attributes:true,
+      attributeFilter:['hidden','disabled','class','style']});
+    for (const element of [...observations, ...results, ...hintSources.map(source => source.element)]) {
+      observer.observe(element, {childList:true,characterData:true,subtree:true,attributes:true,
+        attributeFilter:['hidden','class','style']});
+    }
+    observer.observe(lamp, {attributes:true,attributeFilter:['class'],attributeOldValue:true});
+    if (toast) observer.observe(toast, {childList:true,characterData:true,subtree:true,attributes:true,attributeOldValue:true,attributeFilter:['class']});
+    if (results.length) {
+      card.addEventListener('click', event => {
+        if (!event.isTrusted || !event.target.closest('#analyzeBtn,#fitBtn')) return;
+        queueMicrotask(() => {
+          sync();
+          const ready = results.some(result => !result.matches('[hidden],[data-task-empty]'));
+          if (ready) {
+            if (config.openResults !== false) showDataPanel(stage, dataBody);
+            return;
+          }
+          const detail = results.map(result => clean(result.textContent))
+            .find(text => guidance.test(text) && !placeholder.test(text));
+          if (detail) {
+            indicateWarning(detail);
+            showHint();
+          }
+        });
+      });
+    }
+    document.addEventListener('click', event => {
+      if (!lamp.contains(event.target)) return;
+      event.stopImmediatePropagation();
+      sync();
+      expand(pop.hidden);
+    }, true);
+    document.addEventListener('click', event => {
+      if (!pop.hidden && !tools.contains(event.target) && !pop.contains(event.target)) expand(false);
+    });
+    document.addEventListener('keydown', event => {
+      if (event.key === 'Escape' && !pop.hidden) {
+        expand(false);
+        lamp.focus({preventScroll:true});
+      }
+    });
+    expand(false);
+    sync();
+    keepDemoPointerVisible(stage, card);
+  }
+  function keepDemoPointerVisible(stage, card) {
+    const cursor = find('#demoCursor,.demo-cursor,.demoCursor', stage);
+    if (!cursor) return;
+    const marker = document.createElement('div');
+    marker.setAttribute('data-task-demo-pointer', '');
+    marker.setAttribute('aria-hidden', 'true');
+    marker.hidden = true;
+    document.body.append(marker);
+    let frame = 0;
+    function draw() {
+      frame = 0;
+      if (Number(getComputedStyle(cursor).opacity) < .05) {
+        marker.hidden = true;
+        return;
+      }
+      const point = cursor.getBoundingClientRect();
+      const boundary = stage.getBoundingClientRect();
+      const cardBounds = card.getBoundingClientRect();
+      const x = point.left + point.width / 2;
+      const y = point.top + point.height / 2;
+      marker.hidden = point.bottom >= boundary.top || !point.width || !point.height ||
+        x < cardBounds.left || x > cardBounds.right || y < cardBounds.top || y > cardBounds.bottom;
+      if (!marker.hidden) {
+        marker.style.left = `${x}px`;
+        marker.style.top = `${y}px`;
+      }
+      frame = requestAnimationFrame(draw);
+    }
+    const observer = new MutationObserver(() => {
+      if (!frame) frame = requestAnimationFrame(draw);
+    });
+    observer.observe(cursor, {attributes:true, attributeFilter:['class','style']});
+    window.addEventListener('pagehide', () => {
+      cancelAnimationFrame(frame);
+      frame = 0;
+    });
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', mount, {once:true});
+  else mount();
+})();
+</script>
+</body>
+</html>
