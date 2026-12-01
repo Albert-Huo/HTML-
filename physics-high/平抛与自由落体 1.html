@@ -1,6 +1,8 @@
 <!DOCTYPE html>
-<html>
+<html data-high-legacy="1" data-middle-task-layout="v1" data-theme="dark">
 <head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
     <title>平抛与自由落体演示（优化版）</title>
     <style>
         #container {
@@ -8,7 +10,7 @@
             margin: 20px auto;
             font-family: Arial, sans-serif;
         }
-        #animation {
+        #stage {
             border: 1px solid #ddd;
             position: relative;
             height: 400px;
@@ -110,7 +112,7 @@ canvas,svg,img{max-width:100%}
 
 @media(max-width:720px){
   .app,.wrapper,.wrap,.main,.page,#container{width:calc(100vw - 16px)!important;max-width:calc(100vw - 16px)!important;margin-left:auto!important;margin-right:auto!important}
-  #container,#container h1,#container h2,#container h3,#container .controls,#container #animation,#container svg,#container #elevator,#container #elevatorFloor{width:100%!important;max-width:100%!important}
+  #container,#container h1,#container h2,#container h3,#container .controls,#container #stage,#container svg,#container #elevator,#container #elevatorFloor{width:100%!important;max-width:100%!important}
   .container{padding:14px!important}
   .container > *,.container .explanation,.container .control-panel,.container .simulation-area{width:100%!important;max-width:100%!important;margin-left:0!important;margin-right:0!important}
   .dogWin,.dogCanvas,.miniNote{width:100%!important;max-width:100%!important}
@@ -129,28 +131,558 @@ canvas,svg,img{max-width:100%}
 /* CODEX_STANDARD_OPTIMIZATION_END */
 
 </style>
+<script id="high-legacy-clock">
+(() => {
+  'use strict';
+  const timer = window.setTimeout.bind(window);
+  const clearTimer = window.clearTimeout.bind(window);
+  const frame = window.requestAnimationFrame.bind(window);
+  const clearFrame = window.cancelAnimationFrame.bind(window);
+  const realNow = performance.now.bind(performance);
+  const realWall = Date.now.bind(Date);
+  const jobs = new Map();
+  let nextId = 0, generation = 0, current = 0, callbackOwner = null;
+  let pausedAt = null, offset = 0;
+  const paused = () => pausedAt !== null;
+  const now = () => (pausedAt ?? realNow()) - offset;
+
+  function disarm(job) {
+    if (job.handle === null) return;
+    (job.kind === 'frame' ? clearFrame : clearTimer)(job.handle);
+    job.handle = null;
+  }
+
+  function remove(id) {
+    const job = jobs.get(id);
+    if (!job) return;
+    disarm(job);
+    jobs.delete(id);
+  }
+
+  function arm(job) {
+    if (paused()) return;
+    const invoke = () => {
+      job.handle = null;
+      if (paused() || !jobs.has(job.id)) return;
+      if (job.kind !== 'interval') jobs.delete(job.id);
+      const owner = callbackOwner;
+      callbackOwner = job.owner;
+      try {
+        if (job.kind === 'frame') job.callback(now());
+        else job.callback(...job.args);
+      } finally {
+        callbackOwner = owner;
+        if (job.kind === 'interval' && jobs.has(job.id)) {
+          job.due = now() + job.delay;
+          arm(job);
+        }
+      }
+    };
+    job.handle = job.kind === 'frame' ? frame(invoke) : timer(invoke, Math.max(0, job.due - now()));
+  }
+
+  function enqueue(kind, callback, delay = 0, args = []) {
+    delay = Math.max(0, Number(delay) || 0);
+    const job = {id:++nextId, kind, callback, args, delay, due:now()+delay, owner:callbackOwner ?? current, handle:null};
+    jobs.set(job.id, job);
+    arm(job);
+    return job.id;
+  }
+
+  function pause() {
+    if (!current || paused()) return;
+    pausedAt = realNow();
+    for (const job of jobs.values()) disarm(job);
+  }
+
+  function resume() {
+    if (!paused()) return;
+    offset += realNow() - pausedAt;
+    pausedAt = null;
+    for (const job of jobs.values()) arm(job);
+  }
+
+  function end(cancel = false) {
+    if (!current) return;
+    for (const job of jobs.values()) {
+      if (job.owner !== current) continue;
+      if (cancel) remove(job.id);
+      else job.owner = 0;
+    }
+    current = 0;
+    resume();
+  }
+
+  window.__highLegacyClock = Object.freeze({
+    begin() { current = ++generation; return current; },
+    end, pause, resume, paused, now,
+    wall: () => realWall() - (realNow() - now()),
+    isCurrent: token => current === token,
+    setTimeout: (callback, ms, ...args) => enqueue('timer', callback, ms, args),
+    clearTimeout: remove,
+    setInterval: (callback, ms, ...args) => enqueue('interval', callback, ms, args),
+    clearInterval: remove,
+    requestAnimationFrame: callback => enqueue('frame', callback),
+    cancelAnimationFrame: remove,
+  });
+})();
+</script>
+<style id="legacy-theme-toggle">.theme-spectrum-row{display:flex;align-items:center;flex-direction:row-reverse;gap:8px}.theme-toolbar{flex:none}.theme-toggle{display:grid;place-items:center;min-width:44px;min-height:44px;box-sizing:border-box;border:0;background:none;color:var(--legacy-ink);cursor:pointer}.theme-toggle svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.5}.theme-icon-moon,[data-theme="light"] .theme-icon-sun{display:none}[data-theme="light"] .theme-icon-moon{display:block}</style>
+<style id="high-legacy-shell-style">
+html[data-high-legacy] {
+  color-scheme:dark;
+  --legacy-ink:#eaf1ff;
+  --legacy-line:rgba(176,203,238,.19);
+  --legacy-panel:#151d29;
+  --legacy-muted:#9daec7;
+}
+html[data-high-legacy][data-theme="light"] {
+  color-scheme:light;
+  --legacy-ink:#23364c;
+  --legacy-line:#cbd7e5;
+  --legacy-panel:#f6f8fb;
+  --legacy-muted:#52657b;
+}
+html[data-high-legacy] body {
+  display:block!important;
+  margin:0!important; padding:12px 0 24px!important;
+  background:#0c1017; color:var(--legacy-ink);
+}
+html[data-high-legacy][data-theme="light"] body {background:#eef2f8}
+html[data-high-legacy] #app {
+  display:block; width:min(980px,calc(100% - 24px));
+  min-width:0; margin:0 auto;
+}
+html[data-high-legacy] #app > .theme-spectrum-row {margin:0 0 8px}
+html[data-high-legacy] #app .theme-spectrum-row #spectrum {margin:0;width:100%}
+html[data-high-legacy] #app #taskCard[data-task-layout] {
+  max-width:none; width:100%; padding:9px 11px; margin:0 0 8px;
+  min-width:0; border:1px solid var(--legacy-line); background:var(--legacy-panel);
+  color:var(--legacy-ink); box-sizing:border-box; overflow:visible;
+  grid-template-columns:auto minmax(0,1fr) auto!important;
+  gap:5px 9px!important;
+}
+html[data-high-legacy] #taskCard[data-task-free] {opacity:1!important;filter:none!important;pointer-events:auto!important}
+html[data-high-legacy] #taskCard #taskStep {max-width:100%;white-space:normal}
+html[data-high-legacy] #taskCard [data-task-heading] {min-width:0;color:inherit;overflow-wrap:anywhere}
+html[data-high-legacy] #taskCard [data-task-tools] {grid-row:1;grid-column:3;align-self:center}
+html[data-high-legacy] #taskCard > [data-legacy-progress] {
+  grid-row:2;grid-column:3; justify-self:end; max-width:100%;
+}
+html[data-high-legacy] #taskCard > [data-task-actions] {grid-row:2;grid-column:1/3}
+html[data-high-legacy] #taskCard [data-task-actions]:not(:has(button:not([hidden],[data-step-hidden]),input:not([hidden],[data-step-hidden]),select)) {
+  display:none!important;
+}
+html[data-high-legacy] #taskCard [data-task-pop] {
+  grid-area:auto; top:calc(100% + 4px); right:0; z-index:100;
+}
+html[data-high-legacy] #taskCard [data-task-tools] :is(#hintLamp,#audioToggle) {color:var(--legacy-ink)}
+html[data-high-legacy] #taskCard :is(#taskStep,#taskText) {font-size:clamp(12px,1.2vw,15px)}
+html[data-high-legacy] #app #stage {max-width:100%; min-width:0; box-sizing:border-box}
+html[data-high-legacy] #app #stage[data-legacy-stage] {position:relative}
+html[data-high-legacy] #app #stage #helpBtn {display:none!important}
+html[data-high-legacy] #app [data-legacy-mode] {
+  position:static!important; inset:auto!important;
+  display:flex; flex-wrap:wrap; gap:4px 8px; align-items:center;
+  margin:0 0 6px; min-width:0; font-size:12px;
+}
+html[data-high-legacy] #app [data-legacy-mode] .tag {
+  box-sizing:border-box; max-width:100%; padding:3px 7px;
+  background:var(--legacy-panel); border:1px solid var(--legacy-line);
+  border-radius:99px; color:var(--legacy-ink);
+  font-weight:650; line-height:1.4; white-space:normal;
+}
+html[data-high-legacy] #app [data-legacy-mode] .mode-strip {
+  border:2px solid transparent;
+  background:linear-gradient(var(--legacy-panel),var(--legacy-panel)) padding-box,
+    linear-gradient(90deg,#35ff73,#4bd8ff,#6c5cff,#ff4fc3,#ffd166,#35ff73) border-box;
+  background-size:100% 100%,240% 100%; animation:codexModeRibbonFlow 5s linear infinite;
+}
+html[data-high-legacy] #app [data-legacy-settings] {
+  display:flex;flex-wrap:wrap;align-items:center;gap:5px 8px;
+  min-width:0; padding:6px 8px; margin:0 0 5px; border-radius:8px;
+  border:1px solid var(--legacy-line); background:var(--legacy-panel);color:var(--legacy-ink);
+}
+html[data-high-legacy] #app [data-legacy-settings]:empty {display:none}
+html[data-high-legacy] #app [data-legacy-settings] > * {min-width:0;max-width:100%}
+html[data-high-legacy] #app [data-legacy-settings] details {width:100%}
+html[data-high-legacy] #app [data-legacy-settings] summary {
+  box-sizing:border-box;min-height:44px;padding:10px 4px;cursor:pointer;
+}
+html[data-high-legacy] #app [data-legacy-settings-content] {display:flex;align-items:center;flex-wrap:wrap;gap:5px 8px}
+html[data-high-legacy] #app [data-legacy-settings] > :is(.dockSectionTitle,.sectionTitle),
+html[data-high-legacy] #app [data-legacy-settings-content] > :is(.dockSectionTitle,.sectionTitle),
+html[data-high-legacy] #app [data-legacy-settings] :empty:where(.btnRow,.button-row) {display:none}
+html[data-high-legacy] #app [data-legacy-settings] :is(button,select,input:not([type="checkbox"],[type="radio"])) {
+  min-height:44px;max-width:100%;box-sizing:border-box;
+}
+html[data-high-legacy] #app [data-legacy-settings] :is(.row,.controls,.btnRow,.kv) {flex-wrap:wrap}
+html[data-high-legacy] #app [data-legacy-settings] > .control-panel {
+  position:static!important;inset:auto!important;width:100%!important;display:flex;
+  flex-wrap:wrap;align-items:center;gap:6px;padding:0;border:0;background:none;box-shadow:none;
+}
+html[data-high-legacy] #app [data-legacy-settings] .ctrl-group {display:flex;flex-wrap:wrap;gap:6px}
+html[data-high-legacy] #app [data-legacy-settings] .ctrl-group:not(:has(button)),
+html[data-high-legacy] #app [data-legacy-settings] .ctrl-label {display:none}
+html[data-high-legacy] #app [data-legacy-settings] .ctrl-btn {width:auto;white-space:normal;margin:0!important}
+html[data-high-legacy] #app [data-legacy-retired-control] {visibility:hidden!important; pointer-events:none!important}
+html[data-high-legacy] #app .mobile-tabs[data-legacy-data-entry] {
+  display:grid;grid-template-columns:minmax(0,1fr);position:relative;z-index:5;
+  margin:6px 0; padding:4px; border:1px solid var(--legacy-line);border-radius:9px;
+  background:var(--legacy-panel);
+}
+html[data-high-legacy] #app .mobile-tabs[data-legacy-data-entry] #dataTab,
+html[data-high-legacy] #app .toolbar[data-legacy-toolbar] button {
+  position:static; min-height:44px; padding:6px 8px; max-width:100%;
+  border:1px solid var(--legacy-line);border-radius:8px;
+  background:var(--legacy-panel); color:var(--legacy-ink); font-weight:700;
+}
+html[data-high-legacy] #app .mobile-tabs[data-legacy-data-entry] #dataTab[aria-expanded="true"] {border-color:#5d9bdc}
+html[data-high-legacy] .legacy-data-badge:not([hidden]) {
+  display:inline-block; margin-inline-start:5px; min-width:18px; padding:1px 4px;
+  color:#fff; background:#be3341; border-radius:12px; font-size:12px;
+}
+html[data-high-legacy] #app .toolbar[data-legacy-toolbar] {
+  display:grid; grid-template-columns:repeat(3,minmax(0,1fr));gap:5px;
+  width:100%;max-width:none;margin:8px 0;padding:4px; box-sizing:border-box;
+  background:var(--legacy-panel);border:1px solid var(--legacy-line);border-radius:8px;
+}
+html[data-high-legacy] #app .toolbar[data-legacy-toolbar] button:not([disabled]) {cursor:pointer}
+html[data-high-legacy] #app [data-legacy-data-panel] [data-legacy-data-toggle] {display:none!important}
+html[data-high-legacy] #app [data-legacy-data-panel]:not([data-legacy-data-open]) {visibility:hidden!important; pointer-events:none!important}
+html[data-high-legacy] #app [data-legacy-data-panel][data-legacy-data-open] {
+  max-width:calc(100% - 12px); z-index:72!important;
+}
+html[data-high-legacy] #app [data-legacy-data-body] {overflow:auto;max-height:min(45vh,330px)}
+html[data-high-legacy] #app [data-legacy-data-body] #statsBody {
+  display:block!important;position:static!important;max-height:none!important;
+}
+html[data-high-legacy] #app #legacyDataDock {
+  position:absolute; right:8px; bottom:8px;
+  width:min(420px,calc(100% - 16px)); padding:10px;
+  border:1px solid var(--legacy-line);border-radius:10px;
+  background:var(--legacy-panel);color:var(--legacy-ink);
+}
+html[data-high-legacy] #app [data-legacy-data-body] :is(table,svg,canvas) {max-width:100%}
+html[data-high-legacy] #app .explanation {
+  min-width:0;max-width:none;color:var(--legacy-ink);background:var(--legacy-panel);
+  border:1px solid var(--legacy-line);border-radius:10px;padding:10px 12px;overflow-wrap:anywhere;
+}
+html[data-high-legacy] #stage:has(#scaleLeft) {overflow:hidden;border-radius:12px}
+html[data-high-legacy] #stage:has(#scaleLeft) #canvas {
+  width:916px;max-width:none;transform:scaleX(var(--legacy-gauge-scale,1));transform-origin:top left;
+}
+@media(max-width:720px) {
+  html[data-high-legacy] #stage:has(#scaleLeft) .readout-panel {height:53px}
+  html[data-high-legacy] #stage:has(#scaleLeft) .lcd-screen {font-size:clamp(22px,calc(13px / var(--legacy-gauge-scale,1)),44px)}
+  html[data-high-legacy] #stage:has(#scaleLeft) .scale-label {display:none}
+  html[data-high-legacy] #stage:has(#scaleLeft) .drag-hint {left:0;right:0;justify-content:center;font-size:18px;letter-spacing:.06em}
+}
+@media(max-width:720px) {
+  html[data-high-legacy] body {padding-top:8px!important}
+  html[data-high-legacy] #app {width:calc(100% - 12px)}
+  html[data-high-legacy] #app #taskCard[data-task-layout] {
+    grid-template-columns:minmax(0,1fr) auto!important; row-gap:4px!important;
+  }
+  html[data-high-legacy] body #app#app #taskCard[data-task-layout] > #taskStep {
+    grid-area:1/1!important;position:static!important;inset:auto!important;transform:none!important;
+    width:max-content!important;max-width:100%;height:auto!important;max-height:none!important;
+    margin:0!important;clip:auto!important;clip-path:none!important;white-space:nowrap;
+  }
+  html[data-high-legacy][data-middle-task-controls] body #app#app #taskCard[data-task-layout] > [data-task-heading] {grid-area:2/1!important}
+  html[data-high-legacy][data-middle-task-controls] body #app#app #taskCard[data-task-layout] > [data-task-tools] {grid-area:1/2/4/3}
+  html[data-high-legacy][data-middle-task-controls] body #app#app #taskCard[data-task-layout] >
+    [data-legacy-progress]:is(#dots,#progress,#progressDots,.progress-dots,.dots) {
+    grid-area:3/1!important;justify-self:start!important;position:static!important;
+  }
+  html[data-high-legacy][data-middle-task-controls] body #app#app #taskCard[data-task-layout] > [data-task-actions] {grid-area:4/1/5/3}
+  html[data-high-legacy] #app #stageWrap:has(#cart):has(#tapeWrap) {
+    height:clamp(305px,51vh,390px);
+  }
+  html[data-high-legacy] #app #stageWrap:has(#cart):has(#tapeWrap) #stage {
+    min-height:0;
+  }
+  html[data-high-legacy] #app [data-legacy-data-panel][data-legacy-data-open] {
+    position:absolute!important; inset:auto 6px 6px 6px!important; transform:none!important;
+    width:auto!important; max-width:none!important; margin:0!important;
+  }
+  html[data-high-legacy] #app [data-legacy-data-body] {max-height:184px!important}
+  html[data-high-legacy] #app [data-legacy-data-panel] [data-legacy-data-header] {display:none!important}
+}
+@media(prefers-reduced-motion:reduce) {
+  html[data-high-legacy] #app [data-legacy-mode] .mode-strip {animation:none}
+}
+html[data-high-legacy] #app #container:has(#stage[data-legacy-motion]) {
+  width:100%;box-sizing:border-box;max-width:none;padding:0;border:0;background:none;box-shadow:none;
+}
+html[data-high-legacy] #stage[data-legacy-motion] {
+  position:relative;width:100%;height:clamp(340px,57vh,520px);min-height:0;
+  margin:0;background:#111d2b;border:1px solid #35465f;border-radius:10px;overflow:hidden;
+}
+html[data-high-legacy] #stage[data-legacy-motion] .ball {
+  width:19px;height:19px;position:absolute;transform:translate(-50%,-50%);
+  border:2px solid #f6f7fb;border-radius:50%;box-sizing:border-box;z-index:4;
+}
+html[data-high-legacy] #stage #freeFall{background:#dc404a;z-index:5}
+html[data-high-legacy] #stage #projectile{background:#207ee2}
+html[data-high-legacy] #stage #elevator {
+  position:absolute;background:rgba(85,124,162,.23);border:2px solid #a2b6cf;border-radius:6px;box-sizing:border-box;z-index:2;
+}
+html[data-high-legacy] #stage #elevatorFloor {bottom:0!important}
+#legacyTrajectories {position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:3}
+#legacyMovementReadout {
+  position:absolute;left:8px;right:8px;bottom:8px;z-index:6;background:#101925;
+  border:1px solid #40546d;border-radius:7px;padding:7px 9px;color:#f0f5ff;font-size:13px;
+}
+#legacyDataDock[data-legacy-data-open]{z-index:75}
+.legacy-motion-result:not([hidden]) {
+  position:fixed;inset:0;z-index:110;display:grid;place-items:center;padding:20px;background:#0009;color:#ecf4ff;
+}
+.legacy-motion-result .modal {
+  background:#1c2837;border:1px solid #4b678a;border-radius:10px;padding:16px;
+}
+.legacy-motion-result button {min-height:44px}
+@media(max-width:720px) {
+  html[data-high-legacy] #stage[data-legacy-motion] {height:clamp(300px,49vh,375px)}
+}
+</style>
 </head>
 <body>
-  <div id="spectrum" aria-hidden="true"></div>
-  <section class="task-card codex-auto-task" aria-label="学习任务"><div class="task-step">观察</div><div class="task-text"><div>平抛与自由落体演示（优化版）</div><div class="task-hint">调整控件，观察关键现象变化。</div></div><div class="progress-dots"><span class="dot active"></span></div></section>
+<script id="codex-lab-sound-bus" data-native-audio="false">
+(() => {
+  'use strict';
+  if (window.labSoundBus) return;
+  const nativeAudio = document.currentScript.dataset.nativeAudio === 'true';
+  let ctx = null, master = null, muted = false, held = false, unlocked = false, outputTarget = null;
+  let button = null, warned = false;
+  const voices = new Map();
+  const lastSounds = new Map();
+  const patterns = {
+    tap: { peak:.018, duration:.055, notes:[[440,0,.045]] },
+    hint: { peak:.035, duration:.18, notes:[[783.99,0,.08],[987.77,.09,.07]] },
+    record: { peak:.04, duration:.13, notes:[[554.37,0,.09]] },
+    warn: { peak:.045, duration:.22, notes:[[220,0,.09],[164.81,.1,.09]] },
+    step: { peak:.055, duration:.24, notes:[[523.25,0,.11],[659.25,.085,.13]] },
+    finish: { peak:.07, duration:.65, notes:[[392,0,.12],[523.25,.14,.14],[659.25,.3,.24]] },
+  };
+  function report(error) {
+    if (!warned) { warned = true; console.warn('[lab-audio] 无法播放音效', error); }
+  }
+  function syncButton() {
+    if (!button || nativeAudio) return;
+    button.textContent = muted ? '🔇' : '🔊';
+    button.setAttribute('aria-pressed', String(!muted));
+    button.setAttribute('aria-label', muted ? '开启音效' : '关闭音效');
+    button.title = muted ? '开启音效' : '关闭音效';
+    button.classList.toggle('muted', muted);
+  }
+  function paused() {
+    const mode = document.querySelector('#modeTag,#modeChip')?.textContent || '';
+    return (mode.includes('演示模式') && mode.includes('已暂停')) || document.querySelector('#resetBtn')?.textContent.trim() === '继续演示';
+  }
+  function applyGate() {
+    if (!master) return;
+    const target = muted || held || document.hidden || paused() ? 0 : 1;
+    if (target === outputTarget) return;
+    outputTarget = target;
+    const now = ctx.currentTime;
+    master.gain.cancelScheduledValues(now);
+    master.gain.setTargetAtTime(target, now, .008);
+  }
+  function stopVoices() {
+    for (const [voice, stop] of voices) {
+      try { stop(ctx.currentTime); } catch (error) { report(error); }
+      voices.delete(voice);
+    }
+  }
+  function hush() {
+    held = true; stopVoices(); applyGate();
+    window.dispatchEvent(new Event('lab-audio-silence'));
+  }
+  function unlock(event) {
+    if (!event?.isTrusted || document.hidden) return null;
+    if (event.type === 'keydown' && !['Enter',' ','Spacebar'].includes(event.key)) return ctx;
+    if (held) stopVoices();
+    held = false;
+    const Audio = window.AudioContext || window.webkitAudioContext;
+    if (!Audio) {
+      if (button) { button.disabled = true; button.title = '当前浏览器不支持声音'; }
+      return null;
+    }
+    try {
+      if (!ctx) {
+        ctx = new Audio();
+        master = ctx.createGain(); master.gain.value = 0; master.connect(ctx.destination);
+        // Track scheduled one-shot voices so mute cannot revive their old tails.
+        // Continuous apparatus oscillators stay alive behind the output gate.
+        const createOscillator = ctx.createOscillator.bind(ctx);
+        ctx.createOscillator = () => {
+          const voice = createOscillator(); const stop = voice.stop.bind(voice);
+          voice.stop = when => { voices.set(voice, stop); return stop(when); };
+          voice.addEventListener('ended', () => voices.delete(voice), { once:true });
+          return voice;
+        };
+      }
+      unlocked = ctx.state === 'running';
+      if (ctx.state === 'suspended') ctx.resume().then(() => {
+        unlocked = ctx.state === 'running';
+      }).catch(error => { unlocked = false; report(error); });
+      applyGate(); return ctx;
+    } catch (error) { report(error); return null; }
+  }
+  function setMuted(value) {
+    const next = Boolean(value);
+    if (next === muted) return;
+    muted = next;
+    if (muted) { stopVoices(); window.dispatchEvent(new Event('lab-audio-silence')); }
+    applyGate(); syncButton();
+  }
+  function play(kind) {
+    if (!unlocked || !ctx || muted || held || document.hidden || paused() || ctx.state !== 'running') return false;
+    const nowMs = performance.now();
+    if (nowMs - (lastSounds.get(kind) ?? -Infinity) < (kind === 'finish' ? 650 : 100)) return false;
+    const pattern = patterns[kind] || patterns.hint;
+    lastSounds.set(kind, nowMs);
+    const start = ctx.currentTime + .005;
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(.0001, start);
+    gain.gain.linearRampToValueAtTime(pattern.peak, start + .008);
+    gain.gain.exponentialRampToValueAtTime(.0001, start + pattern.duration);
+    gain.connect(master);
+    let remaining = pattern.notes.length;
+    for (const [frequency, offset, duration] of pattern.notes) {
+      const voice = ctx.createOscillator(); voice.type = 'sine';
+      voice.frequency.value = frequency; voice.connect(gain);
+      voice.addEventListener('ended', () => { voice.disconnect(); if (--remaining === 0) gain.disconnect(); }, { once:true });
+      voice.start(start + offset); voice.stop(start + offset + duration);
+    }
+    window.dispatchEvent(new CustomEvent('lab-ui-sound', { detail:{kind} }));
+    return true;
+  }
+  window.labSoundBus = {
+    unlock, play, setMuted, hush,
+    getContext: () => unlocked && ctx?.state === 'running' ? ctx : null,
+    getInput: () => master,
+    get muted() { return muted; },
+    get unlocked() { return unlocked && ctx?.state === 'running'; },
+    get held() { return held; },
+  };
+  document.addEventListener('pointerdown', unlock, { capture:true, passive:true });
+  document.addEventListener('keydown', unlock, { capture:true });
+  document.addEventListener('visibilitychange', () => { if (document.hidden) hush(); });
+  window.addEventListener('pagehide', hush);
+  function mount() {
+    const stage = document.querySelector('#stage'); if (!stage) return;
+    button = stage.querySelector('#audioToggle');
+    if (!button) {
+      button = document.createElement('button'); button.id = 'audioToggle';
+      button.type = 'button'; button.className = 'audio-toggle'; stage.appendChild(button);
+    }
+    if (nativeAudio) {
+      const syncNativeMute = () => setMuted(button.getAttribute('aria-pressed') === 'false' || button.classList.contains('muted'));
+      new MutationObserver(syncNativeMute).observe(button, { attributes:true, attributeFilter:['aria-pressed','class'] });
+      syncNativeMute();
+    } else {
+      window.labAudio = window.labSoundBus;
+      syncButton();
+      button.addEventListener('click', event => {
+        event.stopPropagation(); if (!event.isTrusted) return;
+        setMuted(!muted); if (!muted) { held = false; applyGate(); play('hint'); }
+      });
+    }
+    const lamp = stage.querySelector('#hintLamp,.hint-lamp');
+    const mode = stage.querySelector('#modeTag,#modeChip');
+    if (mode) new MutationObserver(applyGate).observe(mode, { childList:true, characterData:true, subtree:true });
+    let quietUntil = 0;
+    let beginRound = () => {};
+    let acceptRecordClear = () => {};
+    document.addEventListener('click', event => {
+      const clicked = event.target.closest?.('button');
+      if (!clicked || clicked.disabled || clicked === button) return;
+      if (event.isTrusted && ((clicked.id === 'resetBtn' && /重置/.test(clicked.textContent)) || clicked.id === 'autoDemoBtn')) beginRound();
+      if (event.isTrusted && clicked.id === 'clearBtn') setTimeout(acceptRecordClear, 0);
+      if (/reset|autoDemo|freeBtn/i.test(clicked.id) && /暂停|退出|重置|自由/.test(clicked.textContent)) {
+        hush(); quietUntil = performance.now() + 300; return;
+      }
+      if (!nativeAudio) play(clicked === lamp ? 'hint' : 'tap');
+    }, { capture:true });
+    if (nativeAudio) return;
+    // Observe accepted state, never infer success from a button's name.
+    const snapshot = () => {
+      const body = document.querySelector('#recordBody,#dataBody,#dataDock tbody,#dataDrawer tbody');
+      const records = [...(body?.querySelectorAll('tr') || [])].filter(row =>
+        row.querySelectorAll('td').length > 1 && !row.querySelector('td[colspan]'))
+        .map(row => row.dataset.recordId || row.textContent.trim());
+      const dots = document.querySelector('#dots,#progress,.progress-dots');
+      const done = dots?.querySelectorAll('.done').length || 0;
+      const warning = Boolean(dots?.querySelector('.warning,.warn,.error') || lamp?.classList.contains('flash'));
+      const mode = stage.querySelector('#modeTag,#modeChip')?.textContent || '';
+      const modal = document.querySelector('#doneMask,#doneModal,.modal-mask');
+      const finished = Boolean(modal && getComputedStyle(modal).display !== 'none' && getComputedStyle(modal).visibility !== 'hidden');
+      return { records, done, warning, finished, free:mode.includes('自由'), mode };
+    };
+    let previous = snapshot();
+    const seenRecords = new Set(previous.records);
+    let maxDone = previous.done;
+    let finishAnnounced = previous.finished;
+    acceptRecordClear = () => {
+      // Clear only after the experiment accepted the action; completion stays announced.
+      if (snapshot().records.length === 0) seenRecords.clear();
+    };
+    beginRound = () => {
+      seenRecords.clear(); maxDone = 0; finishAnnounced = false;
+      quietUntil = performance.now() + 300;
+    };
+    const feedbackChanges = new MutationObserver(() => {
+      const current = snapshot();
+      if (performance.now() >= quietUntil && current.free === previous.free) {
+        if (!current.free && current.finished && !finishAnnounced) play('finish');
+        else if (!current.free && current.done > maxDone) play('step');
+        else if (!current.free && current.warning && !previous.warning) play('warn');
+        else if (current.records.some(record => !seenRecords.has(record))) play('record');
+      }
+      current.records.forEach(record => seenRecords.add(record));
+      maxDone = Math.max(maxDone, current.done);
+      finishAnnounced ||= current.finished;
+      previous = current;
+    });
+    // Observe only feedback surfaces; apparatus animation updates every frame.
+    for (const node of [document.querySelector('#recordBody,#dataBody,#dataDock tbody,#dataDrawer tbody'), document.querySelector('#dots,#progress,.progress-dots'), lamp, stage.querySelector('#modeTag,#modeChip'), document.querySelector('#doneMask,#doneModal,.modal-mask')].filter(Boolean)) {
+      feedbackChanges.observe(node, { subtree:true, childList:true, characterData:true, attributes:true, attributeFilter:['class','style'] });
+    }
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', mount, { once:true });
+  else mount();
+})();
+</script>
+<main id="app">
+  <div class="theme-spectrum-row">
+  <div class="theme-toolbar">
+    <button class="theme-toggle" id="themeToggle" type="button" data-theme-module="pilot-v1" aria-label="切换到白天模式" aria-pressed="false" title="切换到白天模式">
+      <svg class="theme-icon theme-icon-sun" viewBox="0 0 24 24" aria-hidden="true">
+        <circle cx="12" cy="12" r="4"></circle>
+        <path d="M12 2v2M12 20v2M4.93 4.93l1.42 1.42M17.65 17.65l1.42 1.42M2 12h2M20 12h2M4.93 19.07l1.42-1.42M17.65 6.35l1.42-1.42"></path>
+      </svg>
+      <svg class="theme-icon theme-icon-moon" viewBox="0 0 24 24" aria-hidden="true">
+        <path d="M21 12.8A9 9 0 1 1 11.2 3 7 7 0 0 0 21 12.8Z"></path>
+      </svg>
+    </button>
+  </div>
+  <div id="spectrum"></div>
+  </div>
+  <section id="taskCard" class="task-card"><div id="taskStep" class="task-step">关卡 1 / 3</div><div class="task-text"><div id="taskText">同时释放两球</div><div id="taskHint"></div></div><div class="progress-dots"><span class="dot active"></span><span class="dot"></span><span class="dot"></span></div></section>
     <div id="container">
-        <h2 style="text-align: center;">自由落体与平抛运动演示</h2>
-        <div class="controls">
-            <button onclick="startAnimation()">开始演示</button>
-            <button onclick="reset()">重置</button>
-        </div>
-        <div id="animation">
+        <div class="controls"><button id="legacyRelease" type="button">释放两球</button><button id="legacySceneReset" type="button">复位两球</button><button id="legacyRecord" type="button" disabled>记录观察</button></div>
+        <div id="stage" data-legacy-motion="1" class="lab-area"><button type="button" id="hintLamp" class="hint-lamp" aria-label="查看提示">💡</button><svg id="legacyTrajectories" aria-hidden="true"><line id="legacyGround" x1="0" stroke="#a2b6cf" stroke-width="2"/><polyline id="legacyRedTrail" fill="none" stroke="#f67679" stroke-width="2" stroke-dasharray="4 3"/><polyline id="legacyBlueTrail" fill="none" stroke="#75b9ff" stroke-width="2"/></svg><output id="legacyMovementReadout" aria-live="off"></output><section id="legacyDataDock"><h3>观察记录</h3><ol id="legacyMovementHistory"></ol></section>
             <!-- 自由落体路径 -->
-            <svg id="freeFallPath" class="path" width="800" height="400"></svg>
             <!-- 平抛运动路径 -->
-            <svg id="projectilePath" class="path" width="800" height="400"></svg>
 
             <div id="freeFall" class="ball"></div>
             <div id="projectile" class="ball"></div>
         </div>
         <div class="explanation">
-            <h3>物理原理说明：</h3>
-            <p>该演示验证了伽利略的运动独立性原理：</p>
+            <h3>实验名：平抛与自由落体</h3>
+            <p>观察理想模型中水平运动与竖直运动的分解。</p>
             <ul>
                 <li><strong>自由落体</strong>：仅受重力作用，竖直方向做匀加速运动 (v = gt, h = ½gt²)</li>
                 <li><strong>平抛运动</strong>：可分解为：
@@ -163,170 +695,181 @@ canvas,svg,img{max-width:100%}
             <p><strong>关键结论</strong>：两物体同时落地，因为它们的竖直运动完全一致，水平运动不影响竖直运动。</p>
         </div>
     </div>
+<div id="legacyModeHud" class="hud" data-legacy-mode><span id="modeTag" class="tag mode-strip">模式：闯关模式 · 关卡 1/3</span><span id="statusTag" class="tag">状态：可操作</span></div><section id="legacySettings" data-legacy-settings aria-label="实验面板与器材参数"></section><div id="legacyDataEntry" class="mobile-tabs" data-legacy-data-entry><button type="button" id="dataTab" aria-expanded="false">数据面板</button></div><aside id="legacyTaskActions"><div class="drawer-header"></div><div class="drawer-body"></div></aside><div class="toolbar"><button type="button" id="resetBtn">重置关卡</button><button type="button" id="autoDemoBtn">演示模式</button><button type="button" id="freeBtn">自由模式</button></div><div class="modal-mask legacy-motion-result" id="doneMask" role="dialog" aria-modal="true" aria-labelledby="motionResultTitle" hidden><div class="modal"><h3 id="motionResultTitle">观察已完成</h3><p>在地面参考系中，两球的初始竖直速度相同，均以 g 下落。水平方向的运动不改变两球的落地时刻。</p><button id="okBtn" type="button">完成</button></div></div><div id="toast" class="toast" role="status"></div>
+</main>
+<script>
+(() => {
+  'use strict';
+  const clock=window.__highLegacyClock;
+  const stage=document.getElementById('stage');
+  const red=document.getElementById('freeFall');
+  const blue=document.getElementById('projectile');
+  const elevator=document.getElementById('elevator');
+  const release=document.getElementById('legacyRelease');
+  const chooseView=document.getElementById('legacyView');
+  const record=document.getElementById('legacyRecord');
+  const stageReadout=document.getElementById('legacyMovementReadout');
+  const ground=document.getElementById('legacyGround');
+  const history=document.getElementById('legacyMovementHistory');
+  const track=document.getElementById('legacyTrajectories');
+  const steps=elevator ? [
+    ['在地面参考系观察两球', '先选地面视角，释放两球。比较同一时刻两球的竖直位置，落地后记录。', 'ground'],
+    ['切换到随电梯下落的参考系', '切换到电梯视角，再释放两球。观察红球相对舱体的位置和蓝球的水平移动。', 'cabin'],
+    ['回到地面参考系核对落地时间', '回到地面视角，释放两球。对照同一运动过程的落地时刻。', 'ground'],
+  ] : [
+    ['同时释放两球', '点击释放。沿水平方向比较两球在同一时刻的高度，运动结束后记录。'],
+    ['比较水平分运动', '再次释放两球。比较红球的竖直轨迹和蓝球前进的轨迹。'],
+    ['核对落地时刻', '再次释放两球。待二者触底后记录飞行时间并对照。'],
+  ];
+  const height=elevator?6:8, speed=elevator?4:5, gravity=9.8;
+  const landing=Math.sqrt(2*height/gravity);
+  const origin={redX:16,blueX:40,y:18};
+  // One length scale for both axes and both camera modes.
+  let scale=0;
+  let index=0, free=false, completed=false, ready=false, running=false, view='ground', time=0, frame=0;
+  let records=[], waitUntilLanded=null;
 
-    <script>
-        // 物理参数
-        const g = 9.8;       // 重力加速度 (m/s²)
-        const scale = 40;    // 1米 = 40像素
-        const h = 8;         // 初始高度 (米)
-        const v0 = 5;        // 平抛初速度 (m/s)
-
-        // DOM元素
-        const freeFall = document.getElementById('freeFall');
-        const projectile = document.getElementById('projectile');
-        const freeFallPath = document.getElementById('freeFallPath');
-        const projectilePath = document.getElementById('projectilePath');
-
-        // 动画控制
-        let animationId;
-        let startTime;
-        let isAnimating = false;
-        let pathPoints = [];
-
-        // 初始化
-        function init() {
-            reset();
-
-            // 绘制初始路径（虚线）
-            const freeFallLine = document.createElementNS("http://www.w3.org/2000/svg", "line");
-            freeFallLine.setAttribute("x1", 110);
-            freeFallLine.setAttribute("y1", 0);
-            freeFallLine.setAttribute("x2", 110);
-            freeFallLine.setAttribute("y2", h * scale);
-            freeFallLine.setAttribute("stroke", "#e74c3c");
-            freeFallLine.setAttribute("stroke-width", "2");
-            freeFallLine.setAttribute("stroke-dasharray", "5,5");
-            freeFallPath.appendChild(freeFallLine);
-
-            // 预计算平抛轨迹
-            const totalTime = Math.sqrt(2 * h / g);
-            const steps = 30;
-            for (let i = 0; i <= steps; i++) {
-                const t = (i / steps) * totalTime;
-                const x = v0 * t * scale;
-                const y = 0.5 * g * t * t * scale;
-                pathPoints.push({x, y});
-            }
-
-            // 绘制平抛轨迹（虚线）
-            const projectileTrail = document.createElementNS("http://www.w3.org/2000/svg", "polyline");
-            let points = pathPoints.map(p => `${400 + p.x},${p.y}`).join(" ");
-            projectileTrail.setAttribute("points", points);
-            projectileTrail.setAttribute("fill", "none");
-            projectileTrail.setAttribute("stroke", "#3498db");
-            projectileTrail.setAttribute("stroke-width", "2");
-            projectileTrail.setAttribute("stroke-dasharray", "5,5");
-            projectilePath.appendChild(projectileTrail);
-        }
-
-        function reset() {
-            if (isAnimating) {
-                cancelAnimationFrame(animationId);
-                isAnimating = false;
-            }
-
-            freeFall.style.top = "0px";
-            freeFall.style.left = "100px";
-            projectile.style.top = "0px";
-            projectile.style.left = "400px";
-
-            // 清除动态轨迹
-            while (freeFallPath.firstChild) freeFallPath.removeChild(freeFallPath.firstChild);
-            while (projectilePath.firstChild) projectilePath.removeChild(projectilePath.firstChild);
-
-            pathPoints = [];
-        }
-
-        function startAnimation() {
-            if (isAnimating) return;
-
-            reset();
-            init();
-
-            startTime = Date.now();
-            isAnimating = true;
-            animate();
-        }
-
-        function animate() {
-            const currentTime = (Date.now() - startTime) / 1000; // 转换为秒
-
-            // 计算下落高度（限制最大高度）
-            let y = Math.min(0.5 * g * currentTime * currentTime, h);
-            let vy = g * currentTime; // 当前速度
-
-            // 更新自由落体位置
-            freeFall.style.top = (y * scale) + 'px';
-
-            // 更新平抛运动位置
-            let x = v0 * currentTime;
-            projectile.style.top = (y * scale) + 'px';
-            projectile.style.left = (400 + x * scale) + 'px';
-
-            // 绘制实时的平抛轨迹（实线）
-            if (y < h) {
-                const currentPoint = document.createElementNS("http://www.w3.org/2000/svg", "circle");
-                currentPoint.setAttribute("cx", 400 + x * scale);
-                currentPoint.setAttribute("cy", y * scale);
-                currentPoint.setAttribute("r", "1.5");
-                currentPoint.setAttribute("fill", "#3498db");
-                projectilePath.appendChild(currentPoint);
-            }
-
-            // 继续动画直到落地
-            if (y * scale < h * scale - 20) {
-                animationId = requestAnimationFrame(animate);
-            } else {
-                isAnimating = false;
-
-                // 落地时显示速度矢量
-                showVelocityVectors(vy);
-            }
-        }
-
-        function showVelocityVectors(vy) {
-            // 自由落体速度矢量
-            const freeFallVector = document.createElementNS("http://www.w3.org/2000/svg", "line");
-            freeFallVector.setAttribute("x1", 110);
-            freeFallVector.setAttribute("y1", h * scale + 5);
-            freeFallVector.setAttribute("x2", 110);
-            freeFallVector.setAttribute("y2", h * scale + 5 + vy * 5);
-            freeFallVector.setAttribute("stroke", "#e74c3c");
-            freeFallVector.setAttribute("stroke-width", "2");
-            freeFallVector.setAttribute("marker-end", "url(#arrowhead)");
-            freeFallPath.appendChild(freeFallVector);
-
-            // 平抛运动速度矢量（合成）
-            const projectileVector = document.createElementNS("http://www.w3.org/2000/svg", "line");
-            const endX = 400 + v0 * Math.sqrt(2*h/g) * scale;
-            projectileVector.setAttribute("x1", endX);
-            projectileVector.setAttribute("y1", h * scale + 5);
-            projectileVector.setAttribute("x2", endX + v0 * 5);
-            projectileVector.setAttribute("y2", h * scale + 5 + vy * 5);
-            projectileVector.setAttribute("stroke", "#3498db");
-            projectileVector.setAttribute("stroke-width", "2");
-            projectileVector.setAttribute("marker-end", "url(#arrowhead)");
-            projectilePath.appendChild(projectileVector);
-
-            // 添加箭头标记定义
-            const defs = document.createElementNS("http://www.w3.org/2000/svg", "defs");
-            const marker = document.createElementNS("http://www.w3.org/2000/svg", "marker");
-            marker.setAttribute("id", "arrowhead");
-            marker.setAttribute("markerWidth", "10");
-            marker.setAttribute("markerHeight", "7");
-            marker.setAttribute("refX", "9");
-            marker.setAttribute("refY", "3.5");
-            marker.setAttribute("orient", "auto");
-            const arrow = document.createElementNS("http://www.w3.org/2000/svg", "polygon");
-            arrow.setAttribute("points", "0 0, 10 3.5, 0 7");
-            marker.appendChild(arrow);
-            defs.appendChild(marker);
-            projectilePath.appendChild(defs);
-        }
-
-        // 页面加载时初始化
-        window.onload = init;
-    </script>
+  function point(t, horizontal) {
+    const fall=0.5*gravity*t*t;
+    return {
+      x:stage.clientWidth*(horizontal?origin.blueX:origin.redX)/100 + (horizontal?speed*t*scale:0),
+      y:stage.clientHeight*origin.y/100 + (view==='ground'?fall*scale:0),
+    };
+  }
+  function paint() {
+    const verticalRoom=stage.clientHeight*(1-origin.y/100)-stageReadout.offsetHeight-20;
+    scale=Math.min(stage.clientWidth*0.51/(speed*landing),Math.max(1,verticalRoom)/height);
+    const end=Math.min(landing,time);
+    const r=point(end,false), b=point(end,true);
+    for(const [ball,p] of [[red,r],[blue,b]]) {
+      ball.style.left=p.x+'px';ball.style.top=p.y+'px';
+    }
+    track.setAttribute('viewBox','0 0 '+stage.clientWidth+' '+stage.clientHeight);
+    const groundY=point(landing,false).y+red.offsetHeight/2;
+    ground.setAttribute('x2',String(stage.clientWidth));
+    ground.setAttribute('y1',String(groundY));
+    ground.setAttribute('y2',String(groundY));
+    ground.setAttribute('visibility',view==='ground'?'visible':'hidden');
+    for(const [id,horizontal] of [['legacyRedTrail',false],['legacyBlueTrail',true]]) {
+      const points=[];
+      for(let i=0;i<=30;i++){
+        const p=point(end*i/30,horizontal);
+        points.push(p.x+','+p.y);
+      }
+      document.getElementById(id).setAttribute('points',points.join(' '));
+    }
+    if(elevator){
+      const cabinHeight=70;
+      elevator.style.top=(r.y+red.offsetHeight/2-cabinHeight)+'px';
+      elevator.style.left=(r.x-24)+'px';
+      elevator.style.width=(24+point(landing,true).x-r.x+22)+'px';
+      elevator.style.height=cabinHeight+'px';
+    }
+    stageReadout.textContent=(view==='ground'?'地面视角':'电梯视角')+
+      ' · t '+end.toFixed(2)+' s · 两球竖直位移 '+(view==='ground'?Math.min(height,0.5*gravity*end*end).toFixed(2):'0.00')+
+      ' m · 蓝球水平位移 '+(speed*end).toFixed(2)+' m';
+    record.disabled=running||!ready||(!free&&completed);
+  }
+  function setTask() {
+    const [title,hint]=steps[Math.min(index,steps.length-1)];
+    document.getElementById('taskStep').textContent='关卡 '+(Math.min(index,steps.length-1)+1)+' / '+steps.length;
+    document.getElementById('taskText').textContent=free?'自由比较两球的运动':title;
+    document.getElementById('taskHint').textContent=free?'释放两球并观察。运动结束后可记录本次条件与位移。':hint;
+    document.querySelectorAll('#taskCard .dot').forEach((dot,i)=>{
+      dot.classList.toggle('active',!completed&&i===index);
+      dot.classList.toggle('done',i<index);
+    });
+  }
+  function resetRun() {
+    clock.cancelAnimationFrame(frame);
+    frame=0;running=false;ready=false;time=0;
+    if(waitUntilLanded){const done=waitUntilLanded;waitUntilLanded=null;done(false);}
+    paint();
+  }
+  function reset() {
+    resetRun();
+    if(!free) {index=0;completed=false;records=[];history.replaceChildren();}
+    if(view==='cabin'&&!free) changeView('ground');
+    document.getElementById('doneMask').hidden=true;
+    setTask();
+  }
+  function changeView(next) {
+    view=next;
+    if(chooseView){
+      chooseView.textContent=view==='ground'?'切换到电梯视角':'切换到地面视角';
+      chooseView.setAttribute('aria-pressed',String(view==='cabin'));
+    }
+    if(!running){ready=false;record.disabled=true;}
+    paint();
+  }
+  function startRun() {
+    if(running) return Promise.resolve(false);
+    resetRun();
+    running=true;paint();
+    window.__highLegacyPoint?.(release,true);
+    const start=clock.now();
+    return new Promise(resolve=>{
+      waitUntilLanded=resolve;
+      function tick(now){
+        time=Math.min(landing,(now-start)/1000);
+        if(time<landing){paint();frame=clock.requestAnimationFrame(tick);return;}
+        frame=0;running=false;ready=true;waitUntilLanded=null;paint();resolve(true);
+      }
+      frame=clock.requestAnimationFrame(tick);
+    });
+  }
+  function save() {
+    if(!ready||running||(!free&&completed))return;
+    if(!free&&steps[index][2]&&steps[index][2]!==view){
+      const toast=document.getElementById('toast');
+      toast.textContent='请切到本关要求的参考系，再释放并记录。';
+      toast.classList.add('show');
+      clock.setTimeout(()=>toast.classList.remove('show'),1800);
+      return;
+    }
+    const row=document.createElement('li');
+    row.textContent=(records.length+1)+' · '+stageReadout.textContent+' · 同时到达地面';
+    history.append(row);
+    records.push({view,time});
+    ready=false;
+    if(!free){
+      index++;
+      if(index===steps.length){
+        completed=true;
+        document.getElementById('doneMask').hidden=false;
+      }
+    }
+    setTask();paint();
+  }
+  function sleep(ms){return new Promise(resolve=>clock.setTimeout(resolve,ms));}
+  async function demo(){
+    reset();
+    for(const task of steps){
+      if(task[2]&&task[2]!==view)chooseView.click();
+      await sleep(650);
+      if(!await startRun())return false;
+      await sleep(620);
+      const count=records.length;
+      record.click();
+      if(records.length!==count+1)throw Error('AUTO_RECORD_NOT_PERSISTED');
+    }
+    return completed;
+  }
+  const choice=chooseView;
+  choice?.addEventListener('click',()=>{if(!running)changeView(view==='ground'?'cabin':'ground');});
+  release.addEventListener('click',()=>void startRun());
+  document.getElementById('legacySceneReset').addEventListener('click',resetRun);
+  record.addEventListener('click',save);
+  document.getElementById('resetBtn').addEventListener('click',reset);
+  document.getElementById('freeBtn').addEventListener('click',()=>{free=!free;reset();});
+  document.getElementById('okBtn').addEventListener('click',()=>{document.getElementById('doneMask').hidden=true;});
+  const sizes=new ResizeObserver(paint);
+  sizes.observe(stage);
+  addEventListener('pagehide',()=>sizes.disconnect(),{once:true});
+  setTask();paint();
+  window.__highLegacyNative={read:()=>({free,completed,view,time,records:records.length}),start:demo,cancel:resetRun};
+})();
+</script>
 
 <script>
 /* CODEX_STANDARD_OPTIMIZATION_START 20260622 */
@@ -347,5 +890,880 @@ canvas,svg,img{max-width:100%}
 /* CODEX_STANDARD_OPTIMIZATION_END */
 </script>
 
+
+<script type="application/json" id="legacyPageConfig">{"actions":["#legacyRelease","#legacySceneReset","#legacyRecord"]}</script>
+<script id="high-legacy-shell">
+(() => {
+  'use strict';
+  const clock = window.__highLegacyClock;
+  const resumeClock = clock.resume;
+  const config = JSON.parse(document.getElementById('legacyPageConfig').textContent);
+  const byId = id => document.getElementById(id);
+  const first = (node, selector) => node?.querySelector(selector);
+  const bodySelector = '.dockBody,.drawer-body,.panelBody,.resultsBody';
+  const headerSelector = '.dockHead,.drawer-header,.panelHead,.resultsHead';
+  function setText(node, text) { if (node.textContent !== text) node.textContent = text; }
+
+  document.addEventListener('DOMContentLoaded', () => {
+    const native = window.__highLegacyNative;
+    const app = byId('app'), stage = byId('stage'), card = byId('taskCard');
+    const step = byId('taskStep'), title = byId('taskText');
+    const reset = byId('resetBtn'), auto = byId('autoDemoBtn'), free = byId('freeBtn');
+    const mode = byId('modeTag'), status = byId('statusTag');
+    const actionPanel = byId('legacyTaskActions');
+    const actions = first(actionPanel, '.drawer-body');
+    const settings = byId('legacySettings');
+    const dataTab = byId('dataTab');
+    if (![native,app,stage,card,step,title,reset,auto,free,mode,status,actions,settings,dataTab].every(Boolean)) {
+      throw Error('实验任务卡缺少原有界面或操作绑定');
+    }
+    const dots = first(card, '#dots,#progress,#progressDots,.progress-dots');
+    dots?.setAttribute('data-legacy-progress', '');
+    stage.setAttribute('data-legacy-stage', '');
+    const toolbar = reset.closest('.toolbar') || reset.parentElement;
+    toolbar.classList.add('toolbar');
+    toolbar.setAttribute('data-legacy-toolbar', '');
+    const explanation = app.querySelector('.explanation');
+    if(config.toolbarAbove===true){
+      const topRow=toolbar.parentElement;
+      const smallScreen=window.matchMedia('(max-width:720px)');
+      function placeToolbar(){
+        if(smallScreen.matches) app.insertBefore(toolbar,explanation);
+        else topRow.append(toolbar);
+      }
+      placeToolbar();
+      smallScreen.addEventListener('change',placeToolbar);
+    }else{
+      app.append(toolbar);
+      if (explanation) app.append(explanation);
+    }
+
+    const control = config.control && byId(config.control);
+    const controlBody = first(control, bodySelector);
+    if (controlBody) {
+      control.setAttribute('data-legacy-retired-control', '');
+      let destination=settings;
+      if(config.compactSettings){
+        const details=document.createElement('details');
+        const summary=document.createElement('summary');
+        summary.textContent='实验参数';
+        const content=document.createElement('div');
+        content.setAttribute('data-legacy-settings-content','');
+        details.open=!window.matchMedia('(max-width:720px)').matches;
+        details.append(summary,content);
+        settings.append(details);
+        destination=content;
+      }
+      for (const node of [...controlBody.children]) destination.append(node);
+    }
+    for (const selector of config.actions || []) {
+      const node = document.querySelector(selector);
+      if (!node) throw Error('实验操作未找到 '+selector);
+      actions.append(node);
+    }
+    if (config.inlineControls) {
+      const node = document.querySelector(config.inlineControls);
+      if (!node) throw Error('实验参数未找到 '+config.inlineControls);
+      settings.append(node);
+    }
+    for (const id of config.retire || []) byId(id)?.setAttribute('data-legacy-retired-control', '');
+    if (config.oldMode) byId(config.oldMode)?.setAttribute('hidden','');
+    const stageMode = byId('legacyModeHud');
+    const stageContainer = stage.closest('#stageWrap,#container') || stage;
+    stageContainer.before(stageMode, settings);
+    stageContainer.after(byId('legacyDataEntry'));
+
+    const realPanel = config.data && byId(config.data);
+    const dataPanel = realPanel || byId('legacyDataDock');
+    const dataBody = realPanel ? first(realPanel, bodySelector) : dataPanel;
+    const dataHeader = first(realPanel, headerSelector);
+    const standaloneRecords = first(dataPanel,'#legacyMovementHistory');
+    const nativeToggle = config.dataToggle && byId(config.dataToggle);
+    if (!dataBody) throw Error('原实验数据容器不完整');
+    dataPanel.setAttribute('data-legacy-data-panel', '');
+    dataBody.setAttribute('data-legacy-data-body', '');
+    dataHeader?.setAttribute('data-legacy-data-header', '');
+    nativeToggle?.setAttribute('data-legacy-data-toggle', '');
+    dataTab.setAttribute('aria-controls', dataPanel.id);
+    const statistics = config.statistics && byId(config.statistics);
+    if (statistics) {
+      const statisticsBody = byId('statsBody') || first(statistics, bodySelector);
+      if (!statisticsBody) throw Error('原实验记录容器不完整');
+      dataBody.append(statisticsBody);
+      statisticsBody.classList.remove('collapsed');
+      statisticsBody.style.removeProperty('display');
+      statistics.setAttribute('data-legacy-retired-control', '');
+      const clean = byId('clearStatsBtn');
+      if (clean) statisticsBody.append(clean);
+    }
+    let standaloneOpen = false;
+    const isDataOpen = () => realPanel ? !dataBody.classList.contains('collapsed') : standaloneOpen;
+    const badge=document.createElement('span');
+    badge.className='legacy-data-badge';
+    badge.hidden=true;
+    dataTab.append(badge);
+    const recordSelector='#logBody,#runTableBody,#statsTbody,#legacyMovementHistory';
+    const recordCount=()=>[...dataBody.querySelectorAll(recordSelector)].reduce((sum,list)=>
+      sum+[...list.children].filter(entry=>entry.matches('li')||entry.cells?.length>1).length,0);
+    let seen=recordCount();
+    function syncData() {
+      const open = isDataOpen();
+      dataPanel.toggleAttribute('data-legacy-data-open',open);
+      if (dataTab.getAttribute('aria-expanded') !== String(open)) {
+        dataTab.setAttribute('aria-expanded',String(open));
+      }
+      const count=recordCount();
+      if(open||count<seen)seen=count;
+      const unread=count-seen;
+      badge.hidden=open||unread<=0;
+      setText(badge,unread>99?'99+':String(unread));
+    }
+    function setData(open) {
+      if (isDataOpen() === open) return;
+      if (realPanel) nativeToggle.click();
+      else standaloneOpen=open;
+      syncData();
+    }
+    if (realPanel && isDataOpen()) setData(false);
+    dataTab.addEventListener('click', () => setData(!isDataOpen()));
+    const dataChanges = new MutationObserver(syncData);
+    dataChanges.observe(dataBody,{attributes:true,attributeFilter:['class']});
+    for(const list of dataBody.querySelectorAll(recordSelector))dataChanges.observe(list,{childList:true});
+    syncData();
+
+    let pending = 0;
+    let suspended = [];
+    let target=null;
+    const cursor=document.createElement('div');
+    cursor.setAttribute('data-task-demo-pointer','');
+    cursor.setAttribute('aria-hidden','true');
+    cursor.hidden=true;
+    document.body.append(cursor);
+    function placeCursor() {
+      const rect=target?.getBoundingClientRect();
+      if(!pending||!rect?.width||rect.bottom<=0||rect.top>=innerHeight){
+        cursor.hidden=true;
+        return;
+      }
+      cursor.style.left=Math.max(0,Math.min(innerWidth,rect.left+rect.width/2))+'px';
+      cursor.style.top=(Math.max(0,rect.top)+Math.min(innerHeight,rect.bottom))/2+'px';
+      cursor.hidden=false;
+    }
+    function point(node,reveal=false) {
+      if(!pending||clock.paused()||!node?.getClientRects().length||getComputedStyle(node).visibility!=='visible')return;
+      target=node;
+      const rect=node.getBoundingClientRect();
+      if(reveal&&(rect.bottom<=0||rect.top>=innerHeight)&&rect.height<innerHeight*.6)
+        node.scrollIntoView({block:'nearest',inline:'nearest',behavior:'instant'});
+      placeCursor();
+    }
+    window.__highLegacyPoint=point;
+    function read() {
+      const current = native.read();
+      const progress = step.textContent.match(/(\d+)\s*\/\s*(\d+)/);
+      const count = Number(progress?.[2]) || dots?.children.length || 1;
+      const index = Math.min(count, Math.max(1, Number(progress?.[1]) || 1));
+      return {...current, index, count, paused:clock.paused(), mode:pending?'auto':current.free?'free':'guided'};
+    }
+    function sync() {
+      const current = read();
+      const autoMode = current.mode === 'auto';
+      const explorer = current.mode === 'free';
+      setText(step, '关卡 '+current.index+' / '+current.count);
+      setText(mode, '模式：'+(autoMode ? '演示模式 · '+(current.paused?'已暂停':'自动运行') : explorer?'自由模式 · 自主探索':'闯关模式 · 关卡 '+current.index+'/'+current.count));
+      setText(status, '状态：'+(current.completed?'已完成':autoMode?(current.paused?'演示已暂停':'演示中'):'可操作'));
+      setText(reset, autoMode?(current.paused?'继续演示':'暂停演示'):explorer?'重置操作':'重置关卡');
+      setText(auto, autoMode?'退出演示':'演示模式');
+      setText(free, explorer?'退出自由模式':'自由模式');
+      if(auto.disabled!==explorer) auto.disabled=explorer;
+      if(free.disabled!==autoMode) free.disabled=autoMode;
+      if(reset.disabled) reset.disabled=false;
+      card.classList.toggle('free-mode',explorer);
+      free.setAttribute('aria-pressed', String(explorer));
+      if (!realPanel && !standaloneRecords) {
+        const conclusion = first(byId('doneMask'),'.modal p,.doneCard p,.doneBody');
+        setText(dataBody,current.completed&&conclusion?conclusion.textContent.trim():'完成关卡后可查看实验结果。');
+      }
+      placeCursor();
+    }
+    const changes = new MutationObserver(sync);
+    changes.observe(step,{childList:true,characterData:true,subtree:true});
+    changes.observe(title,{childList:true,characterData:true,subtree:true});
+    for (const button of [reset,auto,free]) changes.observe(button,{attributes:true,attributeFilter:['disabled']});
+    if (byId('doneMask')) changes.observe(byId('doneMask'),{attributes:true,attributeFilter:['class','style']});
+    let permitted = false;
+    function resetNative() {
+      const wasFree = native.read().free;
+      permitted=true;
+      try {
+        reset.click();
+        if (wasFree && !native.read().free) free.click();
+      }
+      finally {permitted=false;}
+    }
+    function clearPause() {
+      for(const animation of suspended) if(animation.playState==='paused') animation.play();
+      suspended=[];
+      resumeClock();
+    }
+    function pause() {
+      if (!pending || clock.paused()) return false;
+      clock.pause();
+      suspended=stage.getAnimations({subtree:true}).filter(animation=>animation.playState==='running');
+      suspended.forEach(animation=>animation.pause());
+      sync();
+      return true;
+    }
+    function resume(event) {
+      if (!clock.paused()) return false;
+      clearPause();
+      window.labSoundBus?.unlock(event);
+      sync();
+      return true;
+    }
+    function cancel() {
+      if (!pending) return false;
+      pending=0;
+      clock.end(true);
+      clearPause();
+      native.cancel();
+      resetNative();
+      sync();
+      return true;
+    }
+    async function start(event) {
+      if (pending || native.read().free) return false;
+      const token = pending = clock.begin();
+      window.labSoundBus?.unlock(event);
+      point(first(actions,'button:not([disabled])')||first(stage,'canvas,svg,[role=img]')||stage);
+      sync();
+      try {
+        await native.start.call(auto,event);
+        return clock.isCurrent(token) && native.read().completed;
+      } catch(error) {
+        if (pending === token) console.error('自动演示未完成',error);
+        return false;
+      } finally {
+        if (pending === token) {
+          pending=0;
+          clock.end();
+          clearPause();
+          sync();
+        }
+      }
+    }
+    auto.addEventListener('click',event=>{
+      event.stopImmediatePropagation();
+      if(pending)cancel();else void start(event);
+    },true);
+    reset.addEventListener('click',event=>{
+      if (permitted) return;
+      if(!pending){
+        if(native.read().free){event.stopImmediatePropagation();resetNative();}
+        return;
+      }
+      event.stopImmediatePropagation();
+      if(clock.paused())resume(event);else pause();
+    },true);
+    free.addEventListener('click',()=>queueMicrotask(sync), true);
+    function guard(event) {
+      if (!pending || !event.isTrusted || event.target.closest('#resetBtn,#autoDemoBtn,#freeBtn,#dataTab,#okBtn,#doneCloseBtn')) return;
+      const block = event.target.closest('#stage,[data-legacy-settings],[data-task-actions],#quizBox');
+      if (!block) return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+    }
+    const events=new AbortController();
+    for(const kind of ['click','pointerdown','input','change','keydown']) app.addEventListener(kind,guard,{capture:true,signal:events.signal});
+    for(const kind of ['click','input','change']) app.addEventListener(kind,event=>{
+      if(event.isTrusted)return;
+      const node=event.target.closest('button,input,select');
+      if(node?.closest('#stage,[data-legacy-settings],[data-task-actions],#quizBox') && !node.matches('#resetBtn,#freeBtn'))point(node,true);
+    },{capture:true,signal:events.signal});
+    window.addEventListener('scroll',placeCursor,{capture:true,passive:true,signal:events.signal});
+    window.addEventListener('resize',placeCursor,{signal:events.signal});
+    window.addEventListener('pagehide',()=>{if(pending)cancel();cursor.remove();changes.disconnect();dataChanges.disconnect();events.abort();},{once:true});
+    window.__codexPageControllerV1 = Object.freeze({
+      startAutoDemo:start, pause, resume, cancel,
+      reset:resetNative,
+      setFreeMode(on) {if (!pending && Boolean(on)!==native.read().free)free.click();},
+      getState:read,
+    });
+    const theme = byId('themeToggle');
+    theme?.addEventListener('click',()=>{
+      const root=document.documentElement;
+      const light=root.dataset.theme!=='light';
+      root.dataset.theme=light?'light':'dark';
+      theme.setAttribute('aria-pressed',String(light));
+      theme.setAttribute('aria-label',light?'切换到夜间模式':'切换到白天模式');
+    });
+    sync();
+  }, {once:true});
+})();
+</script>
+<script type="application/json" data-middle-task-config>{"steps":[]}</script>
+<style data-middle-task-controls="v1">
+html[data-middle-task-controls] #taskCard #taskEntryActions,
+html[data-middle-task-controls] #taskCard #taskHint,
+html[data-middle-task-controls] #taskCard :is([data-task-source-hidden],[data-task-redundant],[data-task-empty]),
+html[data-middle-task-controls] #stage :is(#experimentTab,#mobileControlTab,[data-sheet="controls"],[data-codex-mobile-tab="control"]),
+html[data-middle-task-controls] [data-task-feedback-hidden],
+html[data-middle-task-controls] :is([data-task-observations],[data-task-evidence]) :is([data-step-hidden],[data-task-empty],[hidden]),
+html[data-middle-task-controls] :is([data-task-observations][hidden],[data-task-evidence][data-task-empty],[data-task-evidence][hidden]),
+html[data-middle-task-controls] #taskCard :is([data-step-hidden],[hidden]) {display:none!important}
+
+[data-task-observations] {
+  display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;
+  box-sizing:border-box;inline-size:100%;max-width:100%;margin-block-start:6px;padding:8px 10px;
+  border:1px solid #435263;border-radius:10px;background:#111c27;color:#eaf2ff;
+}
+[data-theme="light"] [data-task-observations] {background:#f5f8fc;color:#25374d;border-color:#ccd7e4}
+[data-task-observations] > * {min-width:0;max-width:100%;margin:0!important}
+[data-task-observations] :is(button,select,input:not([type="range"])) {
+  min-height:44px;max-width:100%;box-sizing:border-box;
+}
+[data-task-observations] :is(.status-grid,.live-grid,.readout-grid,.read-grid,.meter-row,.measure-card,.readout) {
+  display:flex;flex-wrap:wrap;gap:5px 8px;
+}
+[data-task-observations] :is(.field,.row,.freeControls) {max-width:100%}
+[data-task-observations] #controlFields {display:flex;flex-wrap:wrap;align-items:center;gap:6px 14px}
+[data-task-observations] #controlFields .field {
+  display:flex;flex-wrap:wrap;align-items:center;gap:6px;
+  margin:0;padding:0;border:0;background:none;
+}
+[data-task-observations] #controlFields .field .name {margin:0}
+[data-task-observations] #controlFields .field:has(select) .name > [id^="pill_"] {display:none}
+[data-task-observations] #controlFields .field :is(input,select) {width:auto;max-width:100%}
+[data-task-observations] #controlFields .field input[type="range"] + * {white-space:nowrap}
+[data-task-observations] [data-task-chart] {flex:1 1 100%;min-width:0;max-width:100%}
+[data-task-observations] [data-task-chart] canvas {display:block;width:100%;max-width:100%}
+#stage [data-task-evidence] {min-width:0;max-width:100%;box-sizing:border-box;overflow-wrap:anywhere}
+#stage [data-task-result][data-task-evidence] {grid-column:1 / -1}
+
+html[data-middle-task-controls] body #app#app #taskCard[data-task-layout] {
+  position:relative;
+  grid-template-columns:auto minmax(0,1fr) auto!important;
+  align-items:center;
+  column-gap:clamp(6px,1.5vw,16px)!important;
+  row-gap:6px!important;
+}
+#taskCard[data-task-layout]:has(> [data-task-pop]:not([hidden])) {z-index:80}
+#taskCard[data-task-layout]:has(> [data-task-pop]:not([hidden])) > [data-task-actions] {z-index:0!important}
+html[data-middle-task-controls] #taskCard[data-task-free] {
+  --task-reference-text:#aeb7c4;
+  --task-reference-dot:#737d8b;
+  --task-reference-dot-edge:#54606f;
+  opacity:1!important;filter:none!important;pointer-events:auto!important;
+}
+html[data-theme="light"][data-middle-task-controls] #taskCard[data-task-free] {
+  --task-reference-text:#586374;
+  --task-reference-dot:#818b99;
+  --task-reference-dot-edge:#aab0bb;
+}
+html[data-middle-task-controls] #taskCard[data-task-free]
+  :is(#taskStep,#stepNo,#taskText,#taskTitle,[data-task-summary]),
+html[data-middle-task-controls] #taskCard[data-task-free]
+  :is(#taskText,#taskTitle,[data-task-summary]) :where(*) {
+  color:var(--task-reference-text)!important;
+}
+html[data-middle-task-controls] #taskCard[data-task-free]
+  :is(#dots,#progress,#progressDots,.progress-dots,.dots) > * {
+  background:var(--task-reference-dot)!important;
+  border-color:var(--task-reference-dot-edge)!important;
+  outline-color:var(--task-reference-dot-edge)!important;
+  box-shadow:none!important;animation:none!important;transition:none!important;
+}
+html[data-middle-task-controls] body #app #stage#stage [data-task-chart]:not([data-task-empty],[hidden]) {display:block!important;min-width:0;max-width:100%}
+html[data-middle-task-controls] #stage [data-task-chart] canvas {max-width:100%}
+#taskCard[data-task-layout] > [data-task-heading] {grid-column:2;grid-row:1}
+#taskCard[data-task-layout] > :is(#dots,#progress,#progressDots,.progress-dots) {grid-column:3;grid-row:1;justify-self:end}
+#taskCard [data-task-tools] {grid-column:3;grid-row:2;display:flex;gap:5px;align-items:center;justify-self:end;align-self:start}
+#taskCard [data-task-summary] {font-weight:700}
+#taskCard [data-task-tools] > button {
+  position:static!important;inset:auto!important;transform:none!important;
+  display:grid!important;place-items:center;box-sizing:border-box;
+  width:44px!important;height:44px!important;min-width:44px!important;min-height:44px!important;
+  margin:0!important;padding:0!important;font-size:19px!important;
+  border:1px solid color-mix(in srgb,currentColor 30%,transparent)!important;
+  border-radius:9px!important;background:transparent!important;
+}
+#taskCard [data-task-tools] > [data-hint-attention] {
+  color:#17120a!important;background:#ffd269!important;
+  border-color:#ffd269!important;box-shadow:0 0 0 2px #ad6f1d;
+}
+#taskCard [data-task-tools] > [data-hint-pulse] {animation:middle-task-hint-pulse 620ms ease-out 3!important}
+@keyframes middle-task-hint-pulse {
+  0%,100% {box-shadow:0 0 0 2px #ad6f1d}
+  50% {box-shadow:0 0 0 5px #ffc85a,0 0 15px #ffb02e}
+}
+@media(prefers-reduced-motion:reduce) {
+  #taskCard [data-task-tools] > [data-hint-pulse] {animation:none!important}
+}
+#taskCard [data-task-pop] {
+  position:absolute;grid-area:2 / 1 / 3 / 3;
+  inset-block-start:0;inset-inline-end:0;z-index:80;box-sizing:border-box;
+  inline-size:max-content;max-inline-size:min(100%,36em);
+  max-block-size:min(40vh,18em);overflow:auto;overscroll-behavior:contain;
+  padding:8px 11px;border:1px solid #b68731;border-radius:8px;
+  background:#30281a;color:#fff4db;line-height:1.5;overflow-wrap:anywhere;
+  box-shadow:0 8px 22px rgb(0 0 0 / .28);
+}
+:root[data-theme="light"] #taskCard [data-task-pop] {background:#fff7e2;color:#332511}
+#taskCard [data-task-announcement] {
+  position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap;
+}
+#taskCard [data-task-actions] {
+  grid-area:2 / 1 / 3 / 3;position:static!important;inset:auto!important;transform:none!important;
+  width:100%!important;min-width:0!important;max-width:none!important;height:auto!important;
+  opacity:1!important;pointer-events:auto!important;display:block!important;
+  margin:0!important;padding:0!important;overflow:visible!important;
+  background:transparent!important;border:0!important;box-shadow:none!important;backdrop-filter:none!important;
+}
+#taskCard [data-task-actions] [data-task-panel-header],
+#taskCard [data-task-actions] .sheet-close {display:none!important}
+#taskCard [data-task-actions] [data-task-panel-body] {
+  position:static!important;inset:auto!important;transform:none!important;
+  width:100%!important;min-width:0!important;max-width:none!important;
+  height:auto!important;max-height:none!important;overflow:visible!important;
+  opacity:1!important;pointer-events:auto!important;display:flex!important;
+  flex-wrap:wrap;align-items:flex-start;justify-content:flex-start;gap:6px 10px;
+  margin:0!important;padding:0!important;
+  background:transparent!important;border:0!important;box-shadow:none!important;backdrop-filter:none!important;
+}
+#taskCard [data-task-panel-body] > * {min-width:0;max-width:100%}
+#taskCard [data-task-panel-body] > :is([data-task-group],button) {order:-1}
+#taskCard [data-task-panel-body] > [data-task-group]:not([data-task-empty],[data-step-hidden],[hidden]) {
+  display:flex!important;align-items:center;justify-content:flex-start;flex-wrap:wrap;gap:6px;
+  flex:0 1 auto;width:auto!important;margin:0!important;padding:0!important;
+}
+#taskCard [data-task-panel-body] :is(button,select,input:not([type="range"])) {
+  min-height:44px;max-width:100%;box-sizing:border-box;
+}
+#taskCard [data-task-panel-body] button {
+  width:auto!important;flex:0 1 auto!important;white-space:normal;line-height:1.25;
+}
+#taskCard [data-task-panel-body] > [data-task-result] {
+  flex:0 0 100%;max-width:100%;box-sizing:border-box;margin:0!important;
+  padding:5px 0 5px 10px!important;line-height:1.5;overflow-wrap:anywhere;
+  background:transparent!important;border:0!important;border-radius:0!important;
+  border-inline-start:2px solid color-mix(in srgb,currentColor 36%,transparent)!important;
+}
+[data-task-demo-pointer]:not([hidden]) {
+  position:fixed;z-index:90;pointer-events:none;transform:translate(-50%,-50%);
+  width:18px;height:18px;border:2px solid #7bf8f1;border-radius:50%;
+  background:#11303a80;box-shadow:0 0 0 3px #091c2bb0,0 0 8px #64e8de;
+}
+@media(max-width:720px) {
+  html[data-middle-task-controls] body #app #stage#stage:has(:is(#dataTab,#mobileDataTab,[data-sheet="data"]))
+    :is(#dataToggleBtn,[data-drawer="dataDrawer"]) {display:none!important}
+  html[data-middle-task-controls] body #app #stage#stage .mobile-tabs {grid-template-columns:minmax(0,1fr)!important}
+  html[data-middle-task-controls] body #app#app #taskCard[data-task-layout] {
+    grid-template-columns:minmax(0,1fr) auto!important;row-gap:4px!important;
+  }
+  html[data-middle-task-controls] #app#app #taskCard[data-task-layout] > [data-task-heading] {
+    grid-column:1!important;grid-row:1!important;align-self:end;
+  }
+  html[data-middle-task-controls] #app#app #taskCard[data-task-layout] > :is(#dots,#progress,#progressDots,.progress-dots,.dots) {
+    grid-column:1!important;grid-row:2!important;justify-self:start!important;align-self:start!important;
+    width:max-content;max-width:100%;justify-content:flex-start!important;
+  }
+  #taskCard [data-task-tools] {grid-column:2;grid-row:1/3;align-self:center}
+  #taskCard [data-task-actions] {grid-area:3 / 1 / 4 / -1}
+  #taskCard [data-task-pop] {grid-area:1 / 1 / 3 / 2}
+}
+</style>
+<script data-middle-task-controls="v1">
+(() => {
+  'use strict';
+  const config = JSON.parse(document.querySelector('[data-middle-task-config]').textContent);
+  const find = (selector, root = document) => root.querySelector(selector);
+  const clean = value => (value || '').replace(/\s+/g, ' ').trim();
+
+  function placeObservations(stage, elements, after = false) {
+    if (!elements.length) return null;
+    const strip = document.createElement('section');
+    strip.setAttribute('data-task-observations', '');
+    strip.setAttribute('aria-label', '实验区器材与实时观测');
+    for (const element of elements) {
+      if (element.querySelector('canvas')) element.setAttribute('data-task-chart', '');
+      strip.append(element);
+    }
+    stage[after ? 'after' : 'before'](strip);
+    return strip;
+  }
+
+  function showDataPanel(stage, dataBody) {
+    if (dataBody.getClientRects().length) return;
+    const toggles = stage.querySelectorAll(
+      '#dataTab,#mobileDataTab,[data-sheet="data"],#dataToggleBtn,[data-drawer="dataDrawer"]'
+    );
+    const toggle = [...toggles].find(element => element.getClientRects().length &&
+      getComputedStyle(element).visibility !== 'hidden');
+    toggle?.click();
+  }
+
+  function mount() {
+    const card = find('#taskCard,.task-card');
+    const stage = find('#stage');
+    const panel = find('#legacyTaskActions');
+    const number = card && find('#taskStep,#stepNo', card);
+    const title = card && find('#taskText,#taskTitle', card);
+    if (!card || !stage || !panel || !number || !title || card.hasAttribute('data-task-layout')) return;
+
+    const nativeHint = find('#taskHint', card);
+    const mode = find('#modeTag,#modeChip');
+    const status = find('#statusTag,#stateTag,#statusChip,#stateChip');
+    const dots = find('#dots,#progress,#progressDots,.progress-dots', card);
+    const toast = find('#toast');
+    const lamp = find('#hintLamp,#hintLampBtn,#helpBtn,.hint-lamp', stage) || document.createElement('button');
+    const data = find('#dataDock,#dataDrawer');
+    const oldPop = find('#hintPop,#hintPopup,.hint-pop', stage);
+    const audio = find('#audioToggle', stage);
+    const body = find('[data-codex-panel-body],.dock-body,.drawer-body,.dockBody,.panelBody,#controlBody,#panelBody', panel);
+    const header = find('[data-codex-panel-header],.dock-header,.dock-head,.drawer-head,.drawer-header,.dockHead,.panelHead', panel);
+    if (!body || !header) return;
+    const dataBody = data && find('[data-codex-panel-body],.dock-body,.drawer-body,.dockBody,.panelBody,.resultsBody,.data-scroll', data);
+    const results = dataBody && config.results?.length ? [...panel.querySelectorAll(config.results.join(','))] : [];
+    const hintSources = (config.hintSources || []).flatMap(source => {
+      const element = find(source.selector);
+      if (!element) return [];
+      if (source.hide !== false) element.setAttribute('data-task-feedback-hidden', '');
+      return [{...source, element}];
+    });
+    const selectPanel = selectors => selectors?.length ? [...panel.querySelectorAll(selectors.join(','))] : [];
+    const observations = [
+      placeObservations(stage, selectPanel(config.stage)),
+      placeObservations(stage, selectPanel(config.stageAfter), true),
+    ].filter(Boolean);
+    const controlRoots = [panel, ...observations];
+    const selectControls = selector => controlRoots.flatMap(root => [...root.querySelectorAll(selector)]);
+    if (dataBody) {
+      for (const selector of config.data || []) {
+        const evidence = find(selector);
+        if (!evidence || dataBody.contains(evidence)) continue;
+        if (evidence.querySelector('canvas')) evidence.setAttribute('data-task-chart', '');
+        dataBody.append(evidence);
+      }
+      for (const result of results) {
+        result.setAttribute('data-task-evidence', '');
+        result.setAttribute('data-task-result', '');
+        dataBody.prepend(result);
+      }
+      const recordCharts = (config.recordCharts || []).map(selector => find(selector, dataBody)).filter(Boolean);
+      for (const chart of recordCharts) chart.setAttribute('data-task-evidence', '');
+      const records = find('#recordBody', dataBody);
+      if (records && recordCharts.length) {
+        const syncCharts = () => {
+          const hasData = [...records.rows].some(row => row.cells.length > 1);
+          for (const chart of recordCharts) chart.toggleAttribute('data-task-empty', !hasData);
+        };
+        new MutationObserver(syncCharts).observe(records, {childList:true, subtree:true});
+        syncCharts();
+      }
+    }
+    if (typeof scheduleChart === 'function') {
+      const charts = [...observations, dataBody].filter(Boolean)
+        .flatMap(container => [...container.querySelectorAll('[data-task-chart]')]);
+      if (charts.length) {
+        const resize = new ResizeObserver(entries => {
+          if (entries.some(entry => entry.contentRect.width > 0)) scheduleChart();
+        });
+        for (const chart of charts) resize.observe(chart);
+      }
+    }
+    const nativeAction = find('#taskActionBtn', card)?.closest('.task-actions');
+    if (nativeAction) body.prepend(nativeAction);
+    const groups = body.querySelectorAll(
+      ':scope > :is(.task-actions,.controls,.buttons,.btn-row,.btnRow,.matRow,.control-row,.actions,.action-grid,.miniBtns,.quizRow,.load-controls,.panel-actions,.sampleRow,.liquidBtns,.board-tabs)'
+    );
+    const resultSelector = ':scope > :is(.analysis,.analysisBox,.analysis-box,.codex-final-analysis)';
+    const placeholder = /^(?:(?:分析|结论)[：:]\s*)?(?:暂无(?:[。！.]|$)|待完成|完成[^。]*后[，,]?\s*(?:在这里|这里|分析|比较|生成|点击)|请按关卡完成|拉动粗绳，记录筒面温度变化后分析|新增了测量点[。！.])/;
+    const guidance = /^(?:(?:分析|结论)[：:]\s*)?(?:自由模式不推进|自由切换|用画面上方|请|先|至少)/;
+    for (const group of groups) group.setAttribute('data-task-group', '');
+
+    const tools = document.createElement('div');
+    tools.setAttribute('data-task-tools', '');
+    const pop = document.createElement('div');
+    pop.id = 'currentTaskHint';
+    pop.setAttribute('data-task-pop', '');
+    pop.hidden = true;
+    const announcement = document.createElement('span');
+    announcement.setAttribute('data-task-announcement', '');
+    announcement.setAttribute('role', 'status');
+    const summary = document.createElement('div');
+    summary.setAttribute('data-task-summary', '');
+    summary.hidden = true;
+    title.after(summary);
+    if (title.parentElement === card) {
+      title.setAttribute('data-task-heading', '');
+      summary.setAttribute('data-task-heading', '');
+    } else if (title.parentElement.parentElement === card) {
+      title.parentElement.setAttribute('data-task-heading', '');
+    }
+
+    lamp.id ||= 'hintLamp';
+    lamp.type = 'button';
+    if (!clean(lamp.textContent) && !lamp.querySelector('svg')) lamp.textContent = '💡';
+    lamp.setAttribute('aria-controls', pop.id);
+    tools.append(lamp);
+    if (audio) tools.append(audio);
+    card.append(tools, pop, announcement, panel);
+    panel.setAttribute('data-task-actions', '');
+    panel.setAttribute('aria-label', '当前操作');
+    header.setAttribute('data-task-panel-header', '');
+    body.setAttribute('data-task-panel-body', '');
+    oldPop?.setAttribute('data-task-feedback-hidden', '');
+    card.setAttribute('data-task-layout', '');
+    document.documentElement.setAttribute('data-middle-task-controls', 'v1');
+
+    let hint = '';
+    let context = '';
+    let warning = '';
+    let scheduled = false;
+    let warned = false;
+    let toastChanged = false;
+
+    function expand(open) {
+      pop.hidden = !open;
+      lamp.setAttribute('aria-expanded', String(open));
+      lamp.setAttribute('aria-label', open ? '收起操作提示' : '查看操作提示');
+      if (open) lamp.removeAttribute('data-hint-attention');
+    }
+
+    function showHint() {
+      const text = warning || hint;
+      if (pop.textContent !== text) pop.textContent = text;
+    }
+
+    function indicateWarning(text) {
+      warning = text;
+      lamp.setAttribute('data-hint-attention', '');
+      lamp.removeAttribute('data-hint-pulse');
+      void lamp.offsetWidth;
+      lamp.setAttribute('data-hint-pulse', '');
+      announcement.textContent = '';
+      announcement.textContent = warning;
+    }
+
+    function ready(condition) {
+      if (!condition) return false;
+      const live = window.state || window.labState;
+      if (Number.isInteger(condition.test)) return window.__labTaskMatches?.(condition.test) === true;
+      if (condition.state) {
+        const value = condition.state.split('.').reduce((value, key) => value?.[key], live);
+        return value === (condition.value ?? condition.equals ?? true);
+      }
+      if (condition.status) return clean(status?.textContent).includes(condition.status);
+      if (condition.matches) {
+        const element = find(condition.matches);
+        return Boolean(element?.getClientRects().length);
+      }
+      return false;
+    }
+
+    function sync() {
+      scheduled = false;
+      const modeText = clean(mode?.textContent);
+      const step = Number(clean(number.textContent).match(/(\d+)\s*\/\s*\d+/)?.[1]);
+      const free = /自由/.test(modeText) || window.state?.freeMode === true;
+      card.toggleAttribute('data-task-free', free);
+      const completed = clean(status?.textContent).includes('已完成') || /已通关/.test(modeText) || window.state?.completed === true;
+      const matchingStep = config.steps[step - 1];
+      const current = free ? null : matchingStep;
+      const concise = current || (free && clean(title.textContent).length > 26 ? matchingStep : null);
+      summary.hidden = !concise;
+      title.toggleAttribute('data-task-source-hidden', Boolean(concise));
+      if (concise && summary.textContent !== concise.title) summary.textContent = concise.title;
+      const provided = clean(window.__labCurrentTaskHint?.());
+      const phases = free ? config.freeHint : current?.when;
+      const baseHint = phases?.find(item => ready(item))?.hint
+        || provided || (config.liveHint ? clean(oldPop?.textContent) : '')
+        || current?.hint || clean(nativeHint?.textContent) || clean(oldPop?.textContent)
+        || '操作实验台上的器材，观察现象；使用任务卡中的按钮记录。';
+      const extraHints = hintSources
+        .filter(source => source.free == null || source.free === free)
+        .filter(source => !source.when || source.element.matches(source.when))
+        .map(source => clean(source.element.textContent))
+        .filter(text => text && !baseHint.includes(text));
+      const nextHint = [baseHint, ...new Set(extraHints)].join(' ');
+      const nextContext = [step, free, completed, clean(status?.textContent), nextHint].join('|');
+      if (nextContext !== context) {
+        if (context && !warned) {
+          warning = '';
+          lamp.removeAttribute('data-hint-attention');
+        }
+        context = nextContext;
+      }
+      hint = nextHint;
+      for (const control of config.controls || []) {
+        if (control.variants) {
+          for (const button of selectControls(control.selector)) {
+            const steps = control.variants[button.dataset.key];
+            if (steps) button.toggleAttribute('data-step-hidden', !free && step > 0 && !steps.includes(step));
+          }
+        }
+        const elements = control.id ? [document.getElementById(control.id)].filter(Boolean)
+          : selectControls(control.selector);
+        for (const element of elements) {
+          const wrapper = control.wrapper ? element.closest(control.wrapper) : element;
+          const visible = free ? control.free !== false : !step || control.steps.includes(step);
+          wrapper?.toggleAttribute('data-step-hidden', !visible);
+        }
+      }
+      if (config.hide?.length) {
+        const selector = config.hide.join(',');
+        for (const element of panel.querySelectorAll(selector + ',[data-task-redundant]')) {
+          element.toggleAttribute('data-task-redundant', element.matches(selector));
+        }
+      }
+      for (const group of groups) {
+        const hasContent = [...group.querySelectorAll('button,input,select,textarea,[role="status"]:not(:empty)')].some(element =>
+          !element.closest('[hidden],[data-step-hidden],[data-task-redundant]') &&
+          getComputedStyle(element).display !== 'none'
+        );
+        group.toggleAttribute('data-task-empty', !hasContent || group.style.display === 'none');
+      }
+      for (const strip of observations) {
+        strip.toggleAttribute('hidden', ![...strip.children].some(element => {
+          if (element.matches('[hidden],[data-step-hidden]') || getComputedStyle(element).display === 'none') return false;
+          const controls = [...element.querySelectorAll('button,input,select,textarea')];
+          return !controls.length || controls.some(control =>
+            !control.closest('[data-step-hidden],[hidden]:not([data-task-observations])') &&
+            getComputedStyle(control).display !== 'none');
+        }));
+      }
+      for (const result of [...body.querySelectorAll(resultSelector), ...results]) {
+        const text = clean(result.textContent);
+        result.setAttribute('data-task-result', '');
+        const pending = !result.matches('.ok,.danger') &&
+          (placeholder.test(text) || result.matches('.is-empty,.codex-placeholder-hidden') ||
+            (results.includes(result) && guidance.test(text)));
+        result.toggleAttribute('data-task-empty', !text || pending);
+      }
+      if (toastChanged) {
+        toastChanged = false;
+        const message = clean(toast?.textContent);
+        const isWarning = toast?.classList.contains('error') ||
+          /^(?:请|先|还需|需先|必须|再核对一次|不能|未对准|不正确|错误|无效|继续缓慢下拉|这两个接线柱已经连接|该状态已经记录|这组已记录|当前步骤.*(?:缺|先|未|应))/.test(message);
+        if (toast?.classList.contains('show')) warned ||= isWarning;
+        toast?.toggleAttribute('data-task-feedback-hidden', warned || isWarning || /^下一步[：:]/.test(message));
+      }
+      if (warned) {
+        warned = false;
+        const message = clean(toast?.textContent);
+        indicateWarning(phases?.find(item => ready(item))?.hint
+          || (config.liveHint || provided ||
+              /^(先操作实验台|当前步骤证据|当前步骤应记录|先按照当前|请先完成当前|提示$)/.test(message) ? hint : message)
+          || hint);
+      }
+      showHint();
+    }
+
+    const schedule = () => {
+      if (!scheduled) {
+        scheduled = true;
+        queueMicrotask(sync);
+      }
+    };
+    const observer = new MutationObserver(records => {
+      toastChanged ||= records.some(record => toast && (toast.contains(record.target)) &&
+        (record.type !== 'attributes' || toast.classList.contains('show')));
+      if (records.some(record => (
+        (record.target === lamp && lamp.classList.contains('flash')) ||
+        (dots?.contains(record.target) && record.target.classList?.contains('warn'))
+      ))) warned = true;
+      schedule();
+    });
+    for (const element of [number,title,nativeHint,oldPop,mode,status,dots,panel].filter(Boolean)) {
+      observer.observe(element, {childList:true,characterData:true,subtree:true,
+        attributes:element === dots,attributeFilter:element === dots ? ['class'] : undefined});
+    }
+    observer.observe(panel, {childList:true,characterData:true,subtree:true,attributes:true,
+      attributeFilter:['hidden','disabled','class','style']});
+    for (const element of [...observations, ...results, ...hintSources.map(source => source.element)]) {
+      observer.observe(element, {childList:true,characterData:true,subtree:true,attributes:true,
+        attributeFilter:['hidden','class','style']});
+    }
+    observer.observe(lamp, {attributes:true,attributeFilter:['class'],attributeOldValue:true});
+    if (toast) observer.observe(toast, {childList:true,characterData:true,subtree:true,attributes:true,attributeOldValue:true,attributeFilter:['class']});
+    if (results.length) {
+      card.addEventListener('click', event => {
+        if (!event.isTrusted || !event.target.closest('#analyzeBtn,#fitBtn')) return;
+        queueMicrotask(() => {
+          sync();
+          const ready = results.some(result => !result.matches('[hidden],[data-task-empty]'));
+          if (ready) {
+            if (config.openResults !== false) showDataPanel(stage, dataBody);
+            return;
+          }
+          const detail = results.map(result => clean(result.textContent))
+            .find(text => guidance.test(text) && !placeholder.test(text));
+          if (detail) {
+            indicateWarning(detail);
+            showHint();
+          }
+        });
+      });
+    }
+    document.addEventListener('click', event => {
+      if (!lamp.contains(event.target)) return;
+      event.stopImmediatePropagation();
+      sync();
+      expand(pop.hidden);
+    }, true);
+    document.addEventListener('click', event => {
+      if (!pop.hidden && !tools.contains(event.target) && !pop.contains(event.target)) expand(false);
+    });
+    document.addEventListener('keydown', event => {
+      if (event.key === 'Escape' && !pop.hidden) {
+        expand(false);
+        lamp.focus({preventScroll:true});
+      }
+    });
+    expand(false);
+    sync();
+    keepDemoPointerVisible(stage, card);
+  }
+  function keepDemoPointerVisible(stage, card) {
+    const cursor = find('#demoCursor,.demo-cursor,.demoCursor', stage);
+    if (!cursor) return;
+    const marker = document.createElement('div');
+    marker.setAttribute('data-task-demo-pointer', '');
+    marker.setAttribute('aria-hidden', 'true');
+    marker.hidden = true;
+    document.body.append(marker);
+    let frame = 0;
+    function draw() {
+      frame = 0;
+      if (Number(getComputedStyle(cursor).opacity) < .05) {
+        marker.hidden = true;
+        return;
+      }
+      const point = cursor.getBoundingClientRect();
+      const boundary = stage.getBoundingClientRect();
+      const cardBounds = card.getBoundingClientRect();
+      const x = point.left + point.width / 2;
+      const y = point.top + point.height / 2;
+      marker.hidden = point.bottom >= boundary.top || !point.width || !point.height ||
+        x < cardBounds.left || x > cardBounds.right || y < cardBounds.top || y > cardBounds.bottom;
+      if (!marker.hidden) {
+        marker.style.left = `${x}px`;
+        marker.style.top = `${y}px`;
+      }
+      frame = requestAnimationFrame(draw);
+    }
+    const observer = new MutationObserver(() => {
+      if (!frame) frame = requestAnimationFrame(draw);
+    });
+    observer.observe(cursor, {attributes:true, attributeFilter:['class','style']});
+    window.addEventListener('pagehide', () => {
+      cancelAnimationFrame(frame);
+      frame = 0;
+    });
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', mount, {once:true});
+  else mount();
+})();
+</script>
 </body>
 </html>
