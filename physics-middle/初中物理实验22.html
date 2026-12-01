@@ -2038,7 +2038,6 @@ body #app .toolbar button:disabled{
           verticalTargetN:0.32,
           horizontalDisplayN:0,
           horizontalTargetN:0,
-          measureState:'待观察量程',
           hookDragging:false,
           hookPullN:0,
           feelDone:{1:false,3:false,5:false},
@@ -2120,6 +2119,10 @@ body #app .toolbar button:disabled{
       taskStepEl.textContent = `关卡 ${idx+1} / ${LAB.tasks.length}`;
       taskTextEl.innerHTML = t.text;
       taskHintEl.textContent = t.hint;
+      if(LAB_ID === 22 && prev !== idx && idx === 3 && !state.autoPlaying && !state.freeMode &&
+         !state.apparatus.bagOnHook && !state.apparatus.bagOnDesk){
+        setStatus('待挂文具袋测 F1');
+      }
       renderStepDots();
       updateModeTag();
     }
@@ -4199,9 +4202,6 @@ body #app .toolbar button:disabled{
       const becameZeroed = centered && !ap.zeroed;
       if(centered) ap.zeroOffset = 0.5;
       ap.zeroed = centered;
-      if(!ap.bagOnHook && !ap.horizontalLocked && !ap.hookDragging){
-        ap.measureState = ap.zeroed ? '空载已调零' : '请继续调零';
-      }
       if(becameZeroed){
         if(!state.freeMode && state.currentTask === 1 && lab22Pointer.mode === 'zero'){
           const pointerId = lab22Pointer.id;
@@ -4256,7 +4256,6 @@ body #app .toolbar button:disabled{
       ap.lastN = 0;
       ap.horizontalTargetN = 0;
       ap.horizontalDisplayN = 0;
-      ap.measureState = '请沿水平方向平稳拉动文具袋测 F2';
       setStatus('已切换为水平拉动测量');
       updatePills();
       if(announce) showToast('已切换到水平拉动场景');
@@ -4283,7 +4282,6 @@ body #app .toolbar button:disabled{
       ap.readReady = false;
       ap.stableMs = 0;
       ap.lastMeasureKind = 'F1';
-      ap.measureState = '文具袋已挂好，等待 F1 示数稳定';
       setStatus('文具袋已挂好，等待 F1 示数稳定');
       updatePills();
       if(announce) showToast('已挂好文具袋，等待 F1 示数稳定');
@@ -4296,7 +4294,6 @@ body #app .toolbar button:disabled{
       const next = getLab22NextFeelTarget();
       if(next !== null && Math.abs(force - next) <= 0.18){
         ap.feelDone[next] = true;
-        ap.measureState = `已感受 ${next}N 的力`;
         setStatus(`已感受 ${next}N 的力`);
         if(announce) showToast(`已感受 ${next}N 的力`);
         updatePills();
@@ -4328,7 +4325,6 @@ body #app .toolbar button:disabled{
         ap.f2NetForce = 0;
         ap.f2Hint = 'idle';
         ap.lastMeasureKind = '';
-        ap.measureState = 'F2 已记录';
         setStatus('F2 已记录');
         if(!state.autoPlaying) showToast('已记录 F2');
       }
@@ -4371,7 +4367,7 @@ body #app .toolbar button:disabled{
     }
 
     let classroom22Layout = null;
-    function draw22(ctx,W,H){
+    function draw22(ctx){
       const ap = state.apparatus;
       const g = getLab22Layout();
       classroom22Layout = {g,width:scene.clientWidth,height:scene.clientHeight,task:state.currentTask,free:state.freeMode};
@@ -4381,7 +4377,14 @@ body #app .toolbar button:disabled{
       const pointerY = g.scaleTop + (g.scaleBottom - g.scaleTop) * pointerRatio;
       const f2Scene = ap.bagOnDesk || ap.horizontalPullDragging || ap.horizontalLocked;
       const showVerticalMeter = !g.compact || !f2Scene;
-      const showDesk = !g.compact || state.currentTask >= 3 || state.freeMode || f2Scene;
+      const showDesk = !g.compact || f2Scene || (!ap.bagOnHook && (state.currentTask >= 3 || state.freeMode));
+
+      if(showDesk){
+        ctx.fillStyle = '#c79a62';
+        ctx.fillRect(g.deskX, g.deskY, g.deskW, g.deskH);
+        ctx.fillStyle = '#8a6134';
+        ctx.fillRect(g.deskX + 4, g.deskY + g.deskH, g.deskW - 8, 8);
+      }
 
       if(showVerticalMeter){
         ctx.fillStyle = '#dcecff';
@@ -4521,20 +4524,9 @@ body #app .toolbar button:disabled{
       }
 
       const bag = getLab22BagRect();
-      if(!ap.bagOnDesk){
-        drawLab22Bag(ctx, bag.x, bag.y, bag.w, bag.h);
-      }
+      drawLab22Bag(ctx, bag.x, bag.y, bag.w, bag.h);
 
-      if(showDesk){
-        ctx.fillStyle = '#c79a62';
-        ctx.fillRect(g.deskX, g.deskY, g.deskW, g.deskH);
-        ctx.fillStyle = '#8a6134';
-        ctx.fillRect(g.deskX + 4, g.deskY + g.deskH, g.deskW - 8, 8);
-      }
       if(f2Scene){
-        if(ap.bagOnDesk){
-          drawLab22Bag(ctx, bag.x, bag.y, bag.w, bag.h);
-        }
         const handleX = ap.horizontalPullX || g.pullRestX;
         const bagShift = ap.bagOnDesk ? ((bag.x || g.deskBagX) - g.deskBagX) : 0;
         const gaugeShift = handleX - g.pullRestX;
@@ -4626,22 +4618,6 @@ body #app .toolbar button:disabled{
         ctx.fillStyle = f2HintReady ? '#7fe6b1' : '#ffcf6f';
         ctx.font = '11px -apple-system,Segoe UI';
         ctx.fillText(f2HintText, f2HintX + 12, f2HintY + 16);
-      }
-
-      if(!g.compact){
-        ctx.fillStyle = '#dfeaff';
-        ctx.font = '12px -apple-system,Segoe UI';
-        ctx.fillText(`零位：${ap.zeroed ? '已对准0N' : `${getLab22ZeroBias(ap).toFixed(2)}N 偏移`}`, W * 0.06, H - 136);
-        ctx.fillText(`状态：${ap.measureState}`, W * 0.06, H - 112);
-        if(ap.readReady){
-          ctx.fillStyle = '#7fe6b1';
-          ctx.fillText(`稳定示数：${ap.lastMeasureKind || '--'} = ${ap.lastN.toFixed(2)}N，可记录`, W * 0.06, H - 88);
-        }else{
-          ctx.fillStyle = '#ffcf6f';
-          const next = getLab22NextFeelTarget();
-          const tip = next !== null ? `下一目标：感受 ${next}N` : (state.currentTask >= 3 ? '请完成 F1 与 F2 两组测量' : '请继续当前步骤');
-          ctx.fillText(tip, W * 0.06, H - 88);
-        }
       }
     }
 
@@ -5272,13 +5248,11 @@ body #app .toolbar button:disabled{
             ap.horizontalDisplayN = ap.horizontalTargetN;
             ap.bagVelX = 0;
             ap.bagMoving = false;
-            ap.measureState = 'F2 示数稳定，可记录';
             setStatus('F2 示数稳定，可记录');
           }else{
             ap.horizontalLocked = false;
             ap.readReady = false;
             ap.horizontalPullX = g.pullRestX;
-            ap.measureState = '请沿水平方向平稳拉动文具袋测 F2';
           }
           updatePills();
         }
@@ -5332,7 +5306,6 @@ body #app .toolbar button:disabled{
           }
           ap.hookDragging = true;
           ap.readReady = false;
-          ap.measureState = `拖动挂钩感受 ${getLab22NextFeelTarget() || 5}N`;
           lab22Pointer.mode = 'hook';
           lab22Pointer.id = e.pointerId;
           scene.setPointerCapture(e.pointerId);
@@ -5458,37 +5431,23 @@ body #app .toolbar button:disabled{
           verticalDesired = clamp(ap.hookPullN + zeroBias, 0, 5);
           ap.readReady = false;
           ap.stableMs = 0;
-          const next = getLab22NextFeelTarget();
-          ap.measureState = next ? `拖挂钩感受 ${next}N` : '已完成 1N / 3N / 5N 感受';
         }else if(ap.bagOnHook){
           verticalDesired = ap.bagWeightN + zeroBias;
           const stable = Math.abs((ap.verticalDisplayN ?? ap.displayN ?? 0) - verticalDesired) < 0.05;
           ap.stableMs = stable ? (ap.stableMs + dt) : 0;
           if(ap.stableMs >= 260){
+            if(!ap.readReady && !state.autoPlaying) setStatus('F1 示数稳定，可记录');
             ap.readReady = true;
             ap.lastMeasureKind = 'F1';
             ap.lastN = round(ap.bagWeightN, 2);
-            ap.measureState = 'F1 示数稳定，可记录';
           }else{
             ap.readReady = false;
-            ap.measureState = 'F1 示数稳定中';
           }
         }else if(ap.horizontalPullDragging || ap.horizontalLocked){
           horizontalDesired = ap.f2Force + zeroBias;
-          if(ap.horizontalLocked && ap.readReady){
-            ap.measureState = 'F2 示数稳定，可记录';
-          }
         }else{
           ap.readReady = false;
           ap.stableMs = 0;
-          if(!ap.rangeObserved) ap.measureState = '请先观察量程和分度值';
-          else if(!ap.zeroed) ap.measureState = '请继续调零';
-          else{
-            const next = getLab22NextFeelTarget();
-            if(next) ap.measureState = `请感受 ${next}N 的力`;
-            else if(ap.bagOnDesk) ap.measureState = '请沿水平方向平稳拉动文具袋测 F2';
-            else ap.measureState = '请把文具袋挂到挂钩上测 F1';
-          }
         }
 
         if(ap.bagOnDesk){
@@ -5558,13 +5517,11 @@ body #app .toolbar button:disabled{
             ap.lastMeasureKind = 'F2';
             ap.lastN = round(force, 2);
             ap.f2Hint = 'ready';
-            ap.measureState = 'F2 示数稳定，可记录';
           }else if(ap.horizontalPullDragging){
             if(!ap.bagMoving){
               ap.readReady = false;
               ap.stableMs = 0;
               ap.f2Hint = force >= staticFriction * 0.90 ? 'moving' : 'static';
-              ap.measureState = force >= staticFriction * 0.90 ? `继续加力让文具袋起动：${force.toFixed(2)}N` : `未起动：${force.toFixed(2)}N`;
             }else{
               const readyLatched = ap.readReady &&
                                    ap.lastMeasureKind === 'F2' &&
@@ -5579,7 +5536,6 @@ body #app .toolbar button:disabled{
                              ap.bagVelX <= 0.20;
               if(readyLatched){
                 ap.f2Hint = 'ready';
-                ap.measureState = 'F2 示数稳定，可记录';
               }else if(stable){
                 ap.stableMs += dt;
                 if(ap.stableMs >= 45){
@@ -5587,24 +5543,19 @@ body #app .toolbar button:disabled{
                   ap.lastMeasureKind = 'F2';
                   ap.lastN = round(force, 2);
                   ap.f2Hint = 'ready';
-                  ap.measureState = 'F2 示数稳定，可记录';
                 }else{
                   ap.readReady = false;
                   ap.f2Hint = 'moving';
-                  ap.measureState = `接近稳定：${force.toFixed(2)}N`;
                 }
               }else{
                 ap.stableMs = 0;
                 ap.readReady = false;
                 if(netForce > 0.46){
                   ap.f2Hint = 'fast';
-                  ap.measureState = `拉动过猛：${force.toFixed(2)}N`;
                 }else if(force < kineticFriction){
                   ap.f2Hint = 'slow';
-                  ap.measureState = `拉力不足：${force.toFixed(2)}N`;
                 }else{
                   ap.f2Hint = 'moving';
-                  ap.measureState = `继续平稳拉动：${force.toFixed(2)}N`;
                 }
               }
             }
@@ -5622,7 +5573,7 @@ body #app .toolbar button:disabled{
         ap.displayN = (ap.horizontalPullDragging || ap.horizontalLocked || ap.bagOnDesk) ? ap.horizontalDisplayN : ap.verticalDisplayN;
         if(ap.inspectFlash > 0) ap.inspectFlash = Math.max(0, ap.inspectFlash - dt);
 
-        const sig = `${ap.rangeObserved}|${ap.zeroed}|${round(ap.displayN,2)}|${ap.measureState}|${ap.readReady}|${ap.bagOnHook}|${ap.bagOnDesk}|${ap.lastMeasureKind}|${ap.feelDone[1]}${ap.feelDone[3]}${ap.feelDone[5]}`;
+        const sig = `${ap.rangeObserved}|${ap.zeroed}|${round(ap.displayN,2)}|${ap.readReady}|${ap.bagOnHook}|${ap.bagOnDesk}|${ap.lastMeasureKind}|${ap.feelDone[1]}${ap.feelDone[3]}${ap.feelDone[5]}`;
         if(sig !== ap._pillSig){
           ap._pillSig = sig;
           updatePills();
@@ -6024,7 +5975,6 @@ body #app .toolbar button:disabled{
           state.apparatus.lastMeasureKind = 'F2';
           state.apparatus.lastN = round(g.pullStableForce, 2);
           state.apparatus.f2Hint = 'ready';
-          state.apparatus.measureState = 'F2 示数稳定，可记录';
           const zeroBias = getLab22ZeroBias(state.apparatus);
           state.apparatus.horizontalTargetN = state.apparatus.lastN + zeroBias;
           state.apparatus.horizontalDisplayN = state.apparatus.horizontalTargetN;
@@ -8113,7 +8063,7 @@ body #app .toolbar button:disabled{
   window.addEventListener('pagehide', () => { clearTimeout(feedbackTimer); cancelDemo(); });
 })();
 </script>
-<script type="application/json" data-middle-task-config>{"steps":[{"title":"识别测力计的刻度","hint":"点弹簧测力计，观察量程和一小格的示数。"},{"title":"空载调零","hint":"在舞台拖动调零滑钮，使空载指针与零刻度线重合。"},{"title":"试拉挂钩到三个刻度","hint":"依次把指针拉到 1 N、3 N、5 N。每次达标后松手，等指针回零再做下一次。","when":[{"status":"已感受","hint":"本次已达到目标力。松开挂钩，等指针回到 0 N 再做下一个目标。"}]},{"title":"测文具袋的两种受力","hint":"把文具袋挂上挂钩测 F₁，记录后会切换水平场景。沿水平方向拖动文具袋，稳定后记录 F₂。","when":[{"state":"apparatus.readReady","hint":"测力计示数已稳定，点“记录当前数据”。若这是 F₁，记录后会切换到水平测量。"},{"status":"F1 已记录，请继续测量 F2","hint":"F₁ 已记录。接下来沿桌面水平拉动文具袋，等示数稳定后记录 F₂。"},{"state":"apparatus.bagOnDesk","hint":"沿桌面平稳拉动文具袋，等测力计读数稳定后记录 F₂。"},{"state":"apparatus.bagOnHook","hint":"文具袋已挂好，等待测力计示数稳定再记录 F₁。"}]},{"title":"总结测力计使用方法","hint":"点“分析结论”，结合量程、调零、拉力方向和稳定读数总结方法。","when":[{"state":"analysisOk","hint":"已生成结论，查看对照结果。"}]}],"controls":[{"id":"recordBtn","steps":[4],"free":true},{"id":"analyzeBtn","steps":[5],"free":true}]}</script>
+<script type="application/json" data-middle-task-config>{"steps":[{"title":"识别测力计的刻度","hint":"点弹簧测力计，观察量程和一小格的示数。"},{"title":"空载调零","hint":"在舞台拖动调零滑钮，使空载指针与零刻度线重合。"},{"title":"试拉挂钩到三个刻度","hint":"依次把指针拉到 1 N、3 N、5 N。每次达标后松手，等指针回零再做下一次。","when":[{"state":"apparatus.feelDone.5","hint":"三个目标都已体验，接下来测文具袋。"},{"state":"apparatus.feelDone.3","hint":"3 N 已达标。等指针回到 0 N，再把挂钩拉到 5 N。"},{"state":"apparatus.feelDone.1","hint":"1 N 已达标。等指针回到 0 N，再把挂钩拉到 3 N。"}]},{"title":"测文具袋的两种受力","hint":"先把文具袋拖到挂钩上，等示数稳定后记录 F₁。","when":[{"state":"apparatus.readReady","hint":"示数已稳定，点“记录当前数据”。"},{"status":"F1 已记录，请继续测量 F2","hint":"F₁ 已记录。拖动测力计右侧的圆环，沿桌面平稳拉动文具袋测 F₂。"},{"state":"apparatus.bagOnDesk","hint":"拖动测力计右侧的圆环，沿桌面平稳拉动文具袋，等示数稳定后记录 F₂。"},{"state":"apparatus.bagOnHook","hint":"文具袋已挂好，等待测力计示数稳定再记录 F₁。"}]},{"title":"总结测力计使用方法","hint":"点“分析结论”，结合量程、调零、拉力方向和稳定读数总结方法。","when":[{"state":"analysisOk","hint":"已生成结论，查看对照结果。"}]}],"controls":[{"id":"recordBtn","steps":[4],"free":true},{"id":"analyzeBtn","steps":[5],"free":true}]}</script>
 <style data-middle-task-controls="v1">
 html[data-middle-task-controls] #taskCard #taskEntryActions,
 html[data-middle-task-controls] #taskCard #taskHint,
