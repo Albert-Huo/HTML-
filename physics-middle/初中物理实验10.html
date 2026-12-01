@@ -341,6 +341,10 @@
   }
   .pan.left,
   .pan.right{ left:0; }
+  .pan > .item{ position:absolute; }
+  .pan.forceps-drop-ready{
+    box-shadow:inset 0 0 0 2px #0c9c6e, 0 0 12px rgba(61,220,151,.5), 0 5px 10px rgba(0,0,0,.28);
+  }
   .pan-label{
     position:absolute;
     top:-81px;
@@ -2699,7 +2703,7 @@
   <div class="explanation">
     <h2>实验名：用托盘天平测量物体质量</h2>
     <ul>
-      <li><b>实验说明</b>：先将游码归零并调平。左盘放待测物体，用镊子从大到小在右盘加减砝码，用过的砝码夹回盒中。最后移动游码使指针回到中央，并按游码左端读数。</li>
+      <li><b>实验说明</b>：空载时将游码归零并调平天平。先把待测物体放到左盘，再用镊子从大到小在右盘试加砝码，取下的砝码放回盒中。最后移动游码使指针回到中央，并按游码左端读数。</li>
       <li><b>原理与结论</b>：<span id="conclusionText">完成测量和结论小测后显示。</span></li>
     </ul>
   </div>
@@ -2731,8 +2735,8 @@ const TASKS = [
     check:() => state.itemsPos.ore === 'shelf' && allWeightsInBox() && Math.abs(getNetDiff()) < 0.12 && state.riderValue === 0
   },
   {
-    text:'把待测物体放到左盘。拖动镊子对准砝码，松手夹起，再拖到右盘松手放下。',
-    hint:'提示：由大到小加减砝码，取下后夹回盒。右盘质量略小于物体质量时点击“确认观察”。',
+    text:'先把待测物体放到左盘，再用镊子在右盘加减砝码。',
+    hint:'先把“待测物体”区的矿石拖到左盘，再用镊子加减砝码。',
     check:() => {
       const remain = state.oreMass - state.rightLoad;
       return !state.forcepsGrip && state.itemsPos.ore === 'left' && state.rightLoad > 0 && remain >= 0 && remain <= 5.0;
@@ -2995,6 +2999,14 @@ function updatePhysics(){
   refreshReadouts();
   return { isBalanced, diff };
 }
+function getMassLoadingHint(){
+  if(state.itemsPos.ore !== 'left') return TASKS[1].hint;
+  if(state.forcepsGrip?.origin === 'right') return '已从右盘夹起砝码。把镊子拖到砝码盒，松手放回。';
+  if(state.forcepsGrip) return '砝码已夹起。把镊子拖到右盘，托盘亮绿边时松手放下。';
+  if(TASKS[1].check()) return '砝码总质量已接近矿石质量。点击“确认观察”，下一关用游码调平。';
+  if(state.rightLoad > state.oreMass) return '请用镊子取下刚加的砝码，放回盒中，再试更小的砝码。';
+  return '请从大到小试加砝码。拖动镊子对准砝码，松手夹起，再拖到右盘松手放下。';
+}
 function refreshReadouts(){
   rightLoadPill.textContent = `${state.rightLoad.toFixed(1)} g`;
   riderPill.textContent = `${state.riderValue.toFixed(1)} g`;
@@ -3006,9 +3018,13 @@ function refreshReadouts(){
   else if(state.awaitingQuiz) setStatus('等待结论');
   else if(!state.hasInteracted && state.currentTask === 0) setStatus('待操作');
   else if(state.currentTask === 0) setStatus('调平中');
-  else if(state.currentTask === 1) setStatus('加砝码中');
+  else if(state.currentTask === 1) setStatus(state.itemsPos.ore === 'left' ? '加减砝码中' : '待放物体');
   else setStatus('读数中');
 
+  if(state.currentTask === 1){
+    const hint = state.freeMode ? TASKS[1].hint : getMassLoadingHint();
+    if(taskHintEl.textContent !== hint) taskHintEl.textContent = hint;
+  }
   renderQuiz();
   refreshInteractionLocks();
 }
@@ -3097,8 +3113,8 @@ function passCurrentTask(fromAuto = false){
   if(!task.check()){
     if(!fromAuto){
       if(state.currentTask === 0) warnCurrentStep('请先把游码移到零刻度线，再把空载天平调到平衡。');
+      else if(state.currentTask === 1) warnCurrentStep(getMassLoadingHint());
       else if(state.forcepsGrip) warnCurrentStep('请先用镊子放下已经夹起的砝码。');
-      else if(state.currentTask === 1) warnCurrentStep('请先完成“左物右码”，并让右盘质量逼近待测物体。');
       else warnCurrentStep('请继续移动游码，直到指针回到中央。');
     }
     return false;
@@ -3311,47 +3327,38 @@ function finishDockDrag(pointerId){
   resolveDrawerOverlap(true);
 }
 
+function clearPanItemSize(el){
+  el.style.width = '';
+  el.style.height = '';
+  el.style.fontSize = '';
+}
 function layoutPanWeights(pan){
-  const items = Array.from(pan.children).filter((el)=>el.classList.contains('item'));
-  for(const el of items){
-    el.style.width = '';
-    el.style.height = '';
-    el.style.fontSize = '';
-  }
-  const weights = items.filter((el)=>el.classList.contains('weight'))
+  const items = Array.from(pan.children).filter((el)=>el.classList.contains('item'))
     .sort((a,b)=>Number(b.dataset.mass) - Number(a.dataset.mass));
-  const columns = items.filter((el)=>!el.classList.contains('weight'))
-    .map((el)=>({ items:[el], width:el.offsetWidth, height:el.offsetHeight }));
-  // Each column starts at the pan surface and grows without covering the instrument above it.
-  const maxHeight = pan.clientWidth < 100 ? 70 : 100;
-  let column = null;
-  for(const el of weights){
-    if(!column || column.height + el.offsetHeight > maxHeight){
-      column = { items:[], width:el.offsetWidth, height:0 };
-      columns.push(column);
-    }
-    column.items.push(el);
-    column.height += el.offsetHeight;
-  }
+  if(!items.length) return;
+  items.forEach(clearPanItemSize);
+
+  // Fill the front row first and keep a gap to the rear row for the forceps.
   const gap = 6;
-  const totalWidth = columns.reduce((sum,col)=>sum + col.width, 0) + Math.max(0, columns.length - 1) * gap;
-  const scale = totalWidth > 0 ? Math.min(1, (pan.clientWidth - 16) / totalWidth) : 1;
-  let left = (pan.clientWidth - totalWidth * scale) / 2;
-  for(const col of columns){
-    let bottom = pan.clientHeight / 2;
-    for(const [index, el] of col.items.entries()){
-      const width = el.offsetWidth * scale;
-      const height = el.offsetHeight * scale;
-      el.style.position = 'absolute';
+  const sizes = items.map(el=>({ el, width:el.offsetWidth, height:el.offsetHeight }));
+  const rows = [sizes.slice(0, 3), sizes.slice(3)].filter(row=>row.length);
+  const rowWidths = rows.map(row=>row.reduce((sum,item)=>sum + item.width, 0) + (row.length - 1) * gap);
+  const panWidth = pan.clientWidth;
+  const scale = Math.min(1, (panWidth - 8) / Math.max(...rowWidths));
+  let bottom = pan.clientHeight / 2;
+  for(const [index, row] of rows.entries()){
+    let left = (panWidth - rowWidths[index] * scale) / 2;
+    for(const { el, width:baseWidth, height:baseHeight } of row){
+      const width = baseWidth * scale;
+      const height = baseHeight * scale;
       el.style.width = `${width}px`;
       el.style.height = `${height}px`;
       el.style.fontSize = `${Math.max(9, 12 * scale)}px`;
-      el.style.left = `${left + (col.width * scale - width) / 2}px`;
+      el.style.left = `${left}px`;
       el.style.top = `${bottom - height}px`;
-      el.style.zIndex = String(index + 1);
-      bottom -= height;
+      left += (baseWidth + gap) * scale;
     }
-    left += (col.width + gap) * scale;
+    bottom -= Math.max(...row.map(item=>item.height)) * scale + gap;
   }
 }
 function restoreItemToContainer(el, target){
@@ -3361,9 +3368,7 @@ function restoreItemToContainer(el, target){
   el.style.top = '';
   el.style.zIndex = '';
   el.style.position = '';
-  el.style.width = '';
-  el.style.height = '';
-  el.style.fontSize = '';
+  clearPanItemSize(el);
   container.appendChild(el);
   layoutPanWeights(leftPan);
   layoutPanWeights(rightPan);
@@ -3420,6 +3425,8 @@ function parkForceps(){
   forceps.style.left = '';
   forceps.style.top = '';
   forceps.setAttribute('aria-label', '用镊子夹取砝码');
+  rightPan.classList.remove('forceps-drop-ready');
+  leftPan.classList.remove('forceps-drop-ready');
 }
 function cancelForceps(){
   const drag = state.pointerDrag;
@@ -3446,16 +3453,42 @@ function positionForceps(clientX, clientY){
   if(state.forcepsGrip){
     const weight = weightElement(state.forcepsGrip.id);
     weight.style.left = `${x - weight.offsetWidth / 2}px`;
-    weight.style.top = `${y - weight.offsetHeight * .43}px`;
+    weight.style.top = `${y - 5}px`;
+    const target = detectForcepsDrop(clientX, clientY);
+    rightPan.classList.toggle('forceps-drop-ready', target === 'right');
+    leftPan.classList.toggle('forceps-drop-ready', target === 'left');
   }
 }
 function beginForcepsDrag(pointerId){
   state.pointerDrag = { kind:'forceps', pointerId };
   if(pointerId >= 0) forceps.setPointerCapture(pointerId);
 }
-function atForcepsPoint(element, x, y, padding = 0){
+function atForcepsPoint(element, x, y, padX, padTop = padX, padBottom = padTop){
   const rect = element.getBoundingClientRect();
-  return x >= rect.left - padding && x <= rect.right + padding && y >= rect.top - padding && y <= rect.bottom + padding;
+  return x >= rect.left - padX && x <= rect.right + padX && y >= rect.top - padTop && y <= rect.bottom + padBottom;
+}
+function detectForcepsDrop(x, y){
+  const nearPan = (pan)=>atForcepsPoint(pan, x, y, 26, 64, 22);
+  if(nearPan(rightPan)) return 'right';
+  if(atForcepsPoint(weightBox, x, y, 8)) return 'box';
+  if(state.freeMode && nearPan(leftPan)) return 'left';
+  return null;
+}
+function findForcepsWeight(x, y){
+  let nearest = null;
+  let minDistance = 9;
+  for(const { id } of WEIGHTS){
+    const el = weightElement(id);
+    const rect = el.getBoundingClientRect();
+    const dx = Math.max(rect.left - x, 0, x - rect.right);
+    const dy = Math.max(rect.top - y, 0, y - rect.bottom);
+    const distance = Math.hypot(dx, dy);
+    if(distance < minDistance){
+      nearest = el;
+      minDistance = distance;
+    }
+  }
+  return nearest;
 }
 function finishForcepsDrag(clientX, clientY, fromAuto = false){
   const drag = state.pointerDrag;
@@ -3463,9 +3496,7 @@ function finishForcepsDrag(clientX, clientY, fromAuto = false){
   if(drag.pointerId >= 0 && forceps.hasPointerCapture(drag.pointerId)) forceps.releasePointerCapture(drag.pointerId);
   state.pointerDrag = null;
   if(!state.forcepsGrip){
-    const weight = WEIGHTS.map(entry=>weightElement(entry.id))
-      .filter(el=>el && atForcepsPoint(el, clientX, clientY))
-      .sort((a,b)=>Number(b.style.zIndex) - Number(a.style.zIndex))[0];
+    const weight = findForcepsWeight(clientX, clientY);
     if(!weight){
       parkForceps();
       if(!fromAuto) showToast('把镊子夹口对准一枚砝码，松手夹起。');
@@ -3474,19 +3505,19 @@ function finishForcepsDrag(clientX, clientY, fromAuto = false){
     const origin = state.itemsPos[weight.id];
     state.forcepsGrip = { id:weight.id, origin };
     state.itemsPos[weight.id] = 'held';
+    clearPanItemSize(weight);
     stage.appendChild(weight);
     weight.classList.add('dragging');
     forceps.classList.add('holding');
     forceps.setAttribute('aria-label', `镊子夹着 ${weight.dataset.mass} 克砝码`);
-    positionForceps(clientX, clientY);
     layoutPanWeights(leftPan);
     layoutPanWeights(rightPan);
+    positionForceps(clientX, clientY);
     updatePhysics();
     return true;
   }
   const { id, origin } = state.forcepsGrip;
-  const near = (el)=>atForcepsPoint(el, clientX, clientY, 8);
-  const target = near(rightPan) ? 'right' : near(weightBox) ? 'box' : near(leftPan) && state.freeMode ? 'left' : null;
+  const target = detectForcepsDrop(clientX, clientY);
   if(!target){
     cancelForceps();
     updatePhysics();
@@ -3598,7 +3629,7 @@ function handleItemPointerDown(e){
 function handleRiderPointerDown(e){
   if(state.autoPlaying || state.pointerDrag) return;
   if(!state.freeMode && state.currentTask === 1){
-    warnCurrentStep('请先完成加砝码步骤，再移动游码。');
+    warnCurrentStep(state.itemsPos.ore === 'left' ? '请先配好砝码并点击“确认观察”，再移动游码。' : TASKS[1].hint);
     return;
   }
   playUiSound('slide');
@@ -5712,7 +5743,7 @@ init();
   window.addEventListener('pagehide', () => { clearTimeout(feedbackTimer); cancelDemo(); });
 })();
 </script>
-<script type="application/json" data-middle-task-config>{"steps":[{"title":"空载归零并调平天平","hint":"先把游码左端对齐零刻度，再调平衡螺母。空盘指针居中后点“确认观察”。","when":[{"status":"· 平衡 · 砝码 0.0 g · 游码 0.0 g","hint":"空载、游码归零且指针已居中，点“确认观察”。"},{"status":"游码 0.0 g","hint":"游码已归零。继续调平衡螺母，让空盘指针居中，再确认。"}]},{"title":"用镊子加减砝码","hint":"把待测物放左盘。拖镊子到砝码并松手夹起，再拖到右盘放下。取下的砝码夹回盒，右盘质量略小于待测物后确认。","when":[{"matches":"#forceps.holding","hint":"砝码已夹起。拖镊子到右盘后松手放下，若在取下砝码，则拖回盒中再松手。"},{"matches":"#leftPan #ore","hint":"待测物已在左盘。用镊子加减砝码，让右盘质量略小于待测物，再确认观察。"}]},{"title":"用游码完成质量读数","hint":"缓慢移动游码使指针居中，按游码左端读数，再点“确认观察”并作答。","when":[{"state":"awaitingQuiz","hint":"称量已完成。用右盘砝码总质量和按游码左端读出的示数完成小测。"},{"matches":"#forceps.holding","hint":"先把镊子夹住的砝码放下，再用游码调平。"},{"status":"· 平衡","hint":"指针已居中，按游码左端读数后点“确认观察”。"}]}],"controls":[{"id":"checkBtn","steps":[1,2,3],"free":false},{"id":"zeroRiderBtn","steps":[1],"free":true}]}</script>
+<script type="application/json" data-middle-task-config>{"steps":[{"title":"空载归零并调平天平","hint":"先把游码左端对齐零刻度，再调平衡螺母。空盘指针居中后点“确认观察”。","when":[{"status":"· 平衡 · 砝码 0.0 g · 游码 0.0 g","hint":"空载、游码归零且指针已居中，点“确认观察”。"},{"status":"游码 0.0 g","hint":"游码已归零。继续调平衡螺母，让空盘指针居中，再确认。"}]},{"title":"先放待测物体，再用镊子加减砝码"},{"title":"用游码完成质量读数","hint":"缓慢移动游码使指针居中，按游码左端读数，再点“确认观察”并作答。","when":[{"state":"awaitingQuiz","hint":"称量已完成。用右盘砝码总质量和按游码左端读出的示数完成小测。"},{"matches":"#forceps.holding","hint":"先把镊子夹住的砝码放下，再用游码调平。"},{"status":"· 平衡","hint":"指针已居中，按游码左端读数后点“确认观察”。"}]}],"controls":[{"id":"checkBtn","steps":[1,2,3],"free":false},{"id":"zeroRiderBtn","steps":[1],"free":true}]}</script>
 <style data-middle-task-controls="v1">
 html[data-middle-task-controls] #taskCard #taskEntryActions,
 html[data-middle-task-controls] #taskCard #taskHint,
