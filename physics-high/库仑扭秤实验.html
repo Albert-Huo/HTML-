@@ -1288,7 +1288,7 @@
   const stage=$('#stage'),svg=$('#apparatus'),control=$('#controlDock'),data=$('#dataDock'),settings=$('#coulombControls');
   let lab=M.create(),raf=0,last=performance.now(),layout={w:700,h:520,mobile:false};
   const ui={step:0,completed:false,free:false,auto:false,paused:false,autoTarget:null,token:0,warning:false,knobTouched:false,observed:false,charged:false,unread:0,analysis:null,drag:null,entry:null,freeHistory:[],status:'请调零'};
-  const T={press:220,aim:360,drag:820,observe:780,record:420,step:460,analysis:620};
+  const T={press:220,aim:360,drag:820,observe:1000,read:1300,feedback:420,record:650,step:650,analysis:950};
   const tasks=[
     {text:'检查扭秤，把上下量盘调到零位。',hint:'拖动顶部旋钮，待横棒静止后确认。',detail:'此时A、C不带电。拖动上方旋钮，观察下方横棒随悬丝慢慢转动；顶盘与底盘均回零后确认。',check:()=>ui.knobTouched&&lab.zeroReady()&&Math.abs(M.deg(lab.snapshot().alpha))<=.15},
     {text:'给A、C同号电荷，观察偏转，再调回零。',hint:'拖旋钮抵消斥力，底盘回零后确认。',detail:'点击给电荷，先观察A远离C。再反向拖顶部旋钮，使底盘横棒对准零线。顶盘此时通常不为零。',check:()=>ui.observed&&ui.knobTouched&&lab.zeroReady()},
@@ -1457,7 +1457,7 @@
   async function wait(ms,token,point){let remaining=ms;while(remaining>0){checkpoint(token);await rawSleep(16);checkpoint(token);if(!ui.paused){remaining-=16;if(point){const p=point();cursorAt(p.x,p.y);}}}}
   function cursorAt(x,y){const c=$('#autoCursor');c.hidden=false;c.style.left=`${x}px`;c.style.top=`${y}px`;}
   async function aim(point,token){ui.autoTarget=point;const c=$('#autoCursor'),initial=point(),from={x:parseFloat(c.style.left)||initial.x,y:parseFloat(c.style.top)||initial.y};for(let i=1;i<=18;i++){await wait(T.aim/18,token);const p=point();cursorAt(from.x+(initial.x-from.x)*i/18+p.x-initial.x,from.y+(initial.y-from.y)*i/18+p.y-initial.y);}}
-  async function demoClick(el,action,token){revealDemo(el);const point=()=>{const r=el.getBoundingClientRect();return{x:r.x+r.width/2,y:r.y+r.height/2};};await aim(point,token);$('#autoCursor').classList.add('press');await wait(T.press,token,point);action();$('#autoCursor').classList.remove('press');await wait(T.record,token);}
+  async function demoClick(el,action,token,hold=T.feedback){revealDemo(el);const point=()=>{const r=el.getBoundingClientRect();return{x:r.x+r.width/2,y:r.y+r.height/2};};await aim(point,token);$('#autoCursor').classList.add('press');await wait(T.press,token,point);action();$('#autoCursor').classList.remove('press');await wait(hold,token);}
   async function gesture(tool,target,token){
     const client=p=>{const point=svg.createSVGPoint();point.x=p.x;point.y=p.y;return point.matrixTransform(svg.getScreenCTM());};
     const origin=()=>{const g=sceneGeometry();return tool==='knob'?{x:g.knob.x+26,y:g.knob.y}:{...g.handle};};
@@ -1468,9 +1468,9 @@
     for(let i=1;i<=40;i++){await wait(T.drag/40,token);let p;if(tool==='knob'){const angle=M.rad(target-M.deg(s.alpha))*i/40;p={x:g.knob.x+26*Math.cos(angle),y:g.knob.y+26*Math.sin(angle)};}else p={x:from.x+(to.x-from.x)*i/40,y:from.y+(to.y-from.y)*i/40};const c=client(p);cursorAt(c.x,c.y);move({clientX:c.x,clientY:c.y,preventDefault(){}},true);}
     end();await wait(T.press,token);
   }
-  async function waitZero(token){let elapsed=0;while(!lab.zeroReady()){await wait(100,token);elapsed+=100;if(elapsed>18000)throw new Error('AUTO_ZERO_TIMEOUT');}await wait(T.observe,token);}
-  async function balance(token){const s=lab.snapshot(),target=-M.deg(M.constants.a*M.constants.k*s.qA*s.qC*1e-18/s.r0**2/M.constants.kappa);await gesture('knob',Number(target.toFixed(1)),token);await waitZero(token);}
-  async function demoRecord(token){const input=$('#angleInput'),value=fmt(M.deg(lab.snapshot().alpha),1);await demoClick(input,()=>{input.value=value;input.dispatchEvent(new Event('input',{bubbles:true}));},token);const before=lab.snapshot().records.length;await demoClick($('#recordBtn'),()=>act('record',true),token);if(lab.snapshot().records.length!==before+1)throw new Error('AUTO_RECORD_NOT_PERSISTED');await wait(T.step,token);}
+  async function waitZero(token,hold=T.observe){let elapsed=0;while(!lab.zeroReady()){await wait(100,token);elapsed+=100;if(elapsed>18000)throw new Error('AUTO_ZERO_TIMEOUT');}await wait(hold,token,ui.autoTarget);}
+  async function balance(token,hold=T.observe){const s=lab.snapshot(),target=-M.deg(M.constants.a*M.constants.k*s.qA*s.qC*1e-18/s.r0**2/M.constants.kappa);await gesture('knob',Number(target.toFixed(1)),token);await waitZero(token,hold);}
+  async function demoRecord(token){const input=$('#angleInput'),value=fmt(M.deg(lab.snapshot().alpha),1);await demoClick(input,()=>{input.value=value;input.dispatchEvent(new Event('input',{bubbles:true}));},token);const before=lab.snapshot().records.length;await demoClick($('#recordBtn'),()=>act('record',true),token,T.record);if(lab.snapshot().records.length!==before+1)throw new Error('AUTO_RECORD_NOT_PERSISTED');await wait(T.step,token);}
   function revealDemo(target, end = target) {
     const inset = 20;
     const bottomEdge = innerHeight - inset;
@@ -1498,9 +1498,9 @@
     try{
       await gesture('knob',0,token);await waitZero(token);await demoClick($('#zeroBtn'),()=>act('zero',true),token);await wait(T.step,token);
       await demoClick($('#chargeBtn'),()=>act('charge',true),token);await wait(2200,token);await balance(token);await demoClick($('#zeroBtn'),()=>act('zero',true),token);await wait(T.step,token);
-      for(const mm of [100,80,120,160]){await gesture('distance',mm,token);await balance(token);await demoRecord(token);}
-      await gesture('distance',100,token);
-      for(const [qA,qC] of [[1,2],[1,1]]){await demoClick($('#qASelect'),()=>configure({qA}),token);await demoClick($('#qCSelect'),()=>configure({qC}),token);await balance(token);await demoRecord(token);}
+      for(const mm of [100,80,120,160]){await gesture('distance',mm,token);await balance(token,T.read);await demoRecord(token);}
+      await wait(T.step,token);await gesture('distance',100,token);
+      for(const [qA,qC] of [[1,2],[1,1]]){await demoClick($('#qASelect'),()=>configure({qA}),token);await demoClick($('#qCSelect'),()=>configure({qC}),token);await balance(token,T.read);await demoRecord(token);}
       await wait(T.analysis,token);await demoClick($('#analyzeBtn'),()=>act('analyze',true),token);
       if(!ui.completed)throw new Error('AUTO_NOT_COMPLETED');
     }catch(error){if(error.message!=='AUTO_CANCELLED'){console.error('库仑扭秤演示失败',error);notify('演示未完成，请重置后重试。');}}

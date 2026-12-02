@@ -1647,7 +1647,7 @@ function finish(){
 }
 function resetAll(){
   S.token++;S.auto=false;S.pause=false;S.group=0;S.done=false;S.records=[];S.unread=0;
-  $('doneMask').style.display='none';$('autoCursor').hidden=true;
+  $('doneMask').style.display='none';$('autoCursor').hidden=true;$('autoCursor').classList.remove('press');
   prepare(groupAngles[0]);dataPanel(false);renderRecords();
 }
 function resetCurrent(){
@@ -1664,6 +1664,7 @@ function toggleMode(){
   }
   S.free=false;resetAll();Object.assign(S,guided);guided=null;renderRecords();sync();
 }
+const AUTO_DEMO_TIMING={aim:360,press:220,drag:820,observe:1000,reading:1400,record:650,transition:650,analysis:950};
 async function wait(ms,token){
   let remaining=ms;
   while(remaining>0){
@@ -1675,14 +1676,31 @@ async function wait(ms,token){
 async function press(id,action,token){
   const element=$(id),cursor=$('autoCursor');
   element.scrollIntoView({block:'nearest'});
-  const rect=element.getBoundingClientRect();cursor.hidden=false;
-  cursor.style.left=(rect.left+rect.width/2)+'px';cursor.style.top=(rect.top+rect.height/2)+'px';
-  await wait(145,token);cursor.classList.add('press');await wait(100,token);
+  positionDemoCursor(element,.5);
+  await wait(AUTO_DEMO_TIMING.aim,token);
+  cursor.classList.add('press');await wait(AUTO_DEMO_TIMING.press,token);
   const ok=action();cursor.classList.remove('press');cursor.hidden=true;
   if(!ok)throw Error('required action: '+id);
 }
-async function moveAlong(setter,start,end,token){
-  for(let j=1;j<=10;j++){setter(start+(end-start)*j/10);await wait(25,token);}
+function positionDemoCursor(element,fraction){
+  const rect=element.getBoundingClientRect(),cursor=$('autoCursor');
+  cursor.hidden=false;cursor.style.left=(rect.left+rect.width*fraction)+'px';
+  cursor.style.top=(rect.top+rect.height/2)+'px';
+}
+async function moveAlong(id,setter,start,end,token){
+  const range=$(id),cursor=$('autoCursor'),min=Number(range.min),max=Number(range.max);
+  const point=value=>positionDemoCursor(range,(value-min)/(max-min));
+  scope.scrollIntoView({block:'center'});range.scrollIntoView({block:'nearest'});
+  point(start);await wait(AUTO_DEMO_TIMING.aim,token);
+  cursor.classList.add('press');await wait(AUTO_DEMO_TIMING.press,token);
+  for(let j=1;j<=10;j++){
+    const value=start+(end-start)*j/10;
+    if(!setter(value))throw Error('required gesture: '+id);
+    point(value);await wait(AUTO_DEMO_TIMING.drag/10,token);
+  }
+  cursor.classList.remove('press');cursor.hidden=true;
+  scope.scrollIntoView({block:'center'});
+  await wait(AUTO_DEMO_TIMING.observe,token);
 }
 async function demo(){
   if(S.auto){resetAll();return;}
@@ -1693,28 +1711,39 @@ async function demo(){
       const points=M.design(S.optics.i,S.optics.n);
       await press('traceEntry',()=>perform('trace','entry'),token);
       await press('traceExit',()=>perform('trace','exit'),token);
+      await wait(AUTO_DEMO_TIMING.transition,token);
       await press('pinA',()=>perform('far','A'),token);
       await press('pinB',()=>perform('far','B'),token);
-      await press('eyeRange',()=>eyeAt(S.optics.eyeX),token);
-      await moveAlong(eyeAt,S.optics.eyeX,points.eye,token);
+      await wait(AUTO_DEMO_TIMING.transition,token);
+      await moveAlong('eyeRange',eyeAt,S.optics.eyeX,points.eye,token);
       for(const id of ['C','D']){
         await press('selectNear',chooseNear,token);
-        await moveAlong(draftAt,S.draft.x,points[id],token);
+        await moveAlong('pinRange',draftAt,S.draft.x,points[id],token);
         await press('insertNear',insert,token);
       }
       await press('removeBlock',()=>perform('remove'),token);
       await press('drawRays',()=>perform('draw'),token);
+      paper.scrollIntoView({block:'center'});
+      await wait(AUTO_DEMO_TIMING.observe,token);
       await press('alignProtractor',()=>perform('align'),token);
+      $('measureTools').scrollIntoView({block:'center'});
+      await wait(AUTO_DEMO_TIMING.reading,token);
       $('incInput').value=Math.round(S.optics.path.i*2)/2;
       $('refInput').value=Math.round(S.optics.path.r*2)/2;
+      const before=S.records.length;
       await press('recordBtn',save,token);
-      if(j<2)await press('nextTrial',next,token);
+      if(S.records.length!==before+1)throw Error('AUTO_RECORD_NOT_PERSISTED');
+      await wait(AUTO_DEMO_TIMING.record,token);
+      if(j<2){
+        await press('nextTrial',next,token);await wait(AUTO_DEMO_TIMING.transition,token);
+      }
     }
+    await wait(AUTO_DEMO_TIMING.analysis,token);
     await press('analysisBtn',finish,token);
   }catch(error){
     if(error.message!=='cancel'){console.error(error);feedback('演示中断，请重置后重试。',true);}
   }finally{
-    if(S.token===token){S.auto=false;S.pause=false;$('autoCursor').hidden=true;sync();}
+    if(S.token===token){S.auto=false;S.pause=false;$('autoCursor').hidden=true;$('autoCursor').classList.remove('press');sync();}
   }
 }
 function world(e){

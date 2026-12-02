@@ -1289,7 +1289,7 @@ input,select{color:#edf8ff;background:#132b3b;border:1px solid #507087;border-ra
 const {Lab,C,copy}=EnergyModel,lab=new Lab(),$=s=>document.querySelector(s);
 const stage=$('#stage'),rig=$('#rigSvg'),tape=$('#tapeSvg'),zoom=$('#zoomSvg'),control=$('#controlDock'),data=$('#dataDock'),settings=$('#energySetup');
 const ui={auto:false,paused:false,token:0,synthetic:false,drag:null,pan:null,rigKey:'',view:'rig',editing:false,entry:null,hint:false,message:'',raf:0,clock:performance.now(),actionsKey:'',historyKey:'',formValue:'',autoError:null};
-const timing={cursorPress:220,buttonAim:360,drag:820,observe:780,record:420,transition:460};
+const timing={cursorPress:220,buttonAim:360,drag:820,observe:1000,readout:1400,record:650,transition:650,analysis:950};
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
 const esc=x=>String(x).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const tasks=[['穿纸带并夹紧重物，上提至起始位。','拖新纸带到重物夹，再上提握持点。'],['更换新纸带，完成3次打点并及时断电取带。','先通电，稳定后松手；落底1秒内关电。'],['逐条查看点迹，选清晰纸带及两个内点A、B。','选相距至少15 cm的两点，保留各自前后邻点。'],['对齐尺零线，读出六个点的坐标并记录。','拖蓝色游标对准点，估读至0.01 cm。'],['用记录比较重力势能减少与动能增加。','结合差值和读数误差判断，两个量的单位均为J/kg。']];
@@ -1513,18 +1513,18 @@ async function autoDemo(){if(ui.auto){reset();return;}if(lab.s.mode==='free')ret
   await dragSvg(rig,'[data-tool="grip"]',()=>({x:geometry().gripX+22,y:50}),token);
   await wait(timing.observe,token);await tapRig('[data-tool="power"]',token);await wait(300,token);await tapRig('[data-tool="grip"]',token);
   while(lab.s.falling)await wait(25,token);
-  await tapRig('[data-tool="power"]',token);await wait(180,token);const before=lab.s.runs.length;await clickElement('#takeButton',token);
+  await tapRig('[data-tool="power"]',token);await wait(timing.observe,token);const before=lab.s.runs.length;await clickElement('#takeButton',token);
   if(lab.s.runs.length!==before+1||new Set(lab.s.runs.map(r=>r.id)).size!==lab.s.runs.length)throw Error('AUTO_RECORD_NOT_PERSISTED:tape');await wait(timing.record,token);
  }
  openPanel(control,false);ui.view='measure';render();for(const run of lab.s.runs){await clickElement(`[data-tape="${run.id}"]`,token);await wait(timing.observe,token);}
  await choose('#selectA',4,token);await choose('#selectB',12,token);await clickElement('#lockButton',token);await wait(timing.transition,token);
  await dragSvg(tape,'[data-tool="ruler"]',()=>{const p=actionablePoint(currentTarget('[data-tool="ruler"]',tape)),center=svgPoint(tape,{clientX:p.x,clientY:p.y});return{x:center.x-.83*lab.s.rulerZero,y:center.y};},token);
  for(const i of [...new Set(lab.points())]){
-  await clickElement(`[data-readpoint="${i}"]`,token);const target=selected().points[i]*1000,start=Math.max(0,Math.floor(target/10)*10-5);await dragSvg(zoom,'[data-tool="cursor"]',{x:18+(target-start)*16,y:54},token);await wait(timing.observe,token);
+  await clickElement(`[data-readpoint="${i}"]`,token);const target=selected().points[i]*1000,start=Math.max(0,Math.floor(target/10)*10-5);await dragSvg(zoom,'[data-tool="cursor"]',{x:18+(target-start)*16,y:54},token);await wait(timing.readout,token);
   await clickElement('#readingInput',token);ui.synthetic=true;try{$('#readingInput').value=(lab.s.cursor/10).toFixed(2);$('#readingInput').dispatchEvent(new Event('input',{bubbles:true}));}finally{ui.synthetic=false;}
   const before=Object.keys(lab.s.readings).length;await clickElement('#confirmReading',token);if(Object.keys(lab.s.readings).length!==before+1||lab.s.readings[i]?.runId!==lab.s.selected)throw Error('AUTO_RECORD_NOT_PERSISTED:reading');await wait(timing.record,token);
  }
- await wait(180,token);const before=lab.s.records.length;await clickElement('#recordButton',token);if(lab.s.records.length!==before+1)throw Error('AUTO_RECORD_NOT_PERSISTED:measurement');await wait(780,token);await clickElement('#analyzeButton',token);if(!lab.s.completed)throw Error('AUTO_ANALYSIS_NOT_COMPLETED');
+ await wait(180,token);const before=lab.s.records.length;await clickElement('#recordButton',token);if(lab.s.records.length!==before+1)throw Error('AUTO_RECORD_NOT_PERSISTED:measurement');await wait(timing.record+timing.analysis,token);await clickElement('#analyzeButton',token);if(!lab.s.completed)throw Error('AUTO_ANALYSIS_NOT_COMPLETED');
  }catch(error){if(error.message==='AUTO_CANCELLED')return;ui.autoError=error.message;console.error('[energy demo]',error);const saved=ui.autoError;reset();ui.autoError=saved;notice('演示中断：'+error.message,true);}finally{if(token===ui.token){ui.auto=false;ui.paused=false;ui.synthetic=false;ui.drag=null;$('#demoCursor').hidden=true;render();}}}
 $('#autoDemoBtn').onclick=autoDemo;
 function frame(now){const dt=Math.max(0,Math.min((now-ui.clock)/1000,.06));ui.clock=now;if(!(ui.auto&&ui.paused)){lab.advance(dt);if(lab.s.power||lab.s.falling||lab.s.settled){renderRig(rigState());const s=lab.s;$('#rigEvidence').innerHTML=`4–6 V 交流电 · 50 Hz · 80 cm纸带<br>物理时刻 ${s.t.toFixed(3)} s · 位移 ${(s.position*100).toFixed(1)} cm · ${s.current?.points.length??0} 点`;const key=[s.falling,s.settled,s.powerElapsed>=.2].join('|');if(frame.key!==key){frame.key=key;render();}}}ui.raf=requestAnimationFrame(frame);}

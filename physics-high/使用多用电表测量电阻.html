@@ -1378,7 +1378,7 @@ canvas.addEventListener('pointerdown',e=>{
 canvas.addEventListener('pointermove',e=>{if(viewportPan?.pointerId===e.pointerId){window.scrollBy(0,viewportPan.lastY-e.clientY);viewportPan.lastY=e.clientY;e.preventDefault();return;}const d=state.drag;if(!d||d.pointerId!==e.pointerId)return;if(d.kind==='pan'){window.scrollBy(0,d.lastY-e.clientY);d.lastY=e.clientY;}else moveGesture(point(e));e.preventDefault();});
 for(const name of ['pointerup','pointercancel'])canvas.addEventListener(name,e=>{if(viewportPan?.pointerId===e.pointerId){viewportPan=null;if(canvas.hasPointerCapture(e.pointerId))canvas.releasePointerCapture(e.pointerId);return;}if(state.drag?.pointerId!==e.pointerId)return;endGesture(point(e),name==='pointercancel');if(canvas.hasPointerCapture(e.pointerId))canvas.releasePointerCapture(e.pointerId);e.preventDefault();});
 canvas.addEventListener('lostpointercapture',e=>{if(viewportPan?.pointerId===e.pointerId)viewportPan=null;if(state.drag?.pointerId===e.pointerId)endGesture(state.drag.point,true);});
-const timing={aim:360,motion:820,observe:800,record:700,step:500};
+const timing={aim:360,motion:820,settle:800,observe:1000,read:1400,record:700,step:650,analysis:950};
 function followDemo(p){
  const y=stage.getBoundingClientRect().top+p.y;
  revealDemo(y);
@@ -1389,9 +1389,9 @@ async function demoDrag(kind,from,to,id,extra={}){
  for(let i=1;i<=25;i++){await beat(timing.motion/25,id);const p={x:from.x+(to.x-from.x)*i/25,y:from.y+(to.y-from.y)*i/25};state.cursor=p;followDemo(p);moveGesture(p);}
  endGesture(to);await beat(timing.observe,id);
 }
-async function demoStage(kind,p,id,extra={}){state.cursor={...p};followDemo(p);draw();await beat(timing.aim,id);if(!beginGesture(p,{kind,...extra}))throw Error('AUTO_STAGE_REJECTED');endGesture(p);await beat(timing.observe,id);}
+async function demoStage(kind,p,id,extra={}){state.cursor={...p};followDemo(p);draw();await beat(timing.aim,id);if(!beginGesture(p,{kind,...extra}))throw Error('AUTO_STAGE_REJECTED');endGesture(p);await beat(timing.settle,id);}
 async function demoButton(id,run,action,payload){
- setPanelCollapsed(controlDock,false);await beat(timing.step,run);const r=$('#'+id).getBoundingClientRect(),s=stage.getBoundingClientRect();state.cursor={x:r.left-s.left+r.width/2,y:r.top-s.top+r.height/2};followDemo(state.cursor);draw();await beat(timing.aim,run);
+ setPanelCollapsed(controlDock,false);await beat(action==='analyze'?timing.analysis:timing.step,run);const r=$('#'+id).getBoundingClientRect(),s=stage.getBoundingClientRect();state.cursor={x:r.left-s.left+r.width/2,y:r.top-s.top+r.height/2};followDemo(state.cursor);draw();await beat(timing.aim,run);
  const before=state.lab.records.length;if(!perform(action,payload))throw Error('AUTO_ACTION_REJECTED');if(action==='record'&&state.lab.records.length!==before+1)throw Error('AUTO_RECORD_NOT_PERSISTED');await beat(timing.record,run);
 }
 function safeStop(){
@@ -1430,11 +1430,11 @@ async function autoDemo(){
  if(state.autoPlaying){state.autoRunId++;state.autoPlaying=false;state.autoPaused=false;resetFlow({internal:true});return;}if(state.freeMode)return;resetFlow({internal:true});const id=++state.autoRunId;state.autoPlaying=true;state.autoPaused=false;setPanelCollapsed(controlDock,false);sync();
  const calibrate=async()=>{await demoDrag('probe',endpoint('probe','red'),endpoint('probe','black'),id,{color:'red'});const p=state.layout.ohmZero;await demoDrag('ohm',p,{x:p.x+(1-state.lab.g)/.003,y:p.y},id);};
  const connect=async()=>{for(const [color,target]of [['red','L'],['black','R']])await demoDrag('probe',endpoint('probe',color),state.layout.terminals[target],id,{color});};
- const observeMeter=async(label)=>{const g=state.layout,r=stage.getBoundingClientRect();state.readingFocus=label;revealDemo(r.top+g.scale.y-g.scale.r,r.top+g.scale.y+44);state.cursor={x:g.scale.x,y:g.scale.y-65};draw();await beat(1400,id);state.readingFocus=null;};
+ const observeMeter=async(label)=>{const g=state.layout,r=stage.getBoundingClientRect();state.readingFocus=label;revealDemo(r.top+g.scale.y-g.scale.r,r.top+g.scale.y+44);state.cursor={x:g.scale.x,y:g.scale.y-65};draw();await beat(timing.read,id);state.readingFocus=null;};
  try{
-  let g=state.layout;await demoDrag('mechanical',g.zero,{x:g.zero.x-35,y:g.zero.y},id);for(const color of ['red','black'])await demoDrag('plug',endpoint('plug',color),state.layout.ports[color==='red'?'plus':'minus'],id,{color});await demoButton('prepareBtn',id,'prepare');
+  let g=state.layout;await demoDrag('mechanical',g.zero,{x:g.zero.x-35,y:g.zero.y},id);for(const color of ['red','black'])await demoDrag('plug',endpoint('plug',color),state.layout.ports[color==='red'?'plus':'minus'],id,{color});await demoButton('prepareBtn',id,'prepare');await beat(timing.step,id);
   await demoStage('selector',state.layout.selectorTargets.x1,id,{id:'x1'});await calibrate();await connect();await observeMeter('R1');$('#readingInput').value='13';await demoButton('runBtn',id,'record',{q:$('#readingInput').value,unit:'Ω'});
-  await demoStage('sample',state.layout.sampleSlots.R2,id,{id:'R2'});await connect();await observeMeter('R2-trial');await demoStage('selector',state.layout.selectorTargets.x100,id,{id:'x100'});
+  await beat(timing.step,id);await demoStage('sample',state.layout.sampleSlots.R2,id,{id:'R2'});await connect();await observeMeter('R2-trial');await demoStage('selector',state.layout.selectorTargets.x100,id,{id:'x100'});
   // One tip must leave R before the other can form a genuine short in the air.
   await demoDrag('probe',endpoint('probe','black'),state.layout.home.black,id,{color:'black'});await calibrate();await connect();await observeMeter('R2');$('#readingInput').value='20';await demoButton('runBtn',id,'record',{q:$('#readingInput').value,unit:'Ω'});
   for(const color of ['red','black'])await demoDrag('probe',endpoint('probe',color),state.layout.home[color],id,{color});await demoStage('selector',state.layout.selectorTargets.OFF,id,{id:'OFF'});await demoButton('analyzeBtn',id,'analyze');

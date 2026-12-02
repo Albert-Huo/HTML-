@@ -1663,8 +1663,8 @@ function switchFree(){
 function frame(now){
   const dt=S.last?Math.max(0,Math.min(.08,(now-S.last)/1000)):0;S.last=now;
   if(S.moving&&!S.paused&&!S.autoPause&&!document.hidden){
-    const previous=S.time,Srate=S.auto?1.65:1;
-    S.time=Math.min(S.run.end,previous+Srate*dt);
+    // Show the collision in real time in both modes. Pulse times still come from the model.
+    S.time=Math.min(S.run.end,S.time+dt);
     const finishedPulses=S.run.pulses.filter(p=>p.end<=S.time).length;
     if(finishedPulses>S.captured){S.captured=finishedPulses;window.labSoundBus?.play?.('click');}
     if(S.time>=S.run.end){S.moving=false;updatePulseRows();sync();}
@@ -1672,6 +1672,9 @@ function frame(now){
   }
   S.frame=requestAnimationFrame(frame);
 }
+const AUTO_DEMO_TIMING=Object.freeze({
+  aim:360,press:220,observe:1000,read:1400,record:650,transition:650,analysis:950
+});
 async function wait(ms,t){
   let left=ms;
   while(left>0){
@@ -1685,7 +1688,8 @@ async function press(id,action,t){
   button.scrollIntoView({block:'nearest'});
   const r=button.getBoundingClientRect();
   cursor.hidden=false;cursor.style.left=r.left+r.width/2+'px';cursor.style.top=r.top+r.height/2+'px';
-  await wait(140,t);cursor.classList.add('press');await wait(90,t);
+  await wait(AUTO_DEMO_TIMING.aim,t);
+  cursor.classList.add('press');await wait(AUTO_DEMO_TIMING.press,t);
   const ok=action();cursor.classList.remove('press');cursor.hidden=true;
   if(!ok)throw Error('demo action '+id);
 }
@@ -1701,18 +1705,30 @@ async function demo(){
       await press('adapterBtn',()=>setupToggle('adapter'),t);
       await press('measureOpen',measurement,t);
       for(const [key,id] of [['ma','weighA'],['mb','weighB'],['da','gaugeA'],['db','gaugeB']]){
-        await press(id,()=>instrument(key),t);$(inputs[key]).value=S.dims[key];
+        await press(id,()=>instrument(key),t);
+        await wait(AUTO_DEMO_TIMING.read,t);
+        $(inputs[key]).value=S.dims[key];
       }
       await press('confirmMeasure',takeMeasures,t);
       await press('armBtn',arm,t);await press('launchBtn',launch,t);
       while(S.moving)await wait(75,t);
+      await wait(AUTO_DEMO_TIMING.observe,t);
       for(const element of $('pulseRows').children){
         const p=S.run.pulses.find(entry=>entry.id===element.dataset.id);
+        element.scrollIntoView({block:'nearest'});
+        await wait(AUTO_DEMO_TIMING.read,t);
         element.querySelector('input').value=p.ms;element.querySelector('select').value=p.direction;
       }
+      const before=S.records.length;
       await press('recordBtn',calculate,t);
-      if(step<2)await press('nextCase',next,t);
+      if(S.records.length!==before+1)throw Error('AUTO_RECORD_NOT_PERSISTED');
+      await wait(AUTO_DEMO_TIMING.record,t);
+      if(step<2){
+        await press('nextCase',next,t);
+        await wait(AUTO_DEMO_TIMING.transition,t);
+      }
     }
+    await wait(AUTO_DEMO_TIMING.analysis,t);
     await press('analysisBtn',finish,t);
   }catch(error){
     if(error.message!=='cancelled'){console.error(error);feedback('演示中断，可以重置再试。',true);}

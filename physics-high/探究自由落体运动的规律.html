@@ -1732,7 +1732,7 @@
   const clamp=(value,min,max)=>Math.max(min,Math.min(max,value));
   const esc=value=>String(value).replace(/[&<>"']/g,char=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
 
-  const AUTO_DEMO_TIMING={press:220,panel:180,button:360,drag:820,observe:780,record:420,transition:460,analysis:620,settle:120};
+  const AUTO_DEMO_TIMING={press:220,panel:180,button:360,drag:820,observe:1000,reading:1400,record:650,transition:650,analysis:950,settle:120};
   const texts=[
     ['上提重物，穿接新纸带，再捏住上段拉直。','把重物拖到计时器下方；新纸带拖到夹子，再把上段向上拉到标记。'],
     ['先通电，打点稳定后松手，让重物竖直下落。','点交变电源；绿灯稳定后，按住再松开上段纸带。落地后立即断电、取带。'],
@@ -2238,7 +2238,7 @@
   function cancelAuto(){
     ui.token++;ui.auto=false;ui.paused=false;ui.acting=false;
     // Explicit demo cancellation restores a held, invalidated run before reset.
-    lab.abort();reset('guided');$('#demoCursor').hidden=true;render();
+    lab.abort();reset('guided');$('#demoCursor').hidden=true;$('#demoCursor').classList.remove('pulse');render();
   }
   const viewKeys=['runId','measure','point','unread','quiz','answers','warning','previousStep','doneDismissed','wasComplete','rate','graphRun'];
   function saveView(){return JSON.parse(JSON.stringify(Object.fromEntries(viewKeys.map(key=>[key,ui[key]]))));}
@@ -2276,7 +2276,7 @@
   }
   async function cursorTo(x,y,token){
     const cursor=$('#demoCursor'),b=stage.getBoundingClientRect();cursor.hidden=false;
-    cursor.style.left=(x-b.left)+'px';cursor.style.top=(y-b.top)+'px';await wait(260,token);
+    cursor.style.left=(x-b.left)+'px';cursor.style.top=(y-b.top)+'px';await wait(AUTO_DEMO_TIMING.button,token);
   }
   async function clickElement(el,token){
     checkpoint(token);revealDemo(el);
@@ -2296,6 +2296,7 @@
       try{svg.dispatchEvent(new PointerEvent(type,{bubbles:true,pointerId:99,clientX:p.x,clientY:p.y,pointerType:'mouse',isPrimary:true,buttons:type==='pointerup'?0:1}));}
       finally{ui.acting=false;}
     }
+    $('#demoCursor').classList.add('pulse');await wait(AUTO_DEMO_TIMING.press,token);
     ui.acting=true;
     try{element.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true,pointerId:99,clientX:a.x,clientY:a.y,pointerType:'mouse',isPrimary:true,buttons:1}));}
     finally{ui.acting=false;}
@@ -2304,7 +2305,7 @@
       const st=stage.getBoundingClientRect();$('#demoCursor').style.left=(p.x-st.left)+'px';$('#demoCursor').style.top=(p.y-st.top)+'px';
       await wait(AUTO_DEMO_TIMING.drag/12,token);
     }
-    emit('pointerup',b);await wait(180,token);
+    emit('pointerup',b);$('#demoCursor').classList.remove('pulse');await wait(AUTO_DEMO_TIMING.panel,token);
   }
 
   function revealDemo(target, end = target) {
@@ -2360,6 +2361,7 @@
           await clickElement($('#pointButtons [data-point="'+k+'"]'),token);
           const r=selected(lab.getState()),target=expected(r),start=Math.floor(target/10)*10-5;m=measurement(r);const zx=value=>18+(value-start)*16;
           await gesture(zoom,'cursor',{x:zx(m.cursor),y:30},{x:zx(target),y:30},token);
+          await wait(AUTO_DEMO_TIMING.reading,token);
           const input=$('#readingInput');revealDemo(input);await cursorTo(input.getBoundingClientRect().left+30,input.getBoundingClientRect().top+15,token);
           input.value=(Math.round(target*10)/10).toFixed(1);input.dispatchEvent(new Event('input',{bubbles:true}));
           const before=lab.getState().runs.find(r=>r.id===id).measurement.readings.filter(x=>x!==null).length;
@@ -2373,12 +2375,17 @@
           $('#speedTime').value='2';await clickElement($('#checkSpeedButton'),token);
           if(lab.getState().runs.find(r=>r.id===id).speedCheck?.version!==measured.version)throw new Error('AUTO_SPEED_NOT_CONFIRMED');
         }
-        await clickElement($('#fitButton'),token);await wait(AUTO_DEMO_TIMING.analysis,token);
+        await wait(AUTO_DEMO_TIMING.analysis,token);await clickElement($('#fitButton'),token);
+        await wait(AUTO_DEMO_TIMING.observe,token);
       }
-      for(let i=0;i<quiz.length;i++)await clickElement($('#quizRow [data-answer="'+quiz[i][3]+'"]'),token);
+      await wait(AUTO_DEMO_TIMING.transition,token);
+      for(let i=0;i<quiz.length;i++){
+        await clickElement($('#quizRow [data-answer="'+quiz[i][3]+'"]'),token);
+        await wait(AUTO_DEMO_TIMING.observe,token);
+      }
       if(!lab.getState().completed)throw new Error('AUTO_NOT_COMPLETED');
     }catch(error){if(error.message!=='AUTO_CANCELLED'){lab.abort();console.error('演示失败',error);notify('演示停止：'+error.message,true);}}
-    finally{if(token===ui.token){ui.auto=false;ui.paused=false;ui.acting=false;lab.setPower(false);$('#demoCursor').hidden=true;render();}}
+    finally{if(token===ui.token){ui.auto=false;ui.paused=false;ui.acting=false;lab.setPower(false);$('#demoCursor').hidden=true;$('#demoCursor').classList.remove('pulse');render();}}
   }
 
   $('#autoDemoBtn').onclick=autoDemo;

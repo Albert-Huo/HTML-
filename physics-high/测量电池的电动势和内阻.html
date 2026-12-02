@@ -1235,7 +1235,7 @@ const stage=$('#stage'),canvas=$('#labCanvas'),ctx=canvas.getContext('2d'),contr
 const clone=v=>JSON.parse(JSON.stringify(v)),clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
 const freshWires=()=>M.requiredEdges.map(([from])=>({from,target:null,loose:null}));
 const state={lab:M.create(),wires:freshWires(),freeMode:false,freeStart:null,freeReturn:null,autoPlaying:false,autoPaused:false,autoRunId:0,demoAction:false,recordRunId:0,pendingRecord:false,cursor:null,drag:null,userPan:null,zoom:null,warning:false,unseen:0,anchors:{controlDock:{x:null,y:12},dataDock:{x:null,y:62}}};
-const AUTO_DEMO_TIMING=Object.freeze({cursorPress:220,panelReveal:180,buttonAim:360,dragSoft:720,actionMotion:820,observePrimary:780,recordConfirm:420,stepTransition:460,analysisLead:620,actionSettle:120});
+const AUTO_DEMO_TIMING=Object.freeze({cursorPress:220,panelReveal:180,buttonAim:360,dragSoft:720,actionMotion:820,observePrimary:780,readout:1400,recordConfirm:650,stepTransition:650,analysisLead:950,actionSettle:120});
 let W=0,H=0,geometry={},raf=0,toastTimer=0,checkTimer=0,resizeTimer=0,layoutFrame=0;
 const tasks=[
  {text:'断电接线，把接入电阻调到最大。',hint:'拖动八个编号线头到相邻端柱；P是滑柄。',check:()=>M.graphOk(state.lab)&&!state.lab.power&&state.lab.R===14},
@@ -1351,7 +1351,17 @@ function revealDemo(target, end = target) {
   if (Math.abs(nextTop - scrollY) >= 1) window.scrollTo({ top: nextTop, behavior: 'instant' });
 }
 async function autoDemo(){if(state.autoPlaying){reset();return;}if(state.freeMode)return;reset();if(!isMobile())state.anchors.controlDock.y=stage.clientHeight-200;state.autoPlaying=true;const token=++state.autoRunId;sync();try{await wait(AUTO_DEMO_TIMING.stepTransition,token);for(let i=0;i<M.requiredEdges.length;i++)await demoDrag('wire'+i,geometry.circuit.ports[M.requiredEdges[i][1]],token);const track=geometry.circuit.track;await demoDrag('slider',{x:track.x+track.w,y:track.y},token);await demoButton('runBtn',token);await wait(AUTO_DEMO_TIMING.stepTransition,token);
- for(const [index,R]of[14,9,6.5,5,4,2.75].entries()){if(index){const g=geometry.circuit;await demoDrag('slider',{x:g.track.x+(R-2)/12*g.track.w,y:g.track.y},token);}await demoTap('switch',token);const value=M.measure(state.lab);await demoButton('recordBtn',token,{iInput:value.i.toFixed(2),uInput:value.u.toFixed(2)});if(state.lab.power)throw new Error('AUTO_SWITCH_NOT_OPEN');if(index===0){await demoButton('runBtn',token);await wait(AUTO_DEMO_TIMING.stepTransition,token);}}
+ for(const [index,R]of[14,9,6.5,5,4,2.75].entries()){
+  if(index){const g=geometry.circuit;await demoDrag('slider',{x:g.track.x+(R-2)/12*g.track.w,y:g.track.y},token);}
+  await demoTap('switch',token);
+  const meter=geometry.circuit.meters.A,top=canvas.getBoundingClientRect().top;
+  state.cursor=null;demoVisible(top+meter.cy-meter.r,top+meter.cy+meter.r);
+  await wait(AUTO_DEMO_TIMING.readout,token);
+  const value=M.measure(state.lab);
+  await demoButton('recordBtn',token,{iInput:value.i.toFixed(2),uInput:value.u.toFixed(2)});
+  if(state.lab.power)throw new Error('AUTO_SWITCH_NOT_OPEN');
+  if(index===0){await demoButton('runBtn',token);await wait(AUTO_DEMO_TIMING.stepTransition,token);}
+ }
  await demoButton('runBtn',token);await wait(AUTO_DEMO_TIMING.analysisLead,token);await demoButton('analyzeBtn',token);await wait(AUTO_DEMO_TIMING.observePrimary,token);await demoButton('finishBtn',token);
  }catch(error){if(token===state.autoRunId&&error.message!=='AUTO_CANCELLED'){console.error('Lab14 demo failed:',error);toast('演示未完成：'+error.message);status('演示中断，请重新开始');}}
  finally{if(token===state.autoRunId){state.autoPlaying=false;state.autoPaused=false;state.demoAction=false;state.cursor=null;state.drag=null;M.power(state.lab,false);sync();if(state.lab.completed)status('实验完成');}}}

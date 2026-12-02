@@ -1326,7 +1326,7 @@
  const $=q=>document.querySelector(q),all=q=>[...document.querySelectorAll(q)],api=NewtonSecondLab,lab=api.createLab(),clone=x=>JSON.parse(JSON.stringify(x)),clamp=(x,a,b)=>Math.max(a,Math.min(b,x));
  const svg=$('#scene'),stage=$('#stage'),area=$('#labArea'),control=$('#controlDock'),data=$('#dataDock');
  const ui={view:'balance',segment:0,zero:4,cursor:0,selectedRecord:null,unread:0,warning:false,drag:null,auto:false,paused:false,token:0,internal:false,entry:null,freeArchive:[],status:'先空载调零',cursorPoint:null};
- const AUTO_DEMO_TIMING={cursorPress:220,panelReveal:180,buttonAim:360,dragSoft:720,actionMotion:820,observePrimary:780,observeSecondary:760,recordConfirm:420,stepTransition:460,analysisLead:620};
+ const AUTO_DEMO_TIMING={cursorPress:220,panelReveal:180,buttonAim:360,dragSoft:720,actionMotion:820,observePrimary:1000,observeReading:1300,recordConfirm:650,stepTransition:650,analysisLead:950};
  const tasks=[['用天平分别称量小车与悬码，并装纸带','先空载调零，再左物右码；称完将物体放回。'],['脱开悬码，垫高右端并轻推小车','带纸带通电，观察点距是否均匀。'],['保持小车总质量不变，改变悬码','依次取8、12、16 g；每条纸带测6段。'],['保持悬码不变，改变小车总质量','保持16 g，车总质量400、500、600 g分别称量与复核补偿。'],['分别作a—F、a—1/M图像','两组各至少3个条件，比较散点与直线。']];
  const texts=['先将游码拖到0，空载拖动调零螺母使指针竖直。将小车拖到左盘，标准砝码拖到右盘，调游码并填写质量。取回小车后，以同样方式称悬码。最后到装置视图，把纸带拖到车尾。','把悬码拖回架上，纸带留在计时器中。断电时拖垫木改变倾角，车回起点后通电并轻推。观察点距，均匀后点击确认匀速。','悬码每换一种都须重新称量。挂好后车回起点、穿新带，先通电再释放。接住、断电、取带后把尺零和读数线分别对齐每段两端，输入六段长度。','把100 g槽码直接拖到车顶。重新称车总质量，并脱钩轻推复核补偿；保持16 g悬码不变。每个条件重新采样与测量。','每条记录的F与1/M来自称量值，加速度来自六段读数。两组分别拟合，不能合并求平均；拟合保留截距，补偿偏差不会被抹掉。'];
  let lastWall=performance.now(),raf=0,lastKey='',toastTimer=0,checkTimer=0;
@@ -1589,17 +1589,25 @@
    await demoDrag(object,g=>g.left,token);s=lab.snapshot();
    if(object==='cart'){for(let i=0;i<2;i++)await demoDrag('weight-'+i,g=>g.right,token);if(s.M>=500)await demoDrag('weight-2',g=>g.right,token);if(s.M>=600)await demoDrag('weight-3',g=>g.right,token);}
    else{if(s.m>=10)await demoDrag('weight-4',g=>g.right,token);await demoDrag('rider',g=>({x:g.width/2-70+(s.m>=10?s.m-10:s.m)*14,y:210}),token);}
-   await wait(AUTO_DEMO_TIMING.observePrimary,token);await demoButton('#massInput',token,String(object==='cart'?s.M:s.m));await demoButton('#massForm button',token);if(!(object==='cart'?lab.snapshot().measuredM:lab.snapshot().measuredm))throw Error('AUTO_WEIGH_NOT_PERSISTED');
+   await wait(AUTO_DEMO_TIMING.observeReading,token);await demoButton('#massInput',token,String(object==='cart'?s.M:s.m));await demoButton('#massForm button',token);if(!(object==='cart'?lab.snapshot().measuredM:lab.snapshot().measuredm))throw Error('AUTO_WEIGH_NOT_PERSISTED');await wait(AUTO_DEMO_TIMING.recordConfirm,token);
    await demoDrag(object,g=>object==='cart'?g.carHome:g.hangerHome,token);await clearWeights(token);
  }
  async function power(on,token){if(lab.snapshot().power!==on)await demoDrag('power',g=>({x:g.power.x,y:g.power.y-4}),token);}
  async function resetCart(token){await demoDrag('cart',g=>g.transform(g.boardRight-87*g.k,g.boardY-34*g.k),token);}
  async function tapeOn(token){await demoDrag('paper',g=>g.tail,token);}
- async function demoComp(token){await demoView('rig',token);await power(false,token);if(lab.snapshot().hangerPlace==='hook')await demoDrag('hanger',()=>({x:95,y:365}),token);await resetCart(token);await tapeOn(token);await demoDrag('wedge',g=>({x:g.width-51,y:g.boardY+30}),token);await power(true,token);await demoButton('#pushBtn',token);await wait(900+AUTO_DEMO_TIMING.observePrimary,token);await demoButton('#compBtn',token);if(!lab.snapshot().compensated)throw Error('AUTO_COMPENSATION_FAILED');await power(false,token);}
+ async function observeMotion(token){
+   if(!lab.snapshot().motion)throw Error('AUTO_MOTION_REJECTED');
+   for(let elapsed=0;lab.snapshot().motion;elapsed+=80){
+     if(elapsed>=6000)throw Error('AUTO_MOTION_TIMEOUT');
+     await wait(80,token);
+   }
+   await wait(AUTO_DEMO_TIMING.observePrimary,token);
+ }
+ async function demoComp(token){await demoView('rig',token);await power(false,token);if(lab.snapshot().hangerPlace==='hook')await demoDrag('hanger',()=>({x:95,y:365}),token);await resetCart(token);await tapeOn(token);await demoDrag('wedge',g=>({x:g.width-51,y:g.boardY+30}),token);await power(true,token);await demoButton('#pushBtn',token);await observeMotion(token);await demoButton('#compBtn',token);if(!lab.snapshot().compensated)throw Error('AUTO_COMPENSATION_FAILED');await power(false,token);}
  async function demoTrial(token){
-   await demoView('rig',token);await power(false,token);await resetCart(token);await tapeOn(token);const s=lab.snapshot();await demoDrag(s.hangerPlace==='hook'?'hanger':'hanger-'+s.hanger,g=>g.hook,token);await power(true,token);await demoButton('#runBtn',token);if(!lab.snapshot().motion)throw Error('AUTO_RELEASE_REJECTED');await wait(1300+AUTO_DEMO_TIMING.observePrimary,token);await power(false,token);await demoButton('#collectBtn',token);if(!lab.snapshot().current?.collected)throw Error('AUTO_TAPE_NOT_COLLECTED');
+   await demoView('rig',token);await power(false,token);await resetCart(token);await tapeOn(token);const s=lab.snapshot();await demoDrag(s.hangerPlace==='hook'?'hanger':'hanger-'+s.hanger,g=>g.hook,token);await power(true,token);await demoButton('#runBtn',token);await observeMotion(token);await power(false,token);await demoButton('#collectBtn',token);if(!lab.snapshot().current?.collected)throw Error('AUTO_TAPE_NOT_COLLECTED');
    const before=lab.snapshot().records.length,run=lab.snapshot().current.runId;
-   for(let i=0;i<6;i++){await demoDrag('ruler',(g,s)=>{const p=tapeRulerPoint(s,g);return {x:p.x-ui.zero*tapeGeometry(s,g).scale,y:p.y};},token);await demoDrag('cursor',(g,s)=>tapeGeometry(s,g).end,token);await wait(AUTO_DEMO_TIMING.observePrimary,token);const reading=(Math.round(tapeGeometry(lab.snapshot(),geometry()).len*10)/100).toFixed(2);await demoButton('#lengthInput',token,reading);await demoButton('#lengthForm button',token);if(lab.snapshot().current.rawReadings[i]===null)throw Error('AUTO_SEGMENT_NOT_PERSISTED '+i);}
+   for(let i=0;i<6;i++){await demoDrag('ruler',(g,s)=>{const p=tapeRulerPoint(s,g);return {x:p.x-ui.zero*tapeGeometry(s,g).scale,y:p.y};},token);await demoDrag('cursor',(g,s)=>tapeGeometry(s,g).end,token);await wait(AUTO_DEMO_TIMING.observeReading,token);const reading=(Math.round(tapeGeometry(lab.snapshot(),geometry()).len*10)/100).toFixed(2);await demoButton('#lengthInput',token,reading);await demoButton('#lengthForm button',token);if(lab.snapshot().current.rawReadings[i]===null)throw Error('AUTO_SEGMENT_NOT_PERSISTED '+i);await wait(AUTO_DEMO_TIMING.recordConfirm,token);}
    await demoButton('#saveBtn',token);const after=lab.snapshot();if(after.records.length!==before+1||after.records.at(-1).runId!==run||after.records.at(-1).tapeId!==after.current.tapeId)throw Error('AUTO_RECORD_NOT_PERSISTED');await wait(before===0?1800:AUTO_DEMO_TIMING.recordConfirm,token);
  }
  function revealDemo(target, end = target) {
@@ -1630,7 +1638,7 @@
    try{
      await demoWeigh('cart',token);await demoWeigh('hanger',token);await demoComp(token);
      for(let i=0;i<3;i++){if(i){await demoView('rig',token);await demoDrag('hanger-'+i,()=>({x:150,y:365}),token);await demoWeigh('hanger',token);}await demoTrial(token);}
-     await demoTrial(token);
+     await wait(AUTO_DEMO_TIMING.stepTransition,token);await demoTrial(token);
      for(let i=0;i<2;i++){await demoView('rig',token);await power(false,token);await demoDrag('load-'+i,g=>g.cart,token);await demoWeigh('cart',token);await demoComp(token);await demoTrial(token);}
      await wait(AUTO_DEMO_TIMING.analysisLead,token);await demoView('graph',token);await demoButton('#analyzeBtn',token);if(!lab.snapshot().complete)throw Error('AUTO_NOT_COMPLETE');
    }catch(error){if(error.message!=='AUTO_CANCELLED'){console.error('[NewtonSecond auto]',error);if(token===ui.token){ui.auto=false;ui.paused=false;notify('演示已停止：'+error.message,true);}}}

@@ -1324,7 +1324,7 @@ const $=s=>document.querySelector(s), M=Lab11Model;
 const stage=$('#stage'),canvas=$('#labCanvas'),ctx=canvas.getContext('2d');
 const controlDock=$('#controlDock'),dataDock=$('#dataDock');
 const state={lab:M.create(),freeMode:false,freeStart:null,autoPlaying:false,autoPaused:false,autoRunId:0,warning:false,unseen:0,cursor:null,drag:null,zoom:null,rafId:0,anchors:{controlDock:{x:null,y:12},dataDock:{x:null,y:62}}};
-const AUTO_DEMO_TIMING={cursorPress:220,panelReveal:180,buttonAim:360,dragSoft:720,actionMotion:820,observePrimary:780,recordConfirm:420,stepTransition:460,analysisLead:620};
+const AUTO_DEMO_TIMING={cursorPress:220,panelReveal:180,buttonAim:360,dragSoft:720,actionMotion:820,observePrimary:780,readout:1400,recordConfirm:650,stepTransition:650,analysisLead:950};
 let geometry={},W=0,H=0,lastFrame=0,toastTimer=0,checkTimer=0,layoutTimer=0,labLayoutFrame=0,viewportHoldUntil=0;
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v)),clone=v=>JSON.parse(JSON.stringify(v));
 const steps=[
@@ -1532,14 +1532,27 @@ function revealDemo(target, end = target) {
 }
 async function autoDemo(){if(state.autoPlaying){reset();return;}if(state.freeMode)return;reset();state.autoPlaying=true;const token=++state.autoRunId;sync();try{
  await demoButton('chooseToolBtn',token,{toolSelect:'micro'});
- await demoTurn('coarse',.03,token);await demoTurn('fine',-.005,token);await demoButton('zeroBtn',token,{zeroInput:'0.000'});
- for(const pos of[.3,.5,.7]){await demoTurn('coarse',state.lab.d+.10,token);const g=geometry.micro;await demoDrag('wire',{x:g.strip.left+(pos-.2)/.6*(g.strip.right-g.strip.left),y:40},token);await demoTurn('coarse',state.lab.d+.03,token);await demoTurn('fine',state.lab.d-.005,token);await demoTap('lock',token);await demoButton('recordD',token,{dInput:state.lab.d.toFixed(3)});await demoTap('lock',token);}
+ await demoTurn('coarse',.03,token);await demoTurn('fine',-.005,token);
+ await wait(AUTO_DEMO_TIMING.readout,token);await demoButton('zeroBtn',token,{zeroInput:'0.000'});
+ for(const pos of[.3,.5,.7]){
+  await demoTurn('coarse',state.lab.d+.10,token);
+  const g=geometry.micro;await demoDrag('wire',{x:g.strip.left+(pos-.2)/.6*(g.strip.right-g.strip.left),y:40},token);
+  await demoTurn('coarse',state.lab.d+.03,token);await demoTurn('fine',state.lab.d-.005,token);await demoTap('lock',token);
+  demoSceneVisible(hotspot('fine'));await wait(AUTO_DEMO_TIMING.readout,token);
+  await demoButton('recordD',token,{dInput:state.lab.d.toFixed(3)});await demoTap('lock',token);
+ }
  await demoButton('runBtn',token);await wait(AUTO_DEMO_TIMING.stepTransition,token);
  await demoButton('chooseToolBtn',token,{toolSelect:'ruler'});
- for(let n=0;n<3;n++){if(n)await demoButton('newLengthBtn',token);let g=geometry.ruler,p=hotspot('ruler');await demoDrag('ruler',{x:p.x-state.lab.ruler.offset*g.scale,y:p.y},token);g=geometry.ruler;await demoDrag('guide',{x:g.x1,y:hotspot('guide').y},token);await demoButton('recordL',token,{lInput:state.lab.L.toFixed(1)});}
+ for(let n=0;n<3;n++){if(n)await demoButton('newLengthBtn',token);let g=geometry.ruler,p=hotspot('ruler');await demoDrag('ruler',{x:p.x-state.lab.ruler.offset*g.scale,y:p.y},token);g=geometry.ruler;await demoDrag('guide',{x:g.x1,y:hotspot('guide').y},token);await wait(AUTO_DEMO_TIMING.readout,token);await demoButton('recordL',token,{lInput:state.lab.L.toFixed(1)});}
  await demoButton('chooseInnerToolBtn',token,{innerToolSelect:'caliper'});
  await demoButton('runBtn',token);await wait(AUTO_DEMO_TIMING.stepTransition,token);await demoTap('switch',token);await wait(850,token);await demoButton('runBtn',token);
- for(const p of[.2,.4,.6,.75]){const g=geometry.circuit;await demoDrag('slider',{x:g.track.x+p*g.track.w,y:g.track.y+12},token);await wait(450,token);const c=M.circuit(state.lab.d,state.lab.L,p,state.lab.rho);await demoButton('recordUI',token,{uInput:c.u.toFixed(2),iInput:c.i.toFixed(3)});}
+ for(const p of[.2,.4,.6,.75]){
+  const g=geometry.circuit;await demoDrag('slider',{x:g.track.x+p*g.track.w,y:g.track.y+12},token);
+  demoSceneVisible({y:g.my-g.r},{y:g.my+g.r});state.cursor=null;
+  await wait(AUTO_DEMO_TIMING.readout,token);
+  const c=M.circuit(state.lab.d,state.lab.L,p,state.lab.rho);
+  await demoButton('recordUI',token,{uInput:c.u.toFixed(2),iInput:c.i.toFixed(3)});
+ }
  await demoButton('runBtn',token);await wait(AUTO_DEMO_TIMING.analysisLead,token);await demoButton('analyzeBtn',token);
  }catch(error){if(error.message!=='AUTO_CANCELLED'){console.error('Lab11 demo:',error);showToast('演示未完成：'+error.message);status('演示中断，请重新开始');}}
  finally{if(token===state.autoRunId){state.autoPlaying=false;state.autoPaused=false;state.demoAction=false;state.cursor=null;state.drag=null;state.lab.power=false;sync();}}}

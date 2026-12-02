@@ -2185,7 +2185,7 @@
   function cancelAuto(){
     ui.token++;ui.auto=false;ui.paused=false;ui.acting=false;
     // A visible operator catch is an external stopping event, independent of power.
-    lab.abort();reset('guided');$('#demoCursor').hidden=true;render();
+    lab.abort();reset('guided');$('#demoCursor').hidden=true;$('#demoCursor').classList.remove('pulse');render();
   }
   const viewKeys=['runId','measure','point','unread','quiz','answers','warning','previousStep','doneDismissed','wasComplete'];
   function saveView(){return JSON.parse(JSON.stringify(Object.fromEntries(viewKeys.map(key=>[key,ui[key]]))));}
@@ -2210,6 +2210,7 @@
     if(freeEntry){const entry=freeEntry;freeEntry=null;lab=entry.guided;restoreView(entry.view);}
     else{freeEntry={guided:lab,baseline:lab.fork('free'),view:saveView()};lab=freeEntry.baseline.fork();restoreView(freeEntry.view);}
   };
+  const AUTO_DEMO_TIMING={aim:360,press:220,dragSample:45,settle:180,observe:1000,reading:1400,record:650,transition:650,analysis:950};
   function checkpoint(token){if(token!==ui.token)throw new Error('AUTO_CANCELLED');}
   async function wait(ms,token){
     let left=ms;
@@ -2221,13 +2222,13 @@
   }
   async function cursorTo(x,y,token){
     const cursor=$('#demoCursor'),b=stage.getBoundingClientRect();cursor.hidden=false;
-    cursor.style.left=(x-b.left)+'px';cursor.style.top=(y-b.top)+'px';await wait(260,token);
+    cursor.style.left=(x-b.left)+'px';cursor.style.top=(y-b.top)+'px';await wait(AUTO_DEMO_TIMING.aim,token);
   }
   async function clickElement(el,token){
     checkpoint(token);revealDemo(el);
     const b=el.getBoundingClientRect();if(!b.width||!b.height)throw new Error('AUTO_TARGET_HIDDEN:'+el.id);
     await cursorTo(b.left+b.width/2,b.top+b.height/2,token);
-    $('#demoCursor').classList.add('pulse');await wait(180,token);
+    $('#demoCursor').classList.add('pulse');await wait(AUTO_DEMO_TIMING.press,token);
     ui.acting=true;try{el.click();}finally{ui.acting=false;}
     $('#demoCursor').classList.remove('pulse');await wait(230,token);
   }
@@ -2241,15 +2242,16 @@
       try{svg.dispatchEvent(new PointerEvent(type,{bubbles:true,pointerId:99,clientX:p.x,clientY:p.y,pointerType:'mouse',buttons:type==='pointerup'?0:1}));}
       finally{ui.acting=false;}
     }
+    $('#demoCursor').classList.add('pulse');await wait(AUTO_DEMO_TIMING.press,token);
     ui.acting=true;
     try{element.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true,pointerId:99,clientX:a.x,clientY:a.y,pointerType:'mouse',buttons:1}));}
     finally{ui.acting=false;}
     for(let i=1;i<=12;i++){
       checkpoint(token);const p={x:a.x+(b.x-a.x)*i/12,y:a.y+(b.y-a.y)*i/12};emit('pointermove',p);
       const st=stage.getBoundingClientRect();$('#demoCursor').style.left=(p.x-st.left)+'px';$('#demoCursor').style.top=(p.y-st.top)+'px';
-      await wait(45,token);
+      await wait(AUTO_DEMO_TIMING.dragSample,token);
     }
-    emit('pointerup',b);await wait(180,token);
+    emit('pointerup',b);$('#demoCursor').classList.remove('pulse');await wait(AUTO_DEMO_TIMING.settle,token);
   }
   function revealDemo(target, end = target) {
     const inset = 8;
@@ -2278,7 +2280,7 @@
     if(lab.getState().mode==='free')return;
     resetRecovery=null;reset('guided');ui.auto=true;const token=++ui.token;render();
     try{
-      await clickElement($('#apparatusControls [data-action="trial"]'),token);await wait(900,token);
+      await clickElement($('#apparatusControls [data-action="trial"]'),token);await wait(AUTO_DEMO_TIMING.observe,token);
       for(const mass of [.02,.01,.03]){
         checkpoint(token);let s=lab.getState(),g=geometry(s);
         await gesture(rig,'car',{x:g.carX,y:125},{x:510,y:125},token);
@@ -2288,9 +2290,12 @@
         await clickElement($('#powerButton'),token);await wait(600,token);
         await clickElement($('#releaseButton'),token);await wait(1250,token);
         await clickElement($('#powerButton'),token);
+        await wait(AUTO_DEMO_TIMING.observe,token);
         const before=lab.getState().runs.length;await clickElement($('#saveButton'),token);
         if(lab.getState().runs.length!==before+1)throw new Error('AUTO_RECORD_NOT_PERSISTED');
+        await wait(AUTO_DEMO_TIMING.record,token);
       }
+      await wait(AUTO_DEMO_TIMING.transition,token);
       const ids=lab.getState().runs.map(run=>run.id);
       for(const id of ids){
         const select=$('#paperSelect');revealDemo(select);await cursorTo(select.getBoundingClientRect().left+40,select.getBoundingClientRect().top+15,token);
@@ -2303,25 +2308,32 @@
           m=measurement(r);
           const zx=value=>18+(value-start)*16;
           await gesture(zoom,'cursor',{x:zx(m.cursor),y:30},{x:zx(target),y:30},token);
+          await wait(AUTO_DEMO_TIMING.reading,token);
           const input=$('#readingInput');revealDemo(input);await cursorTo(input.getBoundingClientRect().left+30,input.getBoundingClientRect().top+15,token);
           input.value=(Math.round(target*10)/10).toFixed(1);input.dispatchEvent(new Event('input',{bubbles:true}));
           const countBefore=lab.getState().runs.find(x=>x.id===id).measurement.readings.filter(x=>x!==null).length;
           await clickElement($('#recordButton'),token);
           const countAfter=lab.getState().runs.find(x=>x.id===id).measurement.readings.filter(x=>x!==null).length;
           if(countAfter!==countBefore+1)throw new Error('AUTO_RECORD_NOT_PERSISTED');
+          await wait(AUTO_DEMO_TIMING.record,token);
         }
         const measured=selected(lab.getState()),T=measured.measurement.q/50;
         $('#speedInput').value=((measured.measurement.readings[3]-measured.measurement.readings[1])/1000/(2*T)).toFixed(3);
         $('#speedTime').value='2';await clickElement($('#checkSpeedButton'),token);
         if(lab.getState().runs.find(run=>run.id===id).speedCheck?.version!==measured.version)throw new Error('AUTO_SPEED_NOT_CONFIRMED');
-        await clickElement($('#fitButton'),token);await wait(500,token);
+        await wait(AUTO_DEMO_TIMING.analysis,token);await clickElement($('#fitButton'),token);
+        await wait(AUTO_DEMO_TIMING.observe,token);
       }
-      for(let i=0;i<3;i++)await clickElement($('#quizRow [data-answer="'+quiz[i][3]+'"]'),token);
+      await wait(AUTO_DEMO_TIMING.transition,token);
+      for(let i=0;i<3;i++){
+        await clickElement($('#quizRow [data-answer="'+quiz[i][3]+'"]'),token);
+        await wait(AUTO_DEMO_TIMING.observe,token);
+      }
       if(!lab.getState().completed)throw new Error('AUTO_NOT_COMPLETED');
     }catch(error){
       if(error.message!=='AUTO_CANCELLED'){lab.abort();console.error('演示失败',error);notify('演示停止：'+error.message,true);}
     }finally{
-      if(token===ui.token){ui.auto=false;ui.paused=false;ui.acting=false;lab.setPower(false);$('#demoCursor').hidden=true;render();}
+      if(token===ui.token){ui.auto=false;ui.paused=false;ui.acting=false;lab.setPower(false);$('#demoCursor').hidden=true;$('#demoCursor').classList.remove('pulse');render();}
     }
   }
   $('#autoDemoBtn').onclick=autoDemo;

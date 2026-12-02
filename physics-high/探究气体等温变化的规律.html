@@ -1442,6 +1442,7 @@ function toggleFree(){
   if(lab.free){const previous=lab.manual;lab.manual=null;reset();restore(previous);}
   else{lab.manual=snapshot();lab.free=true;reset();}
 }
+const AUTO_DEMO_TIMING={aim:360,press:220,drag:820,reading:1400,record:650,transition:650,analysis:950};
 async function sleep(ms,token){
   let elapsed=0;
   while(elapsed<ms){
@@ -1459,23 +1460,33 @@ function demonstrator(token){
   return {
     async press(id,fn){
       const el=$(id);el.scrollIntoView({block:'nearest'});
-      cursorAt(el);await sleep(135,token);
-      $('autoCursor').classList.add('press');await sleep(90,token);
+      cursorAt(el);await sleep(AUTO_DEMO_TIMING.aim,token);
+      $('autoCursor').classList.add('press');await sleep(AUTO_DEMO_TIMING.press,token);
       const ok=fn();$('autoCursor').classList.remove('press');$('autoCursor').hidden=true;
       if(ok===false)throw new Error('DEMO_OPERATION_REJECTED '+id);
     },
     async move(id,start,end,setter){
-      const el=$(id);el.scrollIntoView({block:'nearest'});
-      for(let i=1;i<=12;i++){const f=i/12;cursorAt(el,.15+.7*f);setter(start+(end-start)*f);await sleep(32,token);}
-      $('autoCursor').hidden=true;
+      const el=$(id),min=Number(el.min),max=Number(el.max);
+      const point=value=>cursorAt(el,(value-min)/(max-min));
+      el.scrollIntoView({block:'nearest'});
+      point(start);await sleep(AUTO_DEMO_TIMING.aim,token);
+      const cursor=$('autoCursor');
+      cursor.classList.add('press');await sleep(AUTO_DEMO_TIMING.press,token);
+      for(let i=1;i<=12;i++){
+        const value=start+(end-start)*i/12;
+        setter(value);point(value);
+        await sleep(AUTO_DEMO_TIMING.drag/12,token);
+      }
+      cursor.classList.remove('press');cursor.hidden=true;
     },
     async wait(ms){await sleep(ms,token);},
     async record(){
       const counts=lab.records.length;
       await this.press('recordBtn',specification.record);
       if(lab.records.length!==counts+1)throw new Error('AUTO_RECORD_NOT_PERSISTED');
+      await sleep(AUTO_DEMO_TIMING.record,token);
     },
-    async analyze(){await this.press('analysisBtn',analysis);}
+    async analyze(){await sleep(AUTO_DEMO_TIMING.analysis,token);await this.press('analysisBtn',analysis);}
   };
 }
 async function autoDemo(){
@@ -1678,11 +1689,17 @@ function bind(){
 }
 async function demo(demo){
   await demo.press('seal',seal);
+  await demo.wait(AUTO_DEMO_TIMING.transition);
   for(const length of [8,7,6,5,4]){
     if(S().length!==length)await demo.move('piston',S().length,length,move);
+    // Observe the instrument as it stabilizes, then allow a separate steady reading.
+    const pressure=$('gasPressure').closest('.gas-meter');
+    pressure.scrollIntoView({block:'center'});
     if(!stable())await demo.wait(1650);
+    await demo.wait(AUTO_DEMO_TIMING.reading);
     await demo.record();
   }
+  await demo.wait(AUTO_DEMO_TIMING.transition);
   await demo.analyze();
 }
 launch({steps,columns,create,bind,render,record,analyze,chart,demo,reset:stop,

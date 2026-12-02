@@ -1471,7 +1471,7 @@
  const springName=k=>'弹簧 '+({20:'A',15:'B',30:'C'}[k]);
  let lab=HookeLab.createLab(),freeEntry=null,freeHistory=[];
  const ui={auto:false,paused:false,acting:false,token:0,drag:null,unread:0,warning:false,previousStep:0,doneDismissed:false,wasComplete:false,quiz:0,answers:{},rigKey:'',zoomKey:'',controlKey:'',dataKey:'',graphKey:'',quizKey:'',error:null};
- const timing={press:220,panel:180,click:360,drag:820,observe:780,record:420,transition:460,conclusion:620};
+ const timing={press:220,panel:180,aim:360,drag:820,observe:1000,reading:1400,record:650,transition:650,conclusion:950};
  const texts=[
   ['对齐毫米尺，读取弹簧的空载原长。','拖动尺零位到固定挂点；蓝线对准弹簧下端，再填写读数。'],
   ['拖挂1个钩码，静止后测量弹簧长度。','拖动托盘中的钩码到下钩，待“已静止”后读数。'],
@@ -1662,7 +1662,7 @@
  $('#hintLamp').onclick=()=>{const open=$('#hintPop').classList.toggle('open');$('#hintLamp').setAttribute('aria-expanded',String(open));layout();};
  $('#dataToggleBtn').onclick=()=>openDataPanel(data.classList.contains('collapsed'));$('#dataTab').onclick=()=>openDataPanel(data.classList.contains('collapsed'));$('#dataSheetCloseBtn').onclick=()=>openDataPanel(false);$('#okBtn').onclick=()=>{ui.doneDismissed=true;render();};
  function clearUI(closePanels=true){ui.drag=null;Object.assign(ui,{unread:0,warning:false,previousStep:0,doneDismissed:false,wasComplete:false,quiz:0,answers:{},rigKey:'',zoomKey:'',controlKey:'',dataKey:'',graphKey:'',quizKey:'',error:null});$('#readingInput').value='';$('#extensionInput').value='';$('#forceInput').value='';$('#hintPop').classList.remove('open');$('#hintLamp').setAttribute('aria-expanded','false');$('#checkmark').classList.remove('active');clearTimeout(render.checkTimer);if(closePanels){openDataPanel(false);}}
- function reset(){ui.token++;ui.auto=false;ui.paused=false;ui.acting=false;lab=HookeLab.createLab();freeEntry=null;freeHistory=[];clearUI();$('#demoCursor').hidden=true;render();}
+ function reset(){ui.token++;ui.auto=false;ui.paused=false;ui.acting=false;lab=HookeLab.createLab();freeEntry=null;freeHistory=[];clearUI();$('#demoCursor').hidden=true;$('#demoCursor').classList.remove('pulse');render();}
  function saveView(){return {unread:ui.unread,quiz:ui.quiz,answers:{...ui.answers},previousStep:ui.previousStep,doneDismissed:ui.doneDismissed,wasComplete:ui.wasComplete,warning:ui.warning};}
  function restoreView(view){clearUI(false);Object.assign(ui,JSON.parse(JSON.stringify(view)));render();}
  $('#resetBtn').onclick=()=>{
@@ -1681,14 +1681,15 @@
  function showCursor(p){const r=stage.getBoundingClientRect();$('#demoCursor').hidden=false;$('#demoCursor').style.left=(p.x-r.left)+'px';$('#demoCursor').style.top=(p.y-r.top)+'px';}
  async function gesture(svg,selector,from,to,token){
   await wait(timing.panel,token);revealDemo(clientPoint(svg,from).y,clientPoint(svg,to).y);const el=svg.querySelector(selector);if(!el)throw new Error('AUTO_TARGET_MISSING');
-  const a=clientPoint(svg,from),b=clientPoint(svg,to);showCursor(a);await wait(timing.press,token);
+  const a=clientPoint(svg,from),b=clientPoint(svg,to);showCursor(a);await wait(timing.aim,token);
   function emit(target,type,p){ui.acting=true;try{target.dispatchEvent(new PointerEvent(type,{bubbles:true,pointerId:9903,isPrimary:true,pointerType:'mouse',clientX:p.x,clientY:p.y,buttons:type==='pointerup'?0:1}));}finally{ui.acting=false;}}
-  emit(el,'pointerdown',a);for(let i=1;i<=20;i++){await wait(timing.drag/20,token);const p={x:a.x+(b.x-a.x)*i/20,y:a.y+(b.y-a.y)*i/20};showCursor(p);emit(svg,'pointermove',p);}emit(svg,'pointerup',b);await wait(120,token);
+  $('#demoCursor').classList.add('pulse');emit(el,'pointerdown',a);await wait(timing.press,token);
+  for(let i=1;i<=20;i++){await wait(timing.drag/20,token);const p={x:a.x+(b.x-a.x)*i/20,y:a.y+(b.y-a.y)*i/20};showCursor(p);emit(svg,'pointermove',p);}emit(svg,'pointerup',b);$('#demoCursor').classList.remove('pulse');await wait(120,token);
  }
- async function clickElement(el,token){if(!el)throw new Error('AUTO_BUTTON_MISSING');revealDemo(el);await wait(timing.panel,token);const r=el.getBoundingClientRect();if(!r.width||!r.height)throw new Error('AUTO_TARGET_HIDDEN:'+el.id);showCursor({x:r.left+r.width/2,y:r.top+r.height/2});$('#demoCursor').classList.add('pulse');await wait(timing.click,token);ui.acting=true;try{el.disabled=false;el.click();}finally{ui.acting=false;}$('#demoCursor').classList.remove('pulse');await wait(timing.record,token);}
+ async function clickElement(el,token){if(!el)throw new Error('AUTO_BUTTON_MISSING');revealDemo(el);await wait(timing.panel,token);const r=el.getBoundingClientRect();if(!r.width||!r.height)throw new Error('AUTO_TARGET_HIDDEN:'+el.id);showCursor({x:r.left+r.width/2,y:r.top+r.height/2});await wait(timing.aim,token);$('#demoCursor').classList.add('pulse');await wait(timing.press,token);ui.acting=true;try{el.disabled=false;el.click();}finally{ui.acting=false;}$('#demoCursor').classList.remove('pulse');await wait(timing.record,token);}
  async function readDemo(token){
-  let s=lab.getState(),g=geometry(s);await gesture(rig,'[data-tool="cursor"]',{x:231,y:g.rulerY+s.cursorMm*g.scale},{x:231,y:g.end},token);await wait(timing.observe,token);
-  s=lab.getState();const input=$('#readingInput');revealDemo(input);const r=input.getBoundingClientRect();showCursor({x:r.left+35,y:r.top+20});await wait(timing.press,token);input.value=s.lengthMm.toFixed(1);input.dispatchEvent(new Event('input',{bubbles:true}));
+  let s=lab.getState(),g=geometry(s);await gesture(rig,'[data-tool="cursor"]',{x:231,y:g.rulerY+s.cursorMm*g.scale},{x:231,y:g.end},token);await wait(timing.reading,token);
+  s=lab.getState();const input=$('#readingInput');revealDemo(input);const r=input.getBoundingClientRect();showCursor({x:r.left+35,y:r.top+20});await wait(timing.aim,token);input.value=s.lengthMm.toFixed(1);input.dispatchEvent(new Event('input',{bubbles:true}));
   const before=s.group.records.length;await clickElement($('#recordButton'),token);if(lab.getState().group.records.length!==before+1)throw new Error('AUTO_RECORD_NOT_PERSISTED');await wait(timing.transition,token);
  }
  function revealDemo(target, end = target) {
@@ -1723,7 +1724,7 @@
     if(n===1){
      const row=lab.getState().group.records.find(r=>r.n===1);
      revealDemo($('#calculationForm'));await wait(timing.observe,token);
-     for(const [selector,value] of [['#extensionInput',(row.lengthMm-row.baselineMm).toFixed(1)],['#forceInput',(row.n*row.massKg*row.g).toFixed(2)]]){const input=$(selector),r=input.getBoundingClientRect();showCursor({x:r.left+30,y:r.top+20});await wait(timing.press,token);input.value=value;input.dispatchEvent(new Event('input',{bubbles:true}));await wait(timing.record,token);}
+     for(const [selector,value] of [['#extensionInput',(row.lengthMm-row.baselineMm).toFixed(1)],['#forceInput',(row.n*row.massKg*row.g).toFixed(2)]]){const input=$(selector),r=input.getBoundingClientRect();showCursor({x:r.left+30,y:r.top+20});await wait(timing.aim,token);input.value=value;input.dispatchEvent(new Event('input',{bubbles:true}));await wait(timing.record,token);}
      await clickElement($('#calculationButton'),token);if(!lab.getState().group.calculation)throw new Error('AUTO_CALCULATION_NOT_ACCEPTED');await wait(timing.transition,token);
     }
    }
@@ -1731,7 +1732,7 @@
    for(let i=0;i<3;i++){await clickElement($('#quizRow [data-answer="'+quizzes[i][2]+'"]'),token);await wait(timing.observe,token);}
    if(!lab.getState().completed)throw new Error('AUTO_NOT_COMPLETED');
   }catch(error){if(error.message!=='AUTO_CANCELLED'){ui.error=error.message;console.error('弹簧演示停止',error);notify('演示停止：'+error.message,true);lab.cancelWeight();lab.toolDrag(false);ui.drag=null;}}
-  finally{if(token===ui.token){ui.auto=false;ui.paused=false;ui.acting=false;$('#demoCursor').hidden=true;render();}}
+  finally{if(token===ui.token){ui.auto=false;ui.paused=false;ui.acting=false;$('#demoCursor').hidden=true;$('#demoCursor').classList.remove('pulse');render();}}
  }
  $('#autoDemoBtn').onclick=autoDemo;
  let previous=performance.now(),raf=0;

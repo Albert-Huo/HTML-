@@ -1907,6 +1907,9 @@ board.addEventListener('keydown',event=>{
 
 const observer=new ResizeObserver(paint);
 observer.observe(bench);observer.observe(board);
+const AUTO_DEMO_TIMING=Object.freeze({
+  aim:360,press:220,drag:820,trace:1600,observe:1000,read:1400,record:650,transition:650,analysis:950
+});
 async function wait(ms,token){
   let spent=0;
   while(spent<ms){
@@ -1924,8 +1927,8 @@ function locate(name,x=.5,y=.5){
 }
 async function demonstrated(id,fn,token){
   $(id).scrollIntoView({block:'nearest'});locate(id);
-  await wait(135,token);
-  $('autoCursor').classList.add('press');await wait(90,token);
+  await wait(AUTO_DEMO_TIMING.aim,token);
+  $('autoCursor').classList.add('press');await wait(AUTO_DEMO_TIMING.press,token);
   const ok=fn();
   $('autoCursor').classList.remove('press');$('autoCursor').hidden=true;
   if(!ok)throw new Error('DEMO_ACTION_REJECTED '+id);
@@ -1935,9 +1938,9 @@ async function replayTip(x,y,token){
   const start={...A.tip};
   $('autoCursor').classList.add('press');
   for(let i=1;i<=15;i++){
+    await wait(AUTO_DEMO_TIMING.drag/15,token);
     const f=i/15,tx=start.x+(x-start.x)*f,ty=start.y+(y-start.y)*f;
     locate('oilBench',tx/G.w,(ty-43)/G.h);moveTip(tx,ty);
-    await wait(29,token);
   }
   $('autoCursor').classList.remove('press');$('autoCursor').hidden=true;
 }
@@ -1964,12 +1967,16 @@ async function autoDemo(){
     await replayTip(C.x+C.w/2,C.y-15,token);
     await demonstrated('calibrateFlow',toggleCalibration,token);
     await until(()=>A.drops===M.calibrationDrops,token);
+    await wait(AUTO_DEMO_TIMING.read,token);
     await demonstrated('lockCalibration',lockCalibration,token);
+    await wait(AUTO_DEMO_TIMING.transition,token);
     await demonstrated('powderBtn',spreadPowder,token);
     await until(()=>A.tray.powder===1,token);
+    await wait(AUTO_DEMO_TIMING.observe,token);
     await replayTip(T.x+T.s/2,T.y+T.s/2,token);
     await demonstrated('waterDrop',waterDrop,token);
     await until(()=>A.tray.spread===1,token);
+    await wait(AUTO_DEMO_TIMING.observe,token);
     await replayTip(55,131,token);
     await demonstrated('coverGrid',coverGrid,token);
     const start=M.edge(0,A.tray.film);
@@ -1977,26 +1984,30 @@ async function autoDemo(){
     startStroke(start);
     $('autoCursor').classList.add('press');
     for(let i=1;i<=60;i++){
+      await wait(AUTO_DEMO_TIMING.trace/60,token);
       const p=M.edge(i*Math.PI*2/60,A.tray.film),b=coordinates(G.board,p);
       locate('oilBoard',b.x/G.gridWidth,b.y/G.gridWidth);continueStroke(p);
-      await wait(14,token);
     }
     $('autoCursor').classList.remove('press');$('autoCursor').hidden=true;
+    await wait(AUTO_DEMO_TIMING.observe,token);
     await demonstrated('confirmOutline',confirmOutline,token);
     // The replay uses the same selected-cell operation and count field as a manual trial.
+    let marked=0;
     for(const [index,fraction] of A.grid.coverage.entries()){
       if(fraction<=.5)continue;
       const cell={x:index%16+.5,y:Math.floor(index/16)+.5};
       const target=coordinates(G.board,cell);
       locate('oilBoard',target.x/G.gridWidth,target.y/G.gridWidth);
       markSquare(cell);
-      if(index%13===0)await wait(38,token);
+      if(++marked%4===0)await wait(AUTO_DEMO_TIMING.drag/16,token);
     }
     $('autoCursor').hidden=true;
+    await wait(AUTO_DEMO_TIMING.read,token);
     await demonstrated('useMarks',()=>setEstimate(A.marks.length),token);
     const count=S.records.length;
     await demonstrated('recordBtn',addRecord,token);
     if(S.records.length!==count+1)throw new Error('AUTO_RECORD_NOT_PERSISTED');
+    await wait(AUTO_DEMO_TIMING.record+AUTO_DEMO_TIMING.analysis,token);
     await demonstrated('analysisBtn',finish,token);
     if(!S.done)throw new Error('DEMO_COMPLETION_MISSING');
   }catch(error){

@@ -1318,7 +1318,7 @@ table{width:100%;border-collapse:collapse;font-size:12px;text-align:right}td{pad
 'use strict';
 const M=GalileoModel,$=s=>document.querySelector(s),stage=$('#stage'),svg=$('#rigSvg'),data=$('#dataDock');
 const clamp=(x,a,b)=>Math.max(a,Math.min(b,x)),copy=x=>JSON.parse(JSON.stringify(x));
-const T=Object.freeze({press:220,aim:360,drag:820,observe:780,record:420,step:460,analysis:620});
+const T=Object.freeze({press:220,aim:360,drag:820,observe:1000,read:1300,feedback:420,record:650,step:650,analysis:950});
 let lab=M.createLab(),entry=null,freeHistory=[];
 const ui={step:0,completed:false,free:false,auto:false,paused:false,acting:false,token:0,drag:null,ballHeight:.3,angleTouched:false,ballDragged:false,unread:0,warning:false,analysis:'',doneDismissed:false,clock:0,view:null};
 const tasks=[
@@ -1489,9 +1489,9 @@ async function click(n,token){
  const wasDisabled=n.disabled;
  try{n.disabled=false;n.click();}finally{ui.acting=false;n.disabled=wasDisabled;}
  $('#demoCursor').classList.remove('pulse');
- await wait(T.record,token);
+ await wait(n.id==='recordBtn'?T.record:T.feedback,token);
 }
-async function gesture(tool,from,to,token){const top=svg.getBoundingClientRect().top;revealDemo(top+from.y,top+to.y);const b=svg.getBoundingClientRect();const start={x:b.left+from.x,y:b.top+from.y},end={x:b.left+to.x,y:b.top+to.y};await cursor(start.x,start.y,token);await wait(T.press,token);
+async function gesture(tool,from,to,token){const top=svg.getBoundingClientRect().top;revealDemo(top+from.y,top+to.y);const b=svg.getBoundingClientRect();const start={x:b.left+from.x,y:b.top+from.y},end={x:b.left+to.x,y:b.top+to.y};await cursor(start.x,start.y,token);await wait(T.aim,token);
  const emit=(type,p)=>{checkpoint(token);ui.acting=true;try{const target=type==='pointerdown'?svg.querySelector(`[data-tool="${tool}"]`):svg;if(!target)throw new Error('AUTO_TARGET_MISSING');target.dispatchEvent(new PointerEvent(type,{bubbles:true,isPrimary:true,pointerId:9505,pointerType:'mouse',buttons:type==='pointerup'?0:1,clientX:p.x,clientY:p.y}));}finally{ui.acting=false;}};
  emit('pointerdown',start);for(let i=1;i<=20;i++){await wait(T.drag/20,token);const p={x:start.x+(end.x-start.x)*i/20,y:start.y+(end.y-start.y)*i/20};emit('pointermove',p);await cursor(p.x,p.y,token);}emit('pointerup',end);
 }
@@ -1523,9 +1523,10 @@ async function autoDemo(){if(ui.auto){reset();notify('已退出演示，恢复�
   if(step>=2){const v=geometry(),target=step===2?15:0,theta=target*Math.PI/180;await gesture('slope',v.handle,{x:v.originX+(v.handleDistance+.04)*Math.cos(theta)*v.scale,y:v.base-(v.handleDistance+.04)*Math.sin(theta)*v.scale},token);await wait(T.observe,token);}
   const v=geometry();await gesture('ball',v.screen(v.g.point(v.g.releaseS(ui.ballHeight))),v.screen(v.g.point(v.g.releaseS(.6))),token);
   let guard=0;while(!(lab.snapshot().peak||lab.snapshot().window)){await wait(80,token);if(++guard>250)throw new Error('AUTO_OBSERVATION_TIMEOUT');}
-  await wait(T.observe,token);const before=lab.snapshot().records.length;await click($('#recordBtn'),token);if(lab.snapshot().records.length!==before+1)throw new Error('AUTO_RECORD_NOT_PERSISTED');await wait(T.step,token);
+  revealDemo($('#observation'));await wait(T.read,token);
+  const before=lab.snapshot().records.length;await click($('#recordBtn'),token);if(lab.snapshot().records.length!==before+1)throw new Error('AUTO_RECORD_NOT_PERSISTED');await wait(T.step,token);
  }
- await wait(T.analysis,token);await click($('#analyzeBtn'),token);await wait(T.observe,token);await click($('#quizRow [data-answer="correct"]'),token);if(!ui.completed)throw new Error('AUTO_NOT_COMPLETED');
+ await wait(T.analysis,token);await click($('#analyzeBtn'),token);await wait(T.read,token);await click($('#quizRow [data-answer="correct"]'),token);if(!ui.completed)throw new Error('AUTO_NOT_COMPLETED');
  }catch(error){if(error.message!=='AUTO_CANCELLED'){console.error('Galileo demo failed',error);notify('演示停止：'+error.message,true);lab.prepare();}}
  finally{if(token===ui.token){ui.auto=false;ui.paused=false;ui.acting=false;ui.drag=null;$('#demoCursor').hidden=true;render();}}
 }

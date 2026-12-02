@@ -1542,6 +1542,7 @@ function toggleFree(){
   if(lab.free){const previous=lab.manual;lab.manual=null;reset();restore(previous);}
   else{lab.manual=snapshot();lab.free=true;reset();}
 }
+const AUTO_DEMO_TIMING=Object.freeze({aim:360,press:220,drag:820,read:1300,record:650,transition:650,conclusion:950});
 async function sleep(ms,token){
   let elapsed=0;
   while(elapsed<ms){
@@ -1559,23 +1560,29 @@ function demonstrator(token){
   return {
     async press(id,fn){
       const el=$(id);el.scrollIntoView({block:'nearest'});
-      cursorAt(el);await sleep(135,token);
-      $('autoCursor').classList.add('press');await sleep(90,token);
+      cursorAt(el);await sleep(AUTO_DEMO_TIMING.aim,token);
+      $('autoCursor').classList.add('press');await sleep(AUTO_DEMO_TIMING.press,token);
       const ok=fn();$('autoCursor').classList.remove('press');$('autoCursor').hidden=true;
       if(ok===false)throw new Error('DEMO_OPERATION_REJECTED '+id);
     },
     async move(id,start,end,setter){
       const el=$(id);el.scrollIntoView({block:'nearest'});
-      for(let i=1;i<=12;i++){const f=i/12;cursorAt(el,.15+.7*f);setter(start+(end-start)*f);await sleep(32,token);}
+      for(let i=1;i<=12;i++){const f=i/12;cursorAt(el,.15+.7*f);setter(start+(end-start)*f);await sleep(AUTO_DEMO_TIMING.drag/12,token);}
       $('autoCursor').hidden=true;
     },
     async wait(ms){await sleep(ms,token);},
+    async observe(id){
+      const el=$(id);el.scrollIntoView({block:'nearest'});
+      cursorAt(el,.9);await sleep(AUTO_DEMO_TIMING.read,token);
+      $('autoCursor').hidden=true;
+    },
     async record(){
       const counts=lab.records.length;
       await this.press('recordBtn',specification.record);
       if(lab.records.length!==counts+1)throw new Error('AUTO_RECORD_NOT_PERSISTED');
+      await sleep(AUTO_DEMO_TIMING.record,token);
     },
-    async analyze(){await this.press('analysisBtn',analysis);}
+    async analyze(){await sleep(AUTO_DEMO_TIMING.conclusion,token);await this.press('analysisBtn',analysis);}
   };
 }
 async function autoDemo(){
@@ -1890,11 +1897,14 @@ async function demo(d){
     await d.press('powerBtn',powerToggle);
     await d.press('trialBtn',trial);
     const voltage=M.observe(S()).u2;
+    await d.observe('secondaryRead');
     await d.press('powerBtn',powerToggle);
     await d.press('meterRange',()=>setRange(voltage<=5?'ac5':'ac10'));
     await d.press('powerBtn',powerToggle);
+    await d.observe('secondaryRead');
     await d.record();
     await d.press('powerBtn',powerToggle);
+    await d.wait(AUTO_DEMO_TIMING.transition);
   }
   await d.analyze();
 }

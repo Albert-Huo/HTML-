@@ -1476,7 +1476,7 @@ function drawCoilBench(c,s,now){
   }
   label(c,402,120,spin?'环流 '+(spin>0?'逆时针':'顺时针'):M.closed(s)?'两端已接通':'线圈回路断开',mint,16,'center');
 }
-function paint(now=performance.now()){
+function paint(now){
   const c=canvas.getContext('2d'),bounds=canvas.getBoundingClientRect();
   if(!bounds.width||!bounds.height)return;
   const dpr=Math.min(devicePixelRatio||1,2);
@@ -1498,7 +1498,19 @@ function paint(now=performance.now()){
 const M=InductionModel, $=id=>document.getElementById(id);
 const canvas=$('magnetScene'), data=$('dataDock');
 const S={model:M.create(),free:false,auto:false,pause:false,done:false,token:0,
-  unread:0,result:'',pointer:null,keyboard:false,frame:0,manual:null,beforeDemo:null};
+  unread:0,result:'',pointer:null,keyboard:false,frame:0,manual:null,beforeDemo:null,pauseStarted:0,pausedDuration:0};
+const timing={aim:360,press:220,observe:1000,reading:1400,record:650,transition:650,analysis:950};
+function sceneTime(now=performance.now()){
+  // The coil's sampling and needle decay share the same active clock during a demonstration.
+  return S.auto?(S.pause?S.pauseStarted:now)-S.pausedDuration:now;
+}
+function setDemoPaused(paused){
+  if(S.pause===paused)return;
+  const now=performance.now();
+  if(paused){S.pauseStarted=now;window.labSoundBus?.stopAll?.();}
+  else S.pausedDuration+=now-S.pauseStarted;
+  S.pause=paused;sync();
+}
 const show=(id,visible)=>{$(id).hidden=!visible;};
 const motionName=motion=>motion==='in'?'插入':'拔出';
 const sideName=sign=>sign<0?'左偏':'右偏';
@@ -1507,8 +1519,8 @@ const fieldName=sign=>sign>0?'向上':'向下';
 function refresh(){
   if(S.frame)return;
   S.frame=requestAnimationFrame(now=>{
-    S.frame=0;paint(now);
-    if(S.model.circuit==='coil'&&now-S.model.pulseAt<385&&S.model.pulse)refresh();
+    S.frame=0;const time=sceneTime(now);paint(time);
+    if(!S.pause&&S.model.circuit==='coil'&&time-S.model.pulseAt<385&&S.model.pulse)refresh();
   });
 }
 function feedback(message='',warn=false){
@@ -1621,7 +1633,7 @@ function motionStart(){
   feedback();sync();return true;
 }
 function motionMove(position){
-  if(!M.move(S.model,position,performance.now()))return false;
+  if(!M.move(S.model,position,sceneTime()))return false;
   updatePosition();refresh();return true;
 }
 function motionFinish(cancelled=false){
@@ -1638,7 +1650,7 @@ function record(){
     return feedback('闯关中先记录 N 极插入和拔出，再比较 S 极。',true);
   if(m.records.some(r=>r.pole===d.pole&&r.motion===d.motion))
     return feedback('这一组已经记录，请更换磁极或改变插拔方向。',true);
-  if(!M.commit(m,performance.now()))return feedback('等松手后表针回到中心，再保存刚才的偏转。',true);
+  if(!M.commit(m,sceneTime()))return feedback('等松手后表针回到中心，再保存刚才的偏转。',true);
   S.result='';
   if(data.classList.contains('collapsed'))S.unread++;
   feedback();renderRecords();sync();window.labSoundBus?.play?.('success');return true;
@@ -1672,7 +1684,7 @@ function savedState(){
   return {model:cleanModel(),unread:S.unread,done:S.done,result:S.result,free:S.free};
 }
 function reset(saved=null){
-  S.token++;S.auto=false;S.pause=false;detachPointer();
+  S.token++;S.auto=false;S.pause=false;S.pauseStarted=0;S.pausedDuration=0;detachPointer();
   if(S.frame){cancelAnimationFrame(S.frame);S.frame=0;}
   S.model=M.create(S.free);S.result='';S.done=false;S.unread=0;
   if(saved)Object.assign(S,saved);
@@ -1746,18 +1758,22 @@ function cursorAt(x,y,press=false){
 async function clickDemo(id,fn,token){
   const button=$(id);button.scrollIntoView({block:'nearest'});
   const box=button.getBoundingClientRect(),cx=box.left+box.width/2,cy=box.top+box.height/2;
-  cursorAt(cx,cy);await wait(145,token);
-  cursorAt(cx,cy,true);await wait(90,token);
+  cursorAt(cx,cy);await wait(timing.aim,token);
+  cursorAt(cx,cy,true);await wait(timing.press,token);
   if(!fn())throw new Error('DEMO_ACTION_REJECTED '+id);
   $('autoCursor').hidden=true;
 }
 async function dragDemo(to,token){
   canvas.scrollIntoView({block:'center'});
+  const from=S.model.position, start=canvas.getBoundingClientRect();
+  const x=start.left+geom.coil.x*start.width/W, y=start.top+yMagnet(from)*start.height/H;
+  cursorAt(x,y);await wait(timing.aim,token);await wait(timing.observe,token);
+  cursorAt(x,y,true);await wait(timing.press,token);
   if(!motionStart())throw new Error('DEMO_DRAG_REJECTED');
-  const from=S.model.position;
   for(let i=0;i<=16;i++){
     const next=from+(to-from)*i/16,box=canvas.getBoundingClientRect();
     cursorAt(box.left+geom.coil.x*box.width/W,box.top+yMagnet(next)*box.height/H,true);
+    // Motion-induced current depends on sampling cadence, so leave the drag intervals intact.
     motionMove(next);await wait(45,token);
   }
   if(!motionFinish())throw new Error('DEMO_EVIDENCE_MISSING');
@@ -1769,19 +1785,30 @@ async function autoDemo(){
   S.beforeDemo=savedState();reset();S.auto=true;sync();
   const token=S.token;
   try{
-    await clickDemo('calSwitch',calibrate,token);await wait(520,token);
-    await clickDemo('calSwitch',calibrate,token);
-    await clickDemo('calRight',()=>selectCalibration(1),token);
-    await clickDemo('calSwitch',calibrate,token);await wait(520,token);
-    await clickDemo('calSwitch',calibrate,token);await clickDemo('enterCoil',enterCoil,token);
+    for(const direction of [-1,1]){
+      if(direction===1)await clickDemo('calRight',()=>selectCalibration(direction),token);
+      await clickDemo('calSwitch',calibrate,token);
+      canvas.scrollIntoView({block:'center'});
+      await wait(timing.observe,token);
+      await clickDemo('calSwitch',calibrate,token);
+    }
+    await clickDemo('enterCoil',enterCoil,token);await wait(timing.transition,token);
     await clickDemo('leadLeft',()=>lead(0),token);await clickDemo('leadRight',()=>lead(1),token);
+    await wait(timing.transition,token);
     for(let i=0;i<4;i++){
-      if(i===2)await clickDemo('flipMagnet',flip,token);
-      await dragDemo(i%2===0?1:0,token);await wait(400,token);
+      if(i===2){
+        await wait(timing.transition,token);await clickDemo('flipMagnet',flip,token);
+      }
+      await dragDemo(i%2===0?1:0,token);
+      $('observation').closest('.readings').scrollIntoView({block:'nearest'});
+      // The saved observation remains visible while the actual needle returns to zero.
+      await wait(timing.reading,token);
       const count=S.model.records.length;
       await clickDemo('recordBtn',record,token);
       if(S.model.records.length!==count+1)throw new Error('AUTO_RECORD_NOT_PERSISTED');
+      await wait(timing.record,token);
     }
+    await wait(timing.transition,token);await wait(timing.analysis,token);
     await clickDemo('analysisBtn',analysis,token);
   }catch(error){
     if(error.message!=='DEMO_CANCELLED'){
@@ -1797,15 +1824,15 @@ async function autoDemo(){
   }
 }
 $('autoDemoBtn').onclick=autoDemo;
-$('resetBtn').onclick=()=>{if(S.auto){S.pause=!S.pause;sync();}else reset();};
-document.addEventListener('visibilitychange',()=>{if(document.hidden&&S.auto){S.pause=true;sync();}});
+$('resetBtn').onclick=()=>{if(S.auto)setDemoPaused(!S.pause);else reset();};
+document.addEventListener('visibilitychange',()=>{if(document.hidden&&S.auto)setDemoPaused(true);});
 for(const _ of steps){const dot=document.createElement('span');dot.className='dot';$('dots').append(dot);}
 new ResizeObserver(refresh).observe(canvas);
 globalThis.inductionLab=Object.freeze({
   snapshot:()=>({pole:S.model.pole,position:S.model.position,circuit:S.model.circuit,
     calibrationOn:S.model.calibrationOn,incoming:S.model.incoming,seen:[...S.model.seen],
     leads:[...S.model.leads],draft:structuredClone(S.model.draft),records:structuredClone(S.model.records),dragging:Boolean(S.model.drag),
-    needle:M.needle(S.model,performance.now()),free:S.free,auto:S.auto,pause:S.pause,done:S.done,result:S.result}),
+    needle:M.needle(S.model,sceneTime()),free:S.free,auto:S.auto,pause:S.pause,done:S.done,result:S.result}),
   geometry:()=>({width:W,height:H,magnetX:geom.coil.x,magnetY:yMagnet(S.model.position),stroke:116})
 });
 reset();

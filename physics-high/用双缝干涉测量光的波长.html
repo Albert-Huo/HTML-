@@ -1452,6 +1452,9 @@ function toggleFree(){
   if(lab.free){const previous=lab.manual;lab.manual=null;reset();restore(previous);}
   else{lab.manual=snapshot();lab.free=true;reset();}
 }
+const AUTO_DEMO_TIMING=Object.freeze({
+  aim:360,press:220,drag:820,observe:1000,read:1400,record:650,transition:650,analysis:950
+});
 async function sleep(ms,token){
   let elapsed=0;
   while(elapsed<ms){
@@ -1469,23 +1472,35 @@ function demonstrator(token){
   return {
     async press(id,fn){
       const el=$(id);el.scrollIntoView({block:'nearest'});
-      cursorAt(el);await sleep(135,token);
-      $('autoCursor').classList.add('press');await sleep(90,token);
+      cursorAt(el);await sleep(AUTO_DEMO_TIMING.aim,token);
+      $('autoCursor').classList.add('press');await sleep(AUTO_DEMO_TIMING.press,token);
       const ok=fn();$('autoCursor').classList.remove('press');$('autoCursor').hidden=true;
       if(ok===false)throw new Error('DEMO_OPERATION_REJECTED '+id);
     },
     async move(id,start,end,setter){
       const el=$(id);el.scrollIntoView({block:'nearest'});
-      for(let i=1;i<=12;i++){const f=i/12;cursorAt(el,.15+.7*f);setter(start+(end-start)*f);await sleep(32,token);}
+      const min=Number(el.min),max=Number(el.max);
+      for(let i=1;i<=12;i++){
+        await sleep(AUTO_DEMO_TIMING.drag/12,token);
+        const value=start+(end-start)*i/12;
+        cursorAt(el,(value-min)/(max-min));setter(value);
+      }
       $('autoCursor').hidden=true;
     },
-    async wait(ms){await sleep(ms,token);},
+    async observe(id,ms){
+      $(id).scrollIntoView({block:'center'});
+      await sleep(ms,token);
+    },
     async record(){
       const counts=lab.records.length;
       await this.press('recordBtn',specification.record);
       if(lab.records.length!==counts+1)throw new Error('AUTO_RECORD_NOT_PERSISTED');
+      await sleep(AUTO_DEMO_TIMING.record,token);
     },
-    async analyze(){await this.press('analysisBtn',analysis);}
+    async analyze(){
+      await sleep(AUTO_DEMO_TIMING.analysis,token);
+      await this.press('analysisBtn',analysis);
+    }
   };
 }
 async function autoDemo(){
@@ -1713,12 +1728,17 @@ async function demo(demo){
   await demo.press('lampSwitch',()=>change('light',true));
   for(let i=0;i<groups.length;i++){
     const group=groups[i];
-    if(i>0)await demo.press('nextGroup',next);
+    if(i>0){
+      await demo.press('nextGroup',next);
+      await demo.observe('railScene',AUTO_DEMO_TIMING.transition);
+    }
     if(i===1)await demo.press('plate',()=>change('d',group.d));
     if(i===2)await demo.press('filter',()=>change('filter',group.filter));
+    await demo.observe('fringeScope',AUTO_DEMO_TIMING.observe);
     const spacing=M.spacing(S().optics);
     for(const [point,order,which] of [['captureFirst',-2,'a'],['captureSecond',3,'b']]){
       await demo.move('wheel',S().position,M.center+spacing*order,wheel);
+      await demo.observe('headReading',AUTO_DEMO_TIMING.read);
       await demo.press(point,()=>capture(which));
     }
     await demo.press('spaces',()=>{S().intervals='5';render();return true;});

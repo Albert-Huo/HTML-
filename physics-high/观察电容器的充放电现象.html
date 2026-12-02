@@ -1262,9 +1262,9 @@
   const stage=$('#stage'), canvas=$('#labCanvas'), ctx=canvas.getContext('2d'), data=$('#dataDock');
   const card=$('#taskCard'), controls=$('#controlDock');
   const records=$('#recordBody'), trend=$('#trendCanvas'), trendCtx=trend.getContext('2d');
-  const UI={free:false,auto:false,paused:false,token:0,unread:0,frame:0,last:0,toast:0,check:0};
+  const UI={free:false,auto:false,paused:false,observeHold:false,token:0,unread:0,frame:0,last:0,toast:0,check:0};
   let lab=M.create(), saved=null, freeStart=null, scale=1, originX=0, originY=0;
-  const timing={aim:360,press:220,observation:780,record:420,transition:460};
+  const timing={aim:360,press:220,observation:780,readout:1400,record:650,betweenPositions:880,finalOpen:620,analysisHold:330};
   const tasks=[
     {title:'拨到 1，观察电容器充电',hint:'观察电流表先向正侧偏转、后回零，电压上升后记录。'},
     {title:'拨到中位，观察断开后的读数',hint:'等约一秒，比较电压和电流，再保存这段读数。'},
@@ -1482,14 +1482,14 @@
     sync();openPanel(true);$('#doneMask').style.display='flex';window.labSoundBus?.play?.('complete');return true;
   }
   function reset(){
-    UI.token++;UI.auto=false;UI.paused=false;UI.unread=0;
+    UI.token++;UI.auto=false;UI.paused=false;UI.observeHold=false;UI.unread=0;
     lab=UI.free&&freeStart?structuredClone(freeStart):M.create();UI.last=0;
     $('#doneMask').style.display='none';$('#autoCursor').hidden=true;
     openPanel(false);renderRecords();sync();draw();
   }
   function frame(now){
     const dt=UI.last?Math.min(.1,(now-UI.last)/1000):0;UI.last=now;
-    if(!UI.paused&&!document.hidden)M.tick(lab,dt);
+    if(!UI.paused&&!UI.observeHold&&!document.hidden)M.tick(lab,dt);
     $('#recordBtn').disabled=UI.auto||!M.ready(lab,UI.free);
     draw();trace();UI.frame=requestAnimationFrame(frame);
   }
@@ -1510,6 +1510,13 @@
     const ok=action();cursor.classList.remove('press');
     if(!ok)throw new Error('AUTO_ACTION_REJECTED');
   }
+  async function holdDemoObservation(ms,token){
+    // Keep the displayed readings and the circuit clock aligned during a teaching pause.
+    $('#autoCursor').hidden=true;
+    UI.observeHold=true;
+    try{await wait(ms,token);}
+    finally{if(token===UI.token)UI.observeHold=false;}
+  }
   async function demo(){
     if(UI.auto){reset();return;}
     if(UI.free)return;
@@ -1517,15 +1524,20 @@
     try{
       for(const p of ['charge','open','discharge']){
         await demoAction($('[data-rc-position="'+p+'"]'),()=>position(p),token);
+        $('#autoCursor').hidden=true;
+        $('#rcTrend').scrollIntoView({block:'center'});
         await wait(timing.observation,token);
         while(!M.ready(lab,false))await wait(100,token);
+        await holdDemoObservation(timing.readout,token);
         const count=lab.records.length;
         await demoAction($('#recordBtn'),record,token);
         if(lab.records.length!==count+1)throw new Error('AUTO_RECORD_NOT_PERSISTED');
-        await wait(timing.record+timing.transition,token);
+        await holdDemoObservation(timing.record,token);
+        await wait(timing.betweenPositions,token);
       }
       await demoAction($('[data-rc-position="open"]'),()=>position('open'),token);
-      await wait(620,token);await demoAction($('#analysisBtn'),conclude,token);
+      await wait(timing.finalOpen,token);await holdDemoObservation(timing.analysisHold,token);
+      await demoAction($('#analysisBtn'),conclude,token);
     }catch(error){
       if(error.message!=='AUTO_CANCELLED'){console.error('电容器实验演示',error);notify('演示中断，请重试。',true);}
     }finally{

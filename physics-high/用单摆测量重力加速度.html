@@ -1423,6 +1423,7 @@ body #app #stage #playfield{position:relative;inset:auto}
       !run.angle0?'在正面小角度拨球；在平衡位置按下秒表。':
       !run.watch?(near?direction(near.direction)+'经过平衡位置 · 可以按表':'在一次经过中央虚线时按表，该次记 0。'):
       available?direction(near.direction)+'经过平衡位置 · 可以停表':
+      S.demo&&S.drive?.speed>1?'演示快进中段。停表仍按模拟时间计时，最后几次恢复实速。':
       S.fast?'仿真钟加速，接近第 30 次会恢复实速。':
       '起始方向 '+direction(run.watch.start.direction)+' · 同向过点计一次，满 30 次后停表。';
     $('startWatch').classList.toggle('ready',Boolean(near&&!run.watch));
@@ -1580,6 +1581,9 @@ body #app #stage #playfield{position:relative;inset:auto}
     if(S.run.angle0){renderWatch();draw();}
     S.frame=requestAnimationFrame(frame);
   }
+  const AUTO_DEMO_TIMING=Object.freeze({
+    aim:360,press:220,observe:1000,read:1400,record:650,transition:650,analysis:950
+  });
   async function wait(ms,token){
     let left=ms;
     while(left>0){
@@ -1593,7 +1597,8 @@ body #app #stage #playfield{position:relative;inset:auto}
     el.scrollIntoView({block:'nearest'});
     const r=el.getBoundingClientRect();cursor.hidden=false;
     cursor.style.left=(r.left+r.width/2)+'px';cursor.style.top=(r.top+r.height/2)+'px';
-    await wait(175,token);cursor.classList.add('press');await wait(120,token);
+    await wait(AUTO_DEMO_TIMING.aim,token);
+    cursor.classList.add('press');await wait(AUTO_DEMO_TIMING.press,token);
     const ok=action();cursor.classList.remove('press');cursor.hidden=true;
     if(!ok)throw Error(id+' rejected');
   }
@@ -1610,16 +1615,29 @@ body #app #stage #playfield{position:relative;inset:auto}
       for(let i=0;i<3;i++){
         const length=lengths[i],T=M.period(length);
         await press('alignRuler',align,token);
+        $('rulerZooms').scrollIntoView({block:'center'});
+        await wait(AUTO_DEMO_TIMING.read,token);
         $('topInput').value=length-M.radius;$('bottomInput').value=length+M.radius;
         await press('confirmLength',measure,token);
         await press('releaseRight',()=>release(4),token);
-        await drive(T/4,2,token);await press('startWatch',startWatch,token);
-        await drive(T*28.25,18,token);await drive(T*30.25,3,token);
+        await wait(AUTO_DEMO_TIMING.observe,token);
+        await drive(T/4,1,token);await press('startWatch',startWatch,token);
+        await drive(T*2.25,1,token);
+        await drive(T*27.25,12,token);
+        await drive(T*30.25,1,token);
         await press('stopWatch',stopWatch,token);
+        $('stopwatchReadout').scrollIntoView({block:'center'});
+        await wait(AUTO_DEMO_TIMING.read,token);
+        const before=S.records.length;
         $('cycleInput').value=30;await press('recordBtn',record,token);
-        if(i<2)await press('nextLength',nextTrial,token);
+        if(S.records.length!==before+1)throw Error('AUTO_RECORD_NOT_PERSISTED');
+        await wait(AUTO_DEMO_TIMING.record,token);
+        if(i<2){
+          await press('nextLength',nextTrial,token);
+          await wait(AUTO_DEMO_TIMING.transition,token);
+        }
       }
-      await wait(350,token);await press('analysisBtn',finish,token);
+      await wait(AUTO_DEMO_TIMING.analysis,token);await press('analysisBtn',finish,token);
     }catch(error){
       if(error.message!=='cancel'){console.error(error);feedback('演示中断，可退出后重试。','error');}
     }finally{
