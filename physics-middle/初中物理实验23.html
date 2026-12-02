@@ -2929,7 +2929,7 @@ body #app .toolbar button:disabled{
             };
           }
           if(ap.lastScenario === 'equal_straight'){
-            if(!ap.cartSettled || !ap.sameLine){
+            if(!lab23CartObservationReady(ap, 'equal_straight')){
               showToast('请让小车回到同一直线并保持静止'); return null;
             }
             return {
@@ -2941,7 +2941,10 @@ body #app .toolbar button:disabled{
             };
           }
           if(ap.lastScenario === 'equal_offline'){
-            if(!ap.twistObserved || !ap.cartSettled){ showToast('请拖动车身扭转后释放，并等待小车转回稳定'); return null; }
+            if(!lab23CartObservationReady(ap, 'equal_offline')){
+              showToast('请拖动车身扭转后释放，并等待小车转回稳定');
+              return null;
+            }
             return {
               c1:String(ap.leftCount),
               c2:String(ap.rightCount),
@@ -4003,6 +4006,11 @@ body #app .toolbar button:disabled{
         setStatus(ap.lastObserved);
       }
       updatePills();
+    }
+
+    function lab23CartObservationReady(ap, scenario){
+      return ap.lastScenario === scenario && ap.cartSettled &&
+        (scenario === 'equal_offline' ? ap.twistObserved : ap.sameLine);
     }
 
     function draw15(ctx,W,H){
@@ -5637,9 +5645,11 @@ body #app .toolbar button:disabled{
         return;
       }
       /* codex-physics-mode-source:loop-pause:end */
-      const dt = state.lastTs ? (ts - state.lastTs) : 16;
+      const elapsed = state.lastTs ? clamp(ts - state.lastTs, 0, 100) : 16;
       state.lastTs = ts;
-      updateDynamic(dt);
+      // Bound integration steps to keep the rebound numerically stable.
+      const steps = Math.ceil(elapsed / 20);
+      for(let step = 0; step < steps; step++) updateDynamic(elapsed / steps);
       drawScene();
       state.rafId = requestAnimationFrame(loop);
     }
@@ -5881,6 +5891,15 @@ body #app .toolbar button:disabled{
         ensure();
       };
       /* codex-physics-mode-source:local-wait:end */
+      const waitForLab23Cart = async (scenario)=>{
+        const activeNow = ()=>codexModeController?.now() ?? performance.now();
+        const deadline = activeNow() + 10000;
+        const ready = ()=>lab23CartObservationReady(state.apparatus, scenario);
+        while(!ready() && activeNow() < deadline){
+          await wait(60);
+        }
+        if(!ready()) throw new Error(`lab23-cart-not-settled:${scenario}`);
+      };
       const doA = async (id, ms=950)=>{ performAction(id, false); updatePills(); await /* codex-physics-mode-source:phase-action-motion */ wait(ms, 'actionMotion'); };
       const doR = async (ms=850)=>{
         const before = state.records.length;
@@ -5949,8 +5968,9 @@ body #app .toolbar button:disabled{
           const sp = stagePointToScene(pt.x, pt.y);
           applyLab23CartDragAtScenePoint(sp.x, sp.y);
         });
+        ensure();
         releaseLab23CartTwist();
-        await wait(2280);
+        await waitForLab23Cart('equal_offline');
       };
       const demoLab15Scrape = async ()=>{
         const g = getLab15Layout();
@@ -6095,6 +6115,7 @@ body #app .toolbar button:disabled{
           await doStep(1, '步骤2：两侧钩码质量相等');
           await demoLab23DragWeight('m3', 'reserve');
           await wait(1120);
+          await waitForLab23Cart('equal_straight');
           await doR();
           await doStep(2, '步骤3：扭转小车后释放');
           await demoLab23TwistCart();

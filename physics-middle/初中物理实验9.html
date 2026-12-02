@@ -2541,6 +2541,7 @@ const RODS = [
   { key:'iron', label:'铁棒', speed:1.25, threshold:80, heatEl: null, stickEl: null, resultEl: null },
   { key:'glass', label:'玻璃棒', speed:0.65, threshold:80, heatEl: null, stickEl: null, resultEl: null }
 ];
+const HEAT_RATE_PER_SECOND = 0.38 * 60;
 
 const TASKS = [
   {
@@ -2572,6 +2573,7 @@ const state = {
   autoPaused: false,
   draggingId: '',
   rafId: 0,
+  heatFrameAt: 0,
   timers: new Set(),
   successCooldown: false,
   warningStep: -1,
@@ -2799,6 +2801,7 @@ function recordRodDrop(rod){
 
 function setHeating(on){
   if(state.completed || state.awaitingQuiz) on = false;
+  if(on && !state.heating) state.heatFrameAt = performance.now();
   state.heating = !!on;
   heaterBtn.classList.toggle('active', state.heating);
   if(state.heating){
@@ -2809,11 +2812,14 @@ function setHeating(on){
 
 function tickHeat(){
   if(state.rafId) cancelAnimationFrame(state.rafId);
-  const loop = () => {
+  state.heatFrameAt = performance.now();
+  const loop = (now) => {
     if(!state.heating){
       state.rafId = 0;
       return;
     }
+    const elapsed = Math.min(100, Math.max(0, now - state.heatFrameAt)) / 1000;
+    state.heatFrameAt = now;
     if(state.autoPlaying && state.autoPaused){
       state.rafId = requestAnimationFrame(loop);
       return;
@@ -2821,7 +2827,7 @@ function tickHeat(){
     let changed = false;
     for(const rod of RODS){
       if(state.progress[rod.key] < 100){
-        state.progress[rod.key] = Math.min(100, state.progress[rod.key] + rod.speed * 0.38);
+        state.progress[rod.key] = Math.min(100, state.progress[rod.key] + rod.speed * HEAT_RATE_PER_SECOND * elapsed);
         rod.heatEl.style.width = `${state.progress[rod.key]}%`;
         changed = true;
       }
@@ -3431,6 +3437,7 @@ function stopAutoDemo(byUser = false){
 function toggleAutoPause(){
   if(!state.autoPlaying) return;
   state.autoPaused = !state.autoPaused;
+  state.heatFrameAt = performance.now();
   stage.classList.toggle('lab-demo-paused', state.autoPaused);
   updateModeHud();
   refreshInterface();
