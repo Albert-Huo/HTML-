@@ -1670,11 +1670,12 @@
       // Truth only grades the instrument reading; all subsequent analysis uses mm below.
       const suspect=Math.abs(mm-expected)>.200001;
       if(suspect&&state.mode==='guided') return fail('请在放大尺面上再核对端点，按1 mm分度估读');
+      const isNew=run.measurement.readings[index]===null;
       const proposed=run.measurement.readings.slice();proposed[index]=mm;
       for(let i=1;i<proposed.length;i++) if(proposed[i]!==null&&proposed[i-1]!==null&&proposed[i]<=proposed[i-1]) return fail('位置读数应严格递增');
       const known=proposed.filter(value=>value!==null);
       if(known.some((value,i)=>i&&value<=known[i-1])) return fail('位置读数应随计数点序号严格递增');
-      run.measurement.readings=proposed;invalidate(run);return ok({suspect});
+      run.measurement.readings=proposed;invalidate(run);return ok({suspect,isNew});
     }
     function checkSpeed(id,speed,index){
       const run=findRun(id);
@@ -1729,7 +1730,7 @@
   let lab=CartSpeedLab.createLab(),freeEntry=null,resetRecovery=null;
   const stage=$('#stage'),rig=$('#rigSvg'),tape=$('#tapeSvg'),zoom=$('#zoomSvg'),graph=$('#graphSvg');
   const data=$('#dataDock');
-  const ui={runId:null,measure:{},point:0,unread:0,auto:false,paused:false,token:0,acting:false,
+  const ui={runId:null,measure:{},point:0,unreadItems:[],auto:false,paused:false,token:0,acting:false,
     drag:null,controlKey:'',dataKey:'',paperKey:'',rigKey:'',quizKey:'',quiz:0,answers:{},warning:false,previousStep:0,doneDismissed:false,wasComplete:false};
   const COLORS=['#71d5ff','#ffd166','#caafff','#7fe1b3','#ff9e9e','#ddd'];
   const clamp=(value,min,max)=>Math.max(min,Math.min(max,value));
@@ -1773,11 +1774,17 @@
     if(result&&!result.ok){notify(result.reason,true);render();return result;}
     ui.warning=false;
     if(method==='saveTape'){
-      if(data.classList.contains('collapsed'))ui.unread++;
+      if(data.classList.contains('collapsed'))ui.unreadItems.push({runId:result.run.id,point:null});
       ui.runId=result.run.id;ui.point=0;ui.quiz=0;ui.answers={};
       notify(result.run.label+'已保存（'+Math.round(result.run.mass*1000)+' g）');
     }
-    if(method==='recordReading'){if(data.classList.contains('collapsed'))ui.unread++;ui.quiz=0;ui.answers={};}
+    if(method==='configureMeasurement'){
+      ui.unreadItems=ui.unreadItems.filter(item=>item.runId!==args[0]||item.point===null);
+    }
+    if(method==='recordReading'){
+      if(result.isNew&&data.classList.contains('collapsed'))ui.unreadItems.push({runId:args[0],point:args[1]});
+      ui.quiz=0;ui.answers={};
+    }
     if(method==='saveTape'||method==='recordReading')window.labSoundBus?.play('record');
     render();return result;
   }
@@ -1907,15 +1914,19 @@
     const mobile=stage.clientWidth<=720;
     data.classList.toggle('collapsed',!open);
     data.classList.toggle('mobile-sheet',mobile);
-    if(open){ui.unread=0;renderBadge();}
+    if(open){ui.unreadItems=[];renderBadge();}
     $('#dataTab').classList.toggle('active',open);
     $('#dataTab').setAttribute('aria-expanded',String(open));
     $('#dataToggleBtn').textContent=open?'收起':'展开';
     $('#mobileTabs').classList.toggle('attached',mobile&&open);
   }
   function renderBadge(){
-    $('#unreadBadge').textContent=String(ui.unread);$('#unreadBadge').hidden=!ui.unread;
-    $('#dataTabBadge').textContent=String(ui.unread);$('#dataTabBadge').hidden=!ui.unread;
+    const unread=ui.unreadItems.length;
+    for(const id of ['unreadBadge','dataTabBadge']){
+      const badge=$('#'+id);
+      badge.textContent=String(unread);
+      badge.hidden=unread===0;
+    }
   }
   function renderControl(s){
     const run=selected(s),m=run&&measurement(run),phase=s.motion?'moving':s.currentRun?'caught':s.stable?'stable':s.power?'warming':'off';
@@ -2178,7 +2189,7 @@
   function reset(mode=lab.getState().mode){
     freeEntry=null;
     ui.token++;ui.auto=false;ui.paused=false;lab.reset(mode);
-    Object.assign(ui,{runId:null,measure:{},point:0,unread:0,controlKey:'',dataKey:'',paperKey:'',rigKey:'',quizKey:'',quiz:0,answers:{},warning:false,previousStep:0,drag:null,doneDismissed:false,wasComplete:false});
+    Object.assign(ui,{runId:null,measure:{},point:0,unreadItems:[],controlKey:'',dataKey:'',paperKey:'',rigKey:'',quizKey:'',quiz:0,answers:{},warning:false,previousStep:0,drag:null,doneDismissed:false,wasComplete:false});
     $('#readingInput').value='';$('#speedInput').value='';$('#speedForm').dataset.key='';
     $('#doneMask').style.display='none';clearPanelPositions();openDataPanel(false);render();
   }
@@ -2187,7 +2198,7 @@
     // A visible operator catch is an external stopping event, independent of power.
     lab.abort();reset('guided');$('#demoCursor').hidden=true;$('#demoCursor').classList.remove('pulse');render();
   }
-  const viewKeys=['runId','measure','point','unread','quiz','answers','warning','previousStep','doneDismissed','wasComplete'];
+  const viewKeys=['runId','measure','point','unreadItems','quiz','answers','warning','previousStep','doneDismissed','wasComplete'];
   function saveView(){return JSON.parse(JSON.stringify(Object.fromEntries(viewKeys.map(key=>[key,ui[key]]))));}
   function restoreView(view){
     Object.assign(ui,JSON.parse(JSON.stringify(view)),{drag:null,controlKey:'',dataKey:'',paperKey:'',rigKey:'',quizKey:''});
@@ -2352,7 +2363,7 @@
   });});
   document.addEventListener('visibilitychange',()=>{previous=performance.now();});
   window.addEventListener('pagehide',()=>{if(ui.auto)cancelAuto();else lab.abort();});
-  window.CartLabReview={snapshot:()=>({model:lab.getState(),view:JSON.parse(JSON.stringify({runId:ui.runId,point:ui.point,measure:ui.measure,auto:ui.auto,paused:ui.paused,unread:ui.unread,quiz:ui.quiz}))}),geometry:()=>geometry(lab.getState())};
+  window.CartLabReview={snapshot:()=>({model:lab.getState(),view:JSON.parse(JSON.stringify({runId:ui.runId,point:ui.point,measure:ui.measure,auto:ui.auto,paused:ui.paused,unread:ui.unreadItems.length,quiz:ui.quiz}))}),geometry:()=>geometry(lab.getState())};
   openDataPanel(false);render();requestAnimationFrame(frame);
 })();
 

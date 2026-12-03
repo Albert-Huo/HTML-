@@ -1470,7 +1470,7 @@
  const stage=$('#stage'),rig=$('#rigSvg'),zoom=$('#zoomSvg'),graph=$('#graphSvg'),data=$('#dataDock');
  const springName=k=>'弹簧 '+({20:'A',15:'B',30:'C'}[k]);
  let lab=HookeLab.createLab(),freeEntry=null,freeHistory=[];
- const ui={auto:false,paused:false,acting:false,token:0,drag:null,unread:0,warning:false,previousStep:0,doneDismissed:false,wasComplete:false,quiz:0,answers:{},rigKey:'',zoomKey:'',controlKey:'',dataKey:'',graphKey:'',quizKey:'',error:null};
+ const ui={auto:false,paused:false,acting:false,token:0,drag:null,unreadRecords:[],warning:false,previousStep:0,doneDismissed:false,wasComplete:false,quiz:0,answers:{},rigKey:'',zoomKey:'',controlKey:'',dataKey:'',graphKey:'',quizKey:'',error:null};
  const timing={press:220,panel:180,aim:360,drag:820,observe:1000,reading:1400,record:650,transition:650,conclusion:950};
  const texts=[
   ['对齐毫米尺，读取弹簧的空载原长。','拖动尺零位到固定挂点；蓝线对准弹簧下端，再填写读数。'],
@@ -1496,8 +1496,13 @@
   if(result&&!result.ok){notify(result.reason,true);render();return result;}
   if(['record','checkCalculation','analyze','finish'].includes(method))ui.warning=false;
   if(method==='record'){
-   if(data.classList.contains('collapsed'))ui.unread++;
+   if(data.classList.contains('collapsed'))ui.unreadRecords.push({id:result.record.id,groupId:result.record.groupId});
    ui.quiz=0;ui.answers={};$('#readingInput').value='';$('#extensionInput').value='';$('#forceInput').value='';window.labSoundBus?.play('record');
+  }
+  if(method==='deleteRecord')ui.unreadRecords=ui.unreadRecords.filter(record=>record.id!==args[0]);
+  if(method==='clearGroup'){
+   const groupId=lab.getState().groupId;
+   ui.unreadRecords=ui.unreadRecords.filter(record=>record.groupId!==groupId);
   }
   render();return result;
  }
@@ -1534,11 +1539,19 @@
    '<path d="M40 '+z.endY+'H143" stroke="#efb76a" stroke-width="3"/><circle cx="82" cy="'+z.endY+'" r="4" fill="#efb76a"/><text x="8" y="'+clamp(z.endY-10,13,161)+'" fill="#edc78e" font-size="12">弹簧下端</text>'+
    '<g data-tool="zoom-cursor" role="button" tabindex="0" aria-label="上下拖动局部放大读数线"><rect x="35" y="'+(z.cursorY-16)+'" width="248" height="32" fill="transparent"/><path d="M38 '+z.cursorY+'H279" stroke="#53cafa" stroke-width="2"/><path d="M280 '+(z.cursorY-8)+'l-9 8 9 8Z" fill="#53cafa"/></g>';
  }
- function renderBadge(){for(const id of ['unreadBadge','dataTabBadge']){$('#'+id).textContent=String(ui.unread);$('#'+id).hidden=!ui.unread;}}
+ function renderBadge(){
+  const unread=ui.unreadRecords.length;
+  const label=unread > 99 ? '99+' : String(unread);
+  for(const id of ['unreadBadge','dataTabBadge']){
+   const badge=$('#'+id);
+   badge.textContent=label;
+   badge.hidden=unread===0;
+  }
+ }
  function openDataPanel(open){
   const mobile=stage.clientWidth<=720;
   data.classList.toggle('collapsed',!open);data.classList.toggle('mobile-sheet',mobile);
-  if(open){ui.unread=0;renderBadge();}
+  if(open){ui.unreadRecords=[];renderBadge();}
   $('#dataTab').classList.toggle('active',open);$('#dataTab').setAttribute('aria-expanded',String(open));
   $('#dataToggleBtn').textContent=open?'收起':'展开';
   $('#mobileTabs').classList.toggle('attached',mobile&&open);
@@ -1650,7 +1663,7 @@
  $('#fineUp').onclick=()=>{if(allowed())act('moveCursor',clamp(lab.getState().cursorMm-.1,0,300));};$('#fineDown').onclick=()=>{if(allowed())act('moveCursor',clamp(lab.getState().cursorMm+.1,0,300));};
  $('#readingForm').addEventListener('submit',e=>{e.preventDefault();if(!allowed())return;const raw=$('#readingInput').value;if(!raw.trim()){notify('请先按尺面填写读数',true);return;}act('record',Number(raw));});
  $('#calculationForm').addEventListener('submit',e=>{e.preventDefault();if(!allowed())return;const x=$('#extensionInput').value,f=$('#forceInput').value;if(!x.trim()||!f.trim()){notify('请填写伸长量和弹力两个结果',true);return;}const result=act('checkCalculation',Number(x),Number(f));if(result.ok)notify('计算正确，继续逐一测量2、3、4码，后续自动计算。');});
- $('#controlContent').addEventListener('click',e=>{if(!allowed())return;const action=e.target.closest('[data-action]')?.dataset.action;if(action==='analyze'){const r=act('analyze');if(r.ok){ui.quiz=0;ui.quizKey='';render();}}if(action==='clear'){act('clearGroup');ui.quiz=0;ui.quizKey='';ui.unread=0;render();}});
+ $('#controlContent').addEventListener('click',e=>{if(!allowed())return;const action=e.target.closest('[data-action]')?.dataset.action;if(action==='analyze'){const r=act('analyze');if(r.ok){ui.quiz=0;ui.quizKey='';render();}}if(action==='clear'){act('clearGroup');ui.quiz=0;ui.quizKey='';render();}});
  $('#apparatusControls').addEventListener('change',e=>{if(!allowed())return;if(e.target.id==='springSelect'){act('setSpring',Number(e.target.value));ui.controlKey='';$('#readingInput').value='';render();}});
  $('#dataContent').addEventListener('click',e=>{const button=e.target.closest('[data-delete]');if(!button||!allowed())return;if(button.dataset.group!==lab.getState().groupId){notify('请先卸载并切回这根弹簧，再编辑该组记录');return;}act('deleteRecord',button.dataset.delete);ui.quiz=0;ui.quizKey='';render();});
  $('#quizRow').addEventListener('click',e=>{
@@ -1661,10 +1674,15 @@
  });
  $('#hintLamp').onclick=()=>{const open=$('#hintPop').classList.toggle('open');$('#hintLamp').setAttribute('aria-expanded',String(open));layout();};
  $('#dataToggleBtn').onclick=()=>openDataPanel(data.classList.contains('collapsed'));$('#dataTab').onclick=()=>openDataPanel(data.classList.contains('collapsed'));$('#dataSheetCloseBtn').onclick=()=>openDataPanel(false);$('#okBtn').onclick=()=>{ui.doneDismissed=true;render();};
- function clearUI(closePanels=true){ui.drag=null;Object.assign(ui,{unread:0,warning:false,previousStep:0,doneDismissed:false,wasComplete:false,quiz:0,answers:{},rigKey:'',zoomKey:'',controlKey:'',dataKey:'',graphKey:'',quizKey:'',error:null});$('#readingInput').value='';$('#extensionInput').value='';$('#forceInput').value='';$('#hintPop').classList.remove('open');$('#hintLamp').setAttribute('aria-expanded','false');$('#checkmark').classList.remove('active');clearTimeout(render.checkTimer);if(closePanels){openDataPanel(false);}}
+ function clearUI(closePanels=true){ui.drag=null;Object.assign(ui,{unreadRecords:[],warning:false,previousStep:0,doneDismissed:false,wasComplete:false,quiz:0,answers:{},rigKey:'',zoomKey:'',controlKey:'',dataKey:'',graphKey:'',quizKey:'',error:null});$('#readingInput').value='';$('#extensionInput').value='';$('#forceInput').value='';$('#hintPop').classList.remove('open');$('#hintLamp').setAttribute('aria-expanded','false');$('#checkmark').classList.remove('active');clearTimeout(render.checkTimer);if(closePanels){openDataPanel(false);}}
  function reset(){ui.token++;ui.auto=false;ui.paused=false;ui.acting=false;lab=HookeLab.createLab();freeEntry=null;freeHistory=[];clearUI();$('#demoCursor').hidden=true;$('#demoCursor').classList.remove('pulse');render();}
- function saveView(){return {unread:ui.unread,quiz:ui.quiz,answers:{...ui.answers},previousStep:ui.previousStep,doneDismissed:ui.doneDismissed,wasComplete:ui.wasComplete,warning:ui.warning};}
- function restoreView(view){clearUI(false);Object.assign(ui,JSON.parse(JSON.stringify(view)));render();}
+ function saveView(){return {unreadRecords:ui.unreadRecords.slice(),quiz:ui.quiz,answers:{...ui.answers},previousStep:ui.previousStep,doneDismissed:ui.doneDismissed,wasComplete:ui.wasComplete,warning:ui.warning};}
+ function restoreView(view){
+  clearUI(false);
+  Object.assign(ui,JSON.parse(JSON.stringify(view)));
+  if(!data.classList.contains('collapsed'))ui.unreadRecords=[];
+  render();
+ }
  $('#resetBtn').onclick=()=>{
   if(ui.auto){ui.paused=!ui.paused;if(ui.paused)window.labSoundBus?.stopAll?.();render();}
   else if(freeEntry){lab=freeEntry.baseline.fork('free');restoreView(freeEntry.view);}
@@ -1747,7 +1765,7 @@
  let resizeTimer=0;window.addEventListener('resize',()=>{clearTimeout(resizeTimer);resizeTimer=setTimeout(layout,80);});const apparatusLayoutObserver=new ResizeObserver(layout);apparatusLayoutObserver.observe($('#hud'));apparatusLayoutObserver.observe($('#hintPop'));
  document.addEventListener('visibilitychange',()=>{previous=performance.now();if(document.hidden&&ui.auto){ui.paused=true;render();}});
  window.addEventListener('pagehide',()=>{ui.token++;cancelAnimationFrame(raf);clearTimeout(resizeTimer);clearTimeout(notify.timer);clearTimeout(notify.flash);clearTimeout(render.checkTimer);});
- window.HookeLabReview=Object.freeze({snapshot:()=>({model:lab.getState(),view:JSON.parse(JSON.stringify({auto:ui.auto,paused:ui.paused,drag:ui.drag?{tool:ui.drag.tool,id:ui.drag.id}:null,unread:ui.unread,quiz:ui.quiz,error:ui.error,freeHistory}))}),geometry:()=>geometry(lab.getState()),zoomGeometry:()=>zoomGeometry(lab.getState())});
+ window.HookeLabReview=Object.freeze({snapshot:()=>({model:lab.getState(),view:JSON.parse(JSON.stringify({auto:ui.auto,paused:ui.paused,drag:ui.drag?{tool:ui.drag.tool,id:ui.drag.id}:null,unread:ui.unreadRecords.length,quiz:ui.quiz,error:ui.error,freeHistory}))}),geometry:()=>geometry(lab.getState()),zoomGeometry:()=>zoomGeometry(lab.getState())});
  openDataPanel(false);layout();requestAnimationFrame(frame);
 })();
 
