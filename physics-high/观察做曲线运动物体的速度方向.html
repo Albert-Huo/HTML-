@@ -1,0 +1,3385 @@
+<!DOCTYPE html>
+<html data-middle-task-layout="v1" lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=5" />
+  <title>观察做曲线运动物体的速度方向</title>
+  <script id="codex-theme-bootstrap">
+    (() => {
+      const themeKey = "xingnian.physics.theme";
+      let theme = "dark";
+      try {
+        const storedTheme = localStorage.getItem(themeKey);
+        if (storedTheme === "light" || storedTheme === "dark") theme = storedTheme;
+      } catch (error) {
+        console.warn("[theme-pilot] failed to read saved theme", error);
+      }
+      document.documentElement.dataset.theme = theme;
+    })();
+  </script>
+  <style>
+    :root{
+      --bg:#1a1a1a;
+      --ink:#ffffff;
+      --card-bg:rgba(255,255,255,0.08);
+      --panel-bg:rgba(15,15,15,0.55);
+      --line:rgba(255,255,255,0.12);
+      --accent:#3ddc97;
+      --warn:#ffb74d;
+      --error:#ff6b6b;
+      --drawer-collapsed-width:164px;
+      --drawer-stack-offset:26px;
+      --shell-tool-size:13px;
+      --shell-tool-ink:#d9e8f8;
+      --shell-tool-bg:rgba(255,255,255,.075);
+      --shell-title-size:20px;
+      --shell-title-ink:#9bd3ff;
+      --shell-copy-size:15px;
+      --shell-copy-ink:#e8f4ff;
+    }
+    *{ box-sizing:border-box; }
+    body{
+      margin:0;
+      padding:10px;
+      background:var(--bg);
+      color:var(--ink);
+      font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Arial,sans-serif;
+      display:flex;
+      flex-direction:column;
+      align-items:center;
+    }
+    #app{
+      width:100%;
+      max-width:980px;
+      display:flex;
+      flex-direction:column;
+      align-items:center;
+    }
+    #spectrum{
+      position:relative;
+      width:100%;
+      max-width:980px;
+      height:24px;
+      border-radius:10px;
+      overflow:hidden;
+      box-shadow:0 0 15px rgba(255,255,255,0.12);
+      margin:0 0 12px;
+      background:#050505;
+    }
+    #spectrum::before{
+      content:"";
+      position:absolute;
+      inset:0;
+      background-image:linear-gradient(90deg,#ff4c4c 0%,#ff9a3d 5.5%,#f7e94c 11%,#54e86d 17%,#40e0d0 24%,#4aa3ff 31%,#8757ff 38%,#ec5cff 44%,#ff4c4c 50%,#ff9a3d 55.5%,#f7e94c 61%,#54e86d 67%,#40e0d0 74%,#4aa3ff 81%,#8757ff 88%,#ec5cff 94%,#ff4c4c 100%);
+      background-size:200% 100%;
+      background-repeat:repeat;
+      filter:saturate(1.18) brightness(1.04);
+      opacity:.96;
+      animation:flowRainbow 8s linear infinite;
+    }
+    @keyframes flowRainbow{
+      0%{ background-position:0 0; }
+      100%{ background-position:-100% 0; }
+    }
+    .task-card{
+      width:100%;
+      max-width:980px;
+      background:var(--card-bg);
+      border:1px solid var(--line);
+      border-radius:12px;
+      padding:12px 14px;
+      backdrop-filter:blur(6px);
+      display:grid;
+      grid-template-columns:auto 1fr auto;
+      align-items:center;
+      gap:10px;
+      transition:opacity .2s, filter .2s;
+    }
+    .task-card.free-mode{
+      opacity:.42;
+      filter:grayscale(.86) saturate(.42);
+    }
+    .task-step{
+      background:rgba(255,255,255,0.15);
+      border-radius:8px;
+      padding:6px 10px;
+      font-weight:700;
+      white-space:nowrap;
+    }
+    .task-hint{ font-size:12px; color:#ffd54f; opacity:.95; }
+    .progress-dots{ display:flex; gap:6px; }
+    .dot{
+      width:10px;
+      height:10px;
+      border-radius:50%;
+      background:rgba(255,255,255,0.26);
+      outline:2px solid rgba(255,255,255,0.12);
+    }
+    .dot.active{ background:var(--warn); }
+    .dot.done{ background:var(--accent); outline-color:rgba(61,220,151,0.5); }
+    .quiz-card{
+      width:100%;
+      max-width:980px;
+      min-height:64px;
+      margin-top:10px;
+      padding:12px 14px;
+      border:1px solid rgba(255,255,255,.12);
+      border-radius:12px;
+      background:rgba(255,255,255,.055);
+      color:#dce9f8;
+    }
+    .quiz-card[hidden]{ display:none !important; }
+    .quiz-prompt{
+      display:flex;
+      align-items:center;
+      gap:10px;
+      min-height:38px;
+      font-size:15px;
+      line-height:1.55;
+    }
+    .quiz-row{
+      display:grid;
+      grid-template-columns:repeat(3,minmax(0,1fr));
+      gap:10px;
+      margin-top:10px;
+    }
+    .quiz-row:empty{ display:none; }
+    .quiz-row button{
+      min-height:46px;
+      padding:10px 12px;
+      border:1px solid rgba(255,255,255,.14);
+      border-radius:9px;
+      background:rgba(255,255,255,.07);
+      color:#f3f8ff;
+      font-size:14px;
+      line-height:1.45;
+      font-weight:800;
+    }
+    #stage{
+      width:100%;
+      max-width:980px;
+      height:66vh;
+      max-height:660px;
+      min-height:500px;
+      margin-top:10px;
+      position:relative;
+      overflow:hidden;
+      border-radius:12px;
+      background:#0b0f14;
+      box-shadow:0 8px 24px rgba(0,0,0,0.35);
+      border:1px solid rgba(255,255,255,0.08);
+      touch-action:none;
+      background-image:
+        radial-gradient(circle at 70% 25%, rgba(255,255,255,0.05), transparent 38%),
+        radial-gradient(circle at 25% 75%, rgba(0,255,255,0.05), transparent 44%);
+    }
+    .hud{
+      position:absolute;
+      left:10px;
+      top:10px;
+      z-index:20;
+      display:flex;
+      gap:8px;
+      flex-wrap:wrap;
+      align-items:center;
+      padding:6px 8px;
+      border-radius:10px;
+      border:1px solid var(--line);
+      background:var(--panel-bg);
+      font-size:12px;
+    }
+    .tag{
+      border:1px solid rgba(255,255,255,.26);
+      border-radius:999px;
+      padding:3px 9px;
+      font-weight:700;
+      color:#dce9ff;
+      background:rgba(255,255,255,.06);
+    }
+    .mode-strip{
+      border-color:rgba(61,220,151,.58);
+      color:#effff7;
+      box-shadow:0 0 12px rgba(61,220,151,.14);
+    }
+    .lab-area{
+      position:absolute;
+      inset:54px 10px 10px;
+      border-radius:10px;
+      border:1px solid rgba(255,255,255,.08);
+      background:rgba(5,10,16,.82);
+      overflow:hidden;
+    }
+    .playfield{
+      position:absolute;
+      inset:0;
+      z-index:1;
+    }
+    .node{
+      position:absolute;
+      left:0;
+      top:0;
+      width:86px;
+      height:86px;
+      border-radius:50%;
+      border:1px solid rgba(255,255,255,0.28);
+      box-shadow:0 8px 22px rgba(0,0,0,0.35);
+      display:flex;
+      align-items:center;
+      justify-content:center;
+      font-weight:700;
+      color:#071328;
+      user-select:none;
+      touch-action:none;
+      cursor:grab;
+      transform:translate(-9999px,-9999px);
+    }
+    .node.dragging{ cursor:grabbing; box-shadow:0 18px 40px rgba(0,0,0,0.5); }
+    .mobile-tabs,.sheet-close{ display:none; }
+    .drawer{
+      position:absolute;
+      right:12px;
+      z-index:30;
+      width:min(270px, calc(100% - 24px));
+      border:1px solid rgba(255,255,255,.14);
+      border-radius:10px;
+      overflow:hidden;
+      background:rgba(9,21,33,.94);
+      box-shadow:0 14px 36px rgba(0,0,0,.42);
+      transition:width .18s ease, box-shadow .18s ease, border-color .18s ease;
+    }
+    .drawer.control{ top:68px; }
+    .drawer.data{ top:calc(68px + var(--drawer-stack-offset)); }
+    .dock-header{
+      display:flex;
+      align-items:center;
+      justify-content:space-between;
+      gap:10px;
+      min-height:42px;
+      padding:8px 10px;
+      background:rgba(255,255,255,.06);
+      font-size:13px;
+      font-weight:800;
+    }
+    .dock-body{
+      display:grid;
+      gap:8px;
+      padding:10px;
+      background:rgba(3,10,16,.42);
+    }
+    .drawer.collapsed .dock-body{ display:none; }
+    .drawer.collapsed{
+      width:var(--drawer-collapsed-width);
+      background:rgba(15,18,22,.92);
+      border-color:rgba(255,255,255,.16);
+    }
+    .drawer.collapsed .dock-header{
+      min-height:42px;
+      cursor:pointer;
+    }
+    .drawer button{ padding:8px 10px; }
+    .empty{ color:#aebfd0; font-size:12px; line-height:1.5; }
+    .toolbar{
+      width:100%;
+      max-width:980px;
+      margin-top:12px;
+      display:flex;
+      flex-wrap:wrap;
+      align-items:center;
+      gap:9px;
+    }
+    button{
+      border:none;
+      border-radius:8px;
+      padding:10px 16px;
+      color:#fff;
+      background:#444;
+      cursor:pointer;
+      transition:background .2s, transform .05s, opacity .2s;
+    }
+    button:hover{ background:#5a5a5a; }
+    button:active{ transform:scale(.98); }
+    button:disabled{ opacity:.5; cursor:not-allowed; }
+    .primary{ background:#2e7d32; }
+    .toolbar button{
+      border:1px solid rgba(255,255,255,.09);
+      padding:9px 12px;
+      background:var(--shell-tool-bg);
+      color:var(--shell-tool-ink);
+      font-size:var(--shell-tool-size);
+      font-weight:800;
+      box-shadow:inset 0 1px 0 rgba(255,255,255,.035);
+    }
+    .toolbar button:hover{
+      border-color:rgba(155,211,255,.22);
+      background:rgba(255,255,255,.11);
+    }
+    .checkmark{
+      position:absolute;
+      left:50%;
+      top:20%;
+      width:120px;
+      height:120px;
+      border-radius:50%;
+      transform:translate(-50%,-50%) scale(.6);
+      border:3px solid var(--accent);
+      background:rgba(61,220,151,.15);
+      box-shadow:0 0 40px rgba(61,220,151,.45), inset 0 0 20px rgba(61,220,151,.25);
+      z-index:30;
+      display:none;
+      align-items:center;
+      justify-content:center;
+      pointer-events:none;
+      animation:pop .55s ease-out;
+    }
+    .checkmark.active{ display:flex; }
+    .checkmark > div{
+      width:60px;
+      height:30px;
+      border-left:8px solid var(--accent);
+      border-bottom:8px solid var(--accent);
+      transform:rotate(-45deg) translateY(-6px);
+    }
+    @keyframes pop{
+      0%{ transform:translate(-50%,-50%) scale(.4); opacity:.2; }
+      60%{ transform:translate(-50%,-50%) scale(1.08); opacity:1; }
+      100%{ transform:translate(-50%,-50%) scale(1); }
+    }
+    .toast{
+      position:fixed;
+      left:50%;
+      bottom:24px;
+      transform:translateX(-50%) translateY(20px);
+      background:rgba(0,0,0,0.8);
+      color:#fff;
+      padding:10px 14px;
+      border-radius:10px;
+      font-size:14px;
+      opacity:0;
+      pointer-events:none;
+      transition:opacity .25s, transform .25s;
+      z-index:90;
+    }
+    .toast.show{ opacity:1; transform:translateX(-50%) translateY(0); }
+    .modal-mask{
+      position:fixed;
+      inset:0;
+      display:none;
+      align-items:center;
+      justify-content:center;
+      z-index:100;
+      background:rgba(0,0,0,.5);
+    }
+    .modal{
+      width:min(90vw, 360px);
+      border-radius:14px;
+      border:1px solid rgba(255,255,255,.15);
+      background:#111;
+      color:#fff;
+      padding:18px 16px;
+      text-align:center;
+    }
+    .modal h3{ margin:8px 0 6px; font-size:20px; }
+    .modal p{ margin-top:0; color:#cfd8dc; }
+    .modal .ok{ margin-top:12px; background:var(--accent); color:#081a12; font-weight:700; }
+    .explanation{
+      width:100%;
+      max-width:980px;
+      margin:14px 0 20px;
+      line-height:1.65;
+      color:var(--shell-copy-ink);
+      font-size:var(--shell-copy-size);
+    }
+    .explanation h2{
+      margin:0 0 8px;
+      color:var(--shell-title-ink);
+      font-size:var(--shell-title-size);
+      line-height:1.35;
+      letter-spacing:.01em;
+    }
+    @media (max-width:720px){
+      #spectrum{ height:20px; margin-bottom:10px; }
+      .task-card{
+        grid-template-columns:minmax(0,1fr) auto;
+        gap:4px 8px;
+        padding:8px 10px;
+        border-radius:10px;
+        align-items:center;
+      }
+      .task-step{ position:absolute; width:1px; min-width:1px; max-width:1px; height:1px; padding:0; margin:-1px; overflow:hidden; clip:rect(0 0 0 0); clip-path:inset(50%); white-space:nowrap; border:0; }
+      .task-text{ grid-column:1; grid-row:1; min-width:0; font-size:13px; line-height:1.38; }
+      #taskText{ font-weight:650; }
+      #taskHint{ margin-top:2px; font-size:12px; line-height:1.5; }
+      .progress-dots{ grid-column:2; grid-row:1; justify-content:flex-end; justify-self:end; align-items:center; gap:5px; }
+      .dot{ width:8px; height:8px; outline-width:1px; }
+      .quiz-card{ padding:12px; }
+      .quiz-row{ grid-template-columns:1fr; }
+      .quiz-row button{ min-height:48px; font-size:15px; }
+      #stage{ height:58vh; min-height:500px; max-height:560px; }
+      .lab-area{ inset:96px 8px 10px; }
+      .node{ width:74px; height:74px; }
+      .mobile-tabs{
+        position:absolute;
+        left:12px;
+        right:12px;
+        bottom:8px;
+        z-index:44;
+        display:grid;
+        grid-template-columns:1fr 1fr;
+        gap:6px;
+        padding:5px;
+        border:1px solid rgba(91,188,255,.24);
+        border-radius:11px;
+        background:rgba(9,12,16,.9);
+        box-shadow:0 12px 30px rgba(0,0,0,.42);
+      }
+      .mobile-tabs.attached{
+        border-top:0;
+        border-radius:0 0 12px 12px;
+        background:linear-gradient(180deg,rgba(9,21,33,.96),rgba(6,14,23,.96));
+      }
+      .mobile-tab{
+        border:0;
+        border-radius:8px;
+        padding:9px 10px;
+        background:rgba(255,255,255,.04);
+        color:#cfe4ff;
+        font-weight:900;
+      }
+      .mobile-tab.active{
+        background:rgba(61,220,151,.16);
+        color:#effff7;
+        box-shadow:inset 0 0 0 1px rgba(61,220,151,.56);
+      }
+      .drawer{
+        top:auto;
+        left:12px;
+        right:12px;
+        bottom:56px;
+        width:auto;
+        border-radius:12px 12px 0 0;
+      }
+      .drawer.control,.drawer.data{ top:auto; }
+      .drawer .dock-header{ display:none; }
+      .drawer.collapsed{ display:none; }
+      .drawer .dock-body{
+        grid-template-columns:minmax(0,1fr) 36px;
+        align-items:center;
+        max-height:188px;
+        overflow:auto;
+        padding:8px;
+      }
+      .drawer .sheet-close{
+        display:inline-grid;
+        grid-column:2;
+        grid-row:1;
+        place-items:center;
+        width:36px;
+        height:36px;
+        padding:0;
+        border-radius:50%;
+        background:rgba(255,255,255,.055);
+        color:#e3f0ff;
+      }
+      .drawer .primary,.drawer .empty{ grid-column:1; grid-row:1; }
+      .toolbar{
+        display:grid;
+        grid-template-columns:repeat(3, minmax(0,1fr));
+        gap:7px;
+      }
+      .toolbar button{ min-width:0; padding:8px 6px; font-size:12px; font-weight:800; }
+    }
+  </style>
+  <style>
+    #hintLamp{border:1px solid rgba(150,170,190,.38);border-radius:8px;background:rgba(100,120,140,.13);color:#ffd54f;cursor:pointer}
+    #hintPop{display:none;padding:10px 12px;border:1px solid rgba(255,209,102,.36);border-radius:10px;background:rgba(16,18,20,.94);color:#f4efe2;font-size:13px;line-height:1.55}
+    #hintPop.open{display:block}
+  </style>
+
+<style id="codex-exp35-49-mode-ui-standard">#stage #modeTag.mode-strip{position:relative!important;isolation:isolate!important;min-width:158px!important;width:auto!important;max-width:none!important;box-sizing:border-box!important;border:2px solid transparent!important;border-radius:999px!important;padding:4px 12px!important;font-weight:900!important;color:#fff!important;background:linear-gradient(rgba(6,10,14,.94),rgba(6,10,14,.94)) padding-box,linear-gradient(90deg,#35ff73,#4bd8ff,#6c5cff,#ff4fc3,#ffd166,#35ff73,#4bd8ff) border-box!important;background-size:100% 100%,260% 100%!important;box-shadow:0 0 13px rgba(75,216,255,.20),inset 0 0 10px rgba(255,255,255,.06)!important;white-space:nowrap!important;text-align:center!important;overflow:hidden!important;text-overflow:clip!important;animation:codexModeRibbonFlow 3.2s linear infinite,codexModeGlow 1.8s ease-in-out infinite alternate!important}#stage #modeTag.mode-strip::before{content:""!important;position:absolute!important;top:-2px!important;bottom:-2px!important;left:-48%!important;width:46%!important;border-radius:inherit!important;background:linear-gradient(100deg,transparent 0%,rgba(255,255,255,.08) 34%,rgba(255,255,255,.88) 50%,rgba(112,255,204,.42) 64%,transparent 100%)!important;opacity:.68!important;transform:skewX(-18deg) translateX(-130%);animation:codexModeSweep 2.4s linear infinite!important;mix-blend-mode:screen!important;pointer-events:none!important}#stage #modeTag.mode-strip::after{content:""!important;position:absolute!important;left:16px!important;right:16px!important;bottom:3px!important;height:2px!important;border-radius:999px!important;background:linear-gradient(90deg,transparent,#70ffcc,#ffd166,transparent)!important;opacity:.82!important;pointer-events:none!important}@keyframes codexModeRibbonFlow{0%{background-position:0 0,0 0}100%{background-position:0 0,-260% 0}}@keyframes codexModeSweep{0%{transform:skewX(-18deg) translateX(-130%)}100%{transform:skewX(-18deg) translateX(430%)}}@keyframes codexModeGlow{0%{box-shadow:0 0 11px rgba(75,216,255,.18),inset 0 0 9px rgba(255,255,255,.05)}100%{box-shadow:0 0 19px rgba(112,255,204,.34),inset 0 0 12px rgba(255,255,255,.10)}}@media (prefers-reduced-motion:reduce){#stage #modeTag.mode-strip{animation:none!important}#stage #modeTag.mode-strip::before{animation:none!important;display:none!important}}</style>
+<style id="codex-theme-pilot-style">
+    :root[data-theme="dark"]{color-scheme:dark}
+    .theme-app-contents{display:contents}
+    @property --codex-mode-ring-angle{syntax:"<angle>";inherits:false;initial-value:0deg}
+    body #app #stage :is(#modeTag,#modeChip){
+      position:relative!important;isolation:isolate!important;min-width:158px!important;width:auto!important;max-width:none!important;
+      box-sizing:border-box!important;border:2px solid transparent!important;border-radius:999px!important;padding:4px 12px!important;
+      font-weight:900!important;color:#fff!important;white-space:nowrap!important;text-align:center!important;overflow:hidden!important;text-overflow:clip!important;
+      background:linear-gradient(rgba(6,10,14,.94),rgba(6,10,14,.94)) padding-box,
+        conic-gradient(from var(--codex-mode-ring-angle),#ff4c4c 0deg 45deg,#ff9a3d 45deg 90deg,#f7e94c 90deg 135deg,#54e86d 135deg 180deg,#40e0d0 180deg 225deg,#4aa3ff 225deg 270deg,#8757ff 270deg 315deg,#ec5cff 315deg 360deg) border-box!important;
+      box-shadow:0 0 13px rgba(75,216,255,.20)!important;
+      animation:codexModeRingTurn 8s linear infinite!important;
+    }
+    body #app #stage :is(#modeTag,#modeChip)::before,
+    body #app #stage :is(#modeTag,#modeChip)::after{content:none!important;display:none!important}
+    @keyframes codexModeRingTurn{to{--codex-mode-ring-angle:1turn}}
+    :root[data-theme="light"]{
+      color-scheme:light;
+      --theme-page:#f6f7fb;
+      --theme-surface:#fff;
+      --theme-surface-soft:#eef1f6;
+      --theme-text:#20242c;
+      --theme-muted:#667085;
+      --theme-border:#d7dce5;
+      --theme-accent:#155e75;
+    }
+    .theme-spectrum-row{
+      width:100%;max-width:980px;display:grid;grid-template-columns:minmax(0,1fr) 44px;
+      align-items:center;gap:8px;margin:0 0 12px;
+    }
+    .theme-spectrum-row #spectrum{grid-column:1;grid-row:1;width:100%!important;max-width:none!important;margin:0!important}
+    .theme-toolbar{
+      grid-column:2;grid-row:1;width:44px;max-width:none;min-height:44px;margin:0;
+      display:flex;align-items:center;justify-content:flex-end;
+    }
+    .theme-toggle{
+      width:44px;height:44px;padding:0;display:grid;place-items:center;
+      border:1px solid transparent;border-radius:999px;background:transparent;
+      color:#cbd5e1;cursor:pointer;touch-action:manipulation;
+      transition:color .18s ease,background .18s ease,border-color .18s ease,transform .08s ease;
+    }
+    .theme-toggle:hover{background:rgba(255,255,255,.08);border-color:rgba(255,255,255,.12)}
+    .theme-toggle:active{transform:scale(.96)}
+    .theme-toggle:focus-visible{outline:3px solid #5bbcff;outline-offset:3px}
+    .theme-icon{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
+    :root[data-theme="dark"] .theme-icon-moon,
+    :root[data-theme="light"] .theme-icon-sun{display:none}
+    :root[data-theme="light"] .theme-toggle{color:#5f6170}
+    :root[data-theme="light"] .theme-toggle:hover{background:#eef1f6;border-color:#d7dce5}
+    :root[data-theme="light"] body{background:var(--theme-page)!important;color:var(--theme-text)!important}
+    :root[data-theme="light"] body #app .task-card{
+      background:rgba(255,255,255,.94)!important;border-color:var(--theme-border)!important;
+      color:var(--theme-text)!important;box-shadow:0 10px 28px rgba(31,41,55,.08)!important;
+    }
+    :root[data-theme="light"] body #app .task-card .task-step{
+      background:var(--theme-surface-soft)!important;border-color:#cbd3de!important;color:var(--theme-text)!important;
+    }
+    :root[data-theme="light"] body #app .task-card .task-text{color:var(--theme-text)!important}
+    :root[data-theme="light"] body #app .task-card .task-hint,
+    :root[data-theme="light"] body #app .task-card #taskHint{color:#7a4d00!important}
+    :root[data-theme="light"] body #app .task-card .dot:not(.active):not(.done):not(.warn){
+      background:#98a2b3!important;outline-color:#667085!important;
+    }
+    :root[data-theme="light"] body #app .task-card .dot{position:relative}
+    :root[data-theme="light"] body #app .task-card .dot::after{
+      content:"";position:absolute;inset:-4px;border:1px solid #475467;border-radius:inherit;pointer-events:none;
+    }
+    :root[data-theme="light"] body #app #stage{color:var(--theme-stage-ink,var(--ink,var(--fg,#eaf2ff)))!important}
+    :root[data-theme="light"] body #app .toolbar{
+      background:rgba(255,255,255,.78)!important;border-color:var(--theme-border)!important;
+      box-shadow:0 8px 24px rgba(31,41,55,.06)!important;
+    }
+    :root[data-theme="light"] body #app .toolbar button{
+      background:#e5eaf1!important;color:#253041!important;border:1px solid #cbd3de!important;
+    }
+    :root[data-theme="light"] body #app .toolbar button:hover{background:#d9e1eb!important}
+    :root[data-theme="light"] body #app .explanation{
+      background:var(--theme-surface)!important;border-color:var(--theme-border)!important;
+      color:var(--theme-text)!important;box-shadow:0 10px 28px rgba(31,41,55,.07)!important;
+    }
+    :root[data-theme="light"] body #app .explanation :where(p,ul,ol,li,dl,dt,dd){color:var(--theme-text)!important}
+    :root[data-theme="light"] body #app .explanation .formula,
+    :root[data-theme="light"] body #app .explanation .formula *{color:var(--theme-text)!important}
+    :root[data-theme="light"] body #app .explanation h2{color:var(--theme-accent)!important}
+    :root[data-theme="light"] body #app #stage #controlDock,
+    :root[data-theme="light"] body #app #stage #dataDock{
+      background:rgba(255,255,255,.94)!important;border-color:#cbd3de!important;
+      color:var(--theme-text)!important;box-shadow:0 16px 38px rgba(31,41,55,.18)!important;
+    }
+    :root[data-theme="light"] body #app #stage #controlDock .dockHead,
+    :root[data-theme="light"] body #app #stage #dataDock .dockHead,
+    :root[data-theme="light"] body #app #stage #controlDock .dock-header,
+    :root[data-theme="light"] body #app #stage #dataDock .dock-header,
+    :root[data-theme="light"] body #app #stage #controlDock .drawer-header,
+    :root[data-theme="light"] body #app #stage #dataDock .drawer-header,
+    :root[data-theme="light"] body #app #stage #controlDock .panelHead,
+    :root[data-theme="light"] body #app #stage #dataDock .resultsHead{
+      background:rgba(238,241,246,.96)!important;border-color:#d7dce5!important;color:#20242c!important;
+    }
+    :root[data-theme="light"] body #app #stage #controlDock .dockTitle,
+    :root[data-theme="light"] body #app #stage #dataDock .dockTitle,
+    :root[data-theme="light"] body #app #stage #controlDock .dock-title,
+    :root[data-theme="light"] body #app #stage #dataDock .dock-title,
+    :root[data-theme="light"] body #app #stage #controlDock .drawer-title,
+    :root[data-theme="light"] body #app #stage #dataDock .drawer-title,
+    :root[data-theme="light"] body #app #stage #controlDock .panelHead .title,
+    :root[data-theme="light"] body #app #stage #dataDock .resultsHead .title{
+      color:#20242c!important;
+    }
+    :root[data-theme="light"] body #app #stage #controlDock .dockBody,
+    :root[data-theme="light"] body #app #stage #dataDock .dockBody,
+    :root[data-theme="light"] body #app #stage #controlDock .dock-body,
+    :root[data-theme="light"] body #app #stage #dataDock .dock-body,
+    :root[data-theme="light"] body #app #stage #controlDock .drawer-body,
+    :root[data-theme="light"] body #app #stage #dataDock .drawer-body,
+    :root[data-theme="light"] body #app #stage #controlDock .panelBody,
+    :root[data-theme="light"] body #app #stage #dataDock .resultsBody{
+      background:rgba(255,255,255,.92)!important;color:#20242c!important;
+    }
+    :root[data-theme="light"] body #app #stage #controlDock label,
+    :root[data-theme="light"] body #app #stage #dataDock label,
+    :root[data-theme="light"] body #app #stage #controlDock h3,
+    :root[data-theme="light"] body #app #stage #dataDock h3,
+    :root[data-theme="light"] body #app #stage #controlDock h4,
+    :root[data-theme="light"] body #app #stage #dataDock h4,
+    :root[data-theme="light"] body #app #stage #controlDock .source-line,
+    :root[data-theme="light"] body #app #stage #dataDock .source-line,
+    :root[data-theme="light"] body #app #stage #controlDock .mini,
+    :root[data-theme="light"] body #app #stage #dataDock .mini{color:#475467!important}
+    :root[data-theme="light"] body #app #stage #controlDock .secTitle,
+    :root[data-theme="light"] body #app #stage #dataDock .secTitle{color:#475467!important}
+    :root[data-theme="light"] body #app #stage #controlDock .status-grid .pill,
+    :root[data-theme="light"] body #app #stage #dataDock .status-grid .pill{background:#e5eaf1!important;border-color:#cbd3de!important;color:#344054!important}
+    :root[data-theme="light"] body #app #stage #controlDock .pill,
+    :root[data-theme="light"] body #app #stage #dataDock .pill,
+    :root[data-theme="light"] body #app #stage #controlDock .pill-box,
+    :root[data-theme="light"] body #app #stage #dataDock .pill-box{background:#e5eaf1!important;border-color:#cbd3de!important;color:#344054!important}
+    :root[data-theme="light"] body #app #stage #controlDock .pill *,
+    :root[data-theme="light"] body #app #stage #dataDock .pill *,
+    :root[data-theme="light"] body #app #stage #controlDock .pill-box *,
+    :root[data-theme="light"] body #app #stage #dataDock .pill-box *{color:inherit!important}
+    :root[data-theme="light"] body #app #stage #controlDock span:not([class]),
+    :root[data-theme="light"] body #app #stage #dataDock span:not([class]),
+    :root[data-theme="light"] body #app #stage #controlDock .lab-hint,
+    :root[data-theme="light"] body #app #stage #dataDock .lab-hint,
+    :root[data-theme="light"] body #app #stage #controlDock .cardTitle,
+    :root[data-theme="light"] body #app #stage #dataDock .cardTitle,
+    :root[data-theme="light"] body #app #stage #controlDock small,
+    :root[data-theme="light"] body #app #stage #dataDock small,
+    :root[data-theme="light"] body #app #stage #controlDock .val,
+    :root[data-theme="light"] body #app #stage #dataDock .val{color:#344054!important}
+    :root[data-theme="light"] body #app #stage #controlDock b,
+    :root[data-theme="light"] body #app #stage #dataDock b{color:inherit!important}
+    :root[data-theme="light"] body #app #stage #controlDock .codex-panel-note,
+    :root[data-theme="light"] body #app #stage #dataDock .codex-panel-note{background:#eef1f6!important;border-color:#cbd3de!important;color:#344054!important}
+    :root[data-theme="light"] body #app #stage #controlDock button:not(.main):not(.sub):not(.danger):not(.warn):not(.good),
+    :root[data-theme="light"] body #app #stage #dataDock button:not(.main):not(.sub):not(.danger):not(.warn):not(.good){
+      background:#e5eaf1!important;border-color:#cbd3de!important;color:#253041!important;
+    }
+    :root[data-theme="light"] body #app #stage #controlDock button.active:not(.main):not(.sub):not(.danger):not(.warn):not(.good),
+    :root[data-theme="light"] body #app #stage #dataDock button.active:not(.main):not(.sub):not(.danger):not(.warn):not(.good){
+      background:#d9f5e8!important;border-color:#6fcf9f!important;color:#14532d!important;
+    }
+    :root[data-theme="light"] body #app #stage #controlDock button.main,
+    :root[data-theme="light"] body #app #stage #dataDock button.main{background:#2e7d32!important;color:#fff!important}
+    :root[data-theme="light"] body #app #stage #controlDock button.sub,
+    :root[data-theme="light"] body #app #stage #dataDock button.sub{background:#475467!important;border-color:#475467!important;color:#fff!important}
+    :root[data-theme="light"] body #app #stage #controlDock .analysisBox,
+    :root[data-theme="light"] body #app #stage #dataDock .analysisBox{background:#f5f7fa!important;color:#344054!important}
+    :root[data-theme="light"] body #app #stage .analysis.ok{background:#f5f7fa!important;border-color:#6fcf9f!important;color:#344054!important}
+    :root[data-theme="light"] body #app #stage .record-cue.ready,
+    :root[data-theme="light"] body #app #stage .record-cue.done{background:#d9f5e8!important;border-color:#6fcf9f!important;color:#14532d!important}
+    :root[data-theme="light"] body #app #stage .record-cue.warn{background:#fff4d6!important;border-color:#e0a44c!important;color:#7a4d00!important}
+    :root[data-theme="light"] body #app #stage #dataNotice,
+    :root[data-theme="light"] body #app #stage .dataNotice,
+    :root[data-theme="light"] body #app #stage .dockNotice,
+    :root[data-theme="light"] body #app #stage .notice-badge,
+    :root[data-theme="light"] body #app #stage .dock-badge,
+    :root[data-theme="light"] body #app #stage #dataDock .badge,
+    :root[data-theme="light"] body #app #stage .mobile-badge{background:#b42318!important;color:#fff!important}
+    :root[data-theme="light"] body #app #stage #controlDock input,
+    :root[data-theme="light"] body #app #stage #controlDock select,
+    :root[data-theme="light"] body #app #stage #dataDock input,
+    :root[data-theme="light"] body #app #stage #dataDock select{
+      background:#fff!important;border-color:#cbd3de!important;color:#20242c!important;
+    }
+    :root[data-theme="light"] body #app #stage .record-cue:not(.ready):not(.warn):not(.done),
+    :root[data-theme="light"] body #app #stage .empty,
+    :root[data-theme="light"] body #app #stage .analysis:not(.ok){
+      background:#f5f7fa!important;border-color:#d7dce5!important;color:#344054!important;
+    }
+    :root[data-theme="light"] body #app #stage #controlDock .iconBtn,
+    :root[data-theme="light"] body #app #stage #dataDock .iconBtn,
+    :root[data-theme="light"] body #app #stage #controlDock .mini:not(div),
+    :root[data-theme="light"] body #app #stage #dataDock .mini:not(div),
+    :root[data-theme="light"] body #app #stage #controlDock .sheet-close,
+    :root[data-theme="light"] body #app #stage #dataDock .sheet-close{
+      background:#e5eaf1!important;border-color:#cbd3de!important;color:#253041!important;
+    }
+    :root[data-theme="light"] body #app #stage #dataDock table,
+    :root[data-theme="light"] body #app #stage #dataDock table th,
+    :root[data-theme="light"] body #app #stage #dataDock table td,
+    :root[data-theme="light"] body #app #stage #dataDock table.record,
+    :root[data-theme="light"] body #app #stage #dataDock table.record th,
+    :root[data-theme="light"] body #app #stage #dataDock table.record td,
+    :root[data-theme="light"] body #app #stage #dataDock table.table,
+    :root[data-theme="light"] body #app #stage #dataDock table.table th,
+    :root[data-theme="light"] body #app #stage #dataDock table.table td{
+      border-color:#d7dce5!important;color:#344054!important;
+    }
+    :root[data-theme="light"] body #app #stage #dataDock table th,
+    :root[data-theme="light"] body #app #stage #dataDock table.record th,
+    :root[data-theme="light"] body #app #stage #dataDock table.table th{
+      background:#eef1f6!important;color:#20242c!important;
+    }
+    :root[data-theme="light"] body #app #stage .chartWrap{
+      background:#101722!important;border-color:#334155!important;color:#eaf2ff!important;
+    }
+    :root[data-theme="light"] body #app #stage .mobile-tabs{
+      background:rgba(255,255,255,.94)!important;border-color:#cbd3de!important;
+    }
+    :root[data-theme="light"] body #app #stage .mobile-tab{background:#eef1f6!important;color:#344054!important}
+    :root[data-theme="light"] body #app #stage .mobile-tab.active{
+      background:#d9f5e8!important;color:#14532d!important;box-shadow:inset 0 0 0 1px #6fcf9f!important;
+    }
+    :root[data-theme="light"] body #app .modal{
+      background:#fff!important;border-color:#d7dce5!important;color:#20242c!important;
+    }
+    :root[data-theme="light"] body #app .modal h3{color:#155e75!important}
+    :root[data-theme="light"] body #app .modal p{color:#475467!important}
+    :root[data-theme="light"] body #app .toast{
+      background:#fff!important;border-color:#cbd3de!important;color:#20242c!important;
+    }
+    :root[data-theme="light"] body #app #stage .hint-pop,
+    :root[data-theme="light"] body #app #stage .helpCard{
+      background:#fff!important;border-color:#d7dce5!important;color:#20242c!important;
+    }
+    :root[data-theme="light"] body #app #stage .hint-pop b,
+    :root[data-theme="light"] body #app #stage .helpCard b{color:#155e75!important}
+    @media(min-width:721px){
+      body #app #stage:is(#stage) [data-codex-desktop-panel="1"]{
+        width:164px!important;min-width:164px!important;max-width:164px!important;
+        left:var(--codex-panel-left)!important;top:var(--codex-panel-top)!important;
+        right:auto!important;bottom:auto!important;z-index:var(--codex-panel-z)!important;
+        overflow:visible!important;background:transparent!important;box-shadow:none!important;transition:none!important;
+      }
+      body #app #stage:is(#stage) [data-codex-desktop-panel="1"] [data-codex-panel-header="1"]{
+        width:164px!important;min-width:164px!important;max-width:164px!important;
+        height:44px!important;min-height:44px!important;max-height:44px!important;box-sizing:border-box!important;
+        display:flex!important;align-items:center!important;flex-flow:row nowrap!important;gap:8px!important;
+        padding-top:0!important;padding-bottom:0!important;padding-left:10px!important;padding-right:10px!important;overflow:hidden!important;
+        position:relative!important;z-index:2!important;
+        touch-action:none!important;border:1px solid rgba(148,163,184,.32)!important;border-radius:12px!important;
+        background:rgba(15,23,42,.90)!important;box-shadow:0 8px 22px rgba(0,0,0,.28)!important;
+      }
+      body #app #stage:is(#stage) [data-codex-desktop-panel="1"] [data-codex-panel-header="1"]>*{min-height:0!important;max-height:40px!important;box-sizing:border-box!important}
+      body #app #stage:is(#stage) [data-codex-desktop-panel="1"] [data-codex-panel-header="1"]>*:first-child{flex:1 1 auto!important;min-width:0!important;white-space:nowrap!important;overflow:hidden!important;text-overflow:ellipsis!important}
+      body #app #stage:is(#stage) [data-codex-desktop-panel="1"] [data-codex-panel-header="1"]>*:last-child{flex:0 0 auto!important}
+      body #app #stage:is(#stage) [data-codex-desktop-panel="1"] [data-codex-panel-header="1"] button{max-height:40px!important}
+      body #app #stage:is(#stage) [data-codex-desktop-panel="1"] [data-codex-panel-header="1"]:has(#dataNotice):has(> :last-child > button:nth-of-type(2)){
+        gap:4px!important;
+        padding-left:6px!important;padding-right:6px!important;
+      }
+      body #app #stage:is(#stage) [data-codex-desktop-panel="1"] [data-codex-panel-header="1"]:has(#dataNotice):has(> :last-child > button:nth-of-type(2)) > :first-child{
+        gap:2px!important;overflow:visible!important;text-overflow:clip!important;font-size:12px!important;
+      }
+      body #app #stage:is(#stage) [data-codex-desktop-panel="1"] [data-codex-panel-header="1"]:has(#dataNotice):has(> :last-child > button:nth-of-type(2)) #dataNotice{
+        position:relative!important;z-index:3!important;flex:0 0 auto!important;
+        min-width:14px!important;height:16px!important;padding:0 2px!important;
+        font-size:10px!important;line-height:16px!important;box-sizing:border-box!important;pointer-events:auto!important;
+      }
+      body #app #stage:is(#stage) [data-codex-desktop-panel="1"] [data-codex-panel-header="1"]:has(#dataNotice):has(> :last-child > button:nth-of-type(2)) > :last-child{
+        gap:3px!important;min-width:0!important;
+      }
+      body #app #stage:is(#stage) [data-codex-desktop-panel="1"] [data-codex-panel-header="1"]:has(#dataNotice):has(> :last-child > button:nth-of-type(2)) > :last-child > button{
+        min-width:0!important;padding-left:4px!important;padding-right:4px!important;font-size:10px!important;
+      }
+      body #app #stage:is(#stage) [data-codex-desktop-panel="1"] [data-codex-panel-body="1"]{
+        position:absolute!important;z-index:1!important;display:none!important;box-sizing:border-box!important;
+        width:var(--codex-panel-body-width)!important;max-width:var(--codex-panel-body-width)!important;
+        max-height:var(--codex-panel-body-height)!important;overflow:auto!important;
+        border:1px solid rgba(148,163,184,.32)!important;border-radius:12px!important;
+        background:rgba(15,23,42,.88)!important;box-shadow:0 16px 38px rgba(0,0,0,.34)!important;
+      }
+      body #app #stage:is(#stage) [data-codex-desktop-panel="1"][data-codex-panel-open="1"] [data-codex-panel-body="1"]{display:block!important}
+      body #app #stage:is(#stage) [data-codex-desktop-panel="1"][data-codex-panel-x="right"] [data-codex-panel-body="1"]{left:0!important;right:auto!important}
+      body #app #stage:is(#stage) [data-codex-desktop-panel="1"][data-codex-panel-x="left"] [data-codex-panel-body="1"]{left:auto!important;right:0!important}
+      body #app #stage:is(#stage) [data-codex-desktop-panel="1"][data-codex-panel-y="down"] [data-codex-panel-body="1"]{top:100%!important;bottom:auto!important}
+      body #app #stage:is(#stage) [data-codex-desktop-panel="1"][data-codex-panel-y="up"] [data-codex-panel-body="1"]{top:auto!important;bottom:100%!important}
+      body #app #stage:is(#stage) [data-codex-desktop-panel="1"][data-codex-panel-dragging="1"] [data-codex-panel-body="1"]{pointer-events:none!important}
+      body #app #stage:is(#stage) #controlDock[data-codex-desktop-panel="1"]~#dataDock[data-codex-desktop-panel="1"]{opacity:1!important;pointer-events:auto!important;transform:none!important}
+      body #app #stage:is(#stage) #controlDrawer.open~#dataDrawer{opacity:1!important;pointer-events:auto!important;transform:none!important}
+      :root[data-theme="light"] body #app #stage:is(#stage) [data-codex-desktop-panel="1"]{background:transparent!important;box-shadow:none!important}
+      :root[data-theme="light"] body #app #stage:is(#stage) [data-codex-desktop-panel="1"] [data-codex-panel-header="1"]{background:rgba(255,255,255,.92)!important;color:#20242c!important;border-color:#cbd3de!important}
+      :root[data-theme="light"] body #app #stage:is(#stage) [data-codex-desktop-panel="1"] [data-codex-panel-body="1"]{background:rgba(255,255,255,.90)!important;color:#20242c!important;border-color:#cbd3de!important}
+      :root[data-theme="light"] body #app #stage:is(#stage) [data-codex-desktop-panel="1"] button:not(.main):not(.sub):not(.danger):not(.warn):not(.good){
+        background:#e5eaf1!important;border-color:#cbd3de!important;color:#253041!important;
+      }
+      :root[data-theme="light"] body #app #stage:is(#stage) [data-codex-desktop-panel="1"] button.active:not(.main):not(.sub):not(.danger):not(.warn):not(.good){
+        background:#d9f5e8!important;border-color:#6fcf9f!important;color:#14532d!important;
+      }
+      :root[data-theme="light"] body #app #stage:is(#stage) [data-codex-desktop-panel="1"] button.main{
+        background:#2e7d32!important;color:#fff!important;
+      }
+      :root[data-theme="light"] body #app #stage:is(#stage) [data-codex-desktop-panel="1"] button.sub{
+        background:#475467!important;border-color:#475467!important;color:#fff!important;
+      }
+    }
+    @media(max-width:720px){
+      .theme-spectrum-row{gap:6px;margin-bottom:10px}
+      .theme-toolbar{min-height:44px;margin:0}
+      .theme-toggle{width:44px;height:44px}
+      :root[data-theme="light"] body #app #stage #controlDock.mobile-sheet,
+      :root[data-theme="light"] body #app #stage #dataDock.mobile-sheet{
+        background:rgba(255,255,255,.94)!important;border-color:#cbd3de!important;
+      }
+      :root[data-theme="light"] body #app #stage #controlDock.mobile-sheet .dock-body,
+      :root[data-theme="light"] body #app #stage #dataDock.mobile-sheet .dock-body,
+      :root[data-theme="light"] body #app #stage #controlDock.mobile-sheet .drawer-body,
+      :root[data-theme="light"] body #app #stage #dataDock.mobile-sheet .drawer-body,
+      :root[data-theme="light"] body #app #stage #controlDock.mobile-sheet .panelBody,
+      :root[data-theme="light"] body #app #stage #dataDock.mobile-sheet .resultsBody{
+        background:rgba(255,255,255,.92)!important;color:#20242c!important;
+      }
+    }
+    @media(prefers-reduced-motion:reduce){
+      .theme-toggle,
+      body,.task-card,.toolbar,.explanation,#controlDock,#dataDock{transition:none!important}
+      body #app #stage :is(#modeTag,#modeChip){animation:none!important;--codex-mode-ring-angle:0deg}
+    }
+  </style>
+
+  <style id="curve-direction-apparatus">
+    [hidden]{display:none!important}
+    :root{--bg:#131b23}
+    #stage{height:auto;min-height:0;max-height:none;touch-action:pan-y}
+    #stage .hud{right:8px}
+    #stage .curve-workbench{position:relative;inset:auto;border:0;background:transparent;padding:102px 12px 15px}
+    #railScene{display:block;width:min(100%,640px);height:auto;margin:auto;overflow:visible;touch-action:none}
+    #railScene .rail-tool{cursor:grab;touch-action:none;outline:none}
+    #railScene .rail-tool:active{cursor:grabbing}
+    #railScene .rail-tool:focus-visible{filter:drop-shadow(0 0 3px #007eb8)}
+    #railScene .rail-tool[aria-disabled=true]{cursor:default}
+    .apparatus-label{font:600 15px system-ui;fill:#493c32;paint-order:stroke;stroke:#f7f1e4;stroke-width:2.8;stroke-linejoin:round}
+    #railScene .outlet-letter{font:800 18px system-ui;paint-order:stroke;stroke:#f7f1e4;stroke-width:3;stroke-linejoin:round}
+    #railScene .direction-number{font:800 17px system-ui;fill:#164d62;paint-order:stroke;stroke:#f7f1e4;stroke-width:3.4;stroke-linejoin:round}
+    .apparatus-actions{display:flex;justify-content:center;align-items:center;gap:10px;flex-wrap:wrap;margin-top:8px}
+    .apparatus-actions p{margin:0;color:#dfeef5;font-size:14px;min-height:22px;line-height:1.5;text-align:center}
+    .apparatus-actions button{min-height:44px;padding:4px 10px;background:#203747;border:1px solid #597183;font-weight:700}
+    .direction-choices{display:flex;gap:5px;flex-wrap:wrap}
+    .direction-choices button{min-width:44px;min-height:44px;padding:5px;font-size:1.05rem}
+    #outletPickerLabel{display:flex;gap:6px;align-items:center}
+    #outletPicker{min-height:44px;font:inherit;border-radius:6px;padding:4px 7px}
+    .drawer{width:275px;background:rgba(12,25,37,.88)}
+    .drawer.data{top:68px}
+    .dock-body{display:block;max-height:360px;overflow:auto}
+    .panel-grip{display:none}
+    .badge{display:inline-grid;place-items:center;position:relative;top:-5px;margin-left:3px;background:#bc2639;color:white;border-radius:999px;min-width:17px;padding:1px 4px;font-size:10px;line-height:1.25;animation:recordBlink 1s ease-in-out infinite}
+    @keyframes recordBlink{50%{box-shadow:0 0 8px #ff5151}}
+    .curve-result{margin:0 0 8px;color:#b7ead7;font-weight:700;font-size:13px;line-height:1.5}
+    #traceHistory{margin-bottom:6px}
+    #traceHistory h3{margin:0 0 3px;font-size:13px}
+    #historySvg{display:block;width:100%;max-height:108px;border-radius:6px;background:#f8f1e4}
+    .trial-history{list-style:none;margin:4px 0 0;padding:0}
+    .trial-history li{display:flex;align-items:center;gap:7px;justify-content:space-between;border-bottom:1px solid #405361;padding:8px 2px;font-size:13px;line-height:1.4}
+    .trial-history small{color:#b6cfdd;font-size:12px}
+    #demoCursor{position:absolute;z-index:80;width:22px;height:30px;pointer-events:none;color:#fff;filter:drop-shadow(1px 2px 2px #000)}
+    #demoCursor:before{content:"";position:absolute;border-left:9px solid transparent;border-right:7px solid transparent;border-bottom:24px solid currentColor;transform:rotate(-25deg)}
+    #demoCursor.pulse:after{content:"";position:absolute;left:-10px;top:-7px;width:30px;height:30px;border:3px solid #ffd166;border-radius:50%;animation:cursorPulse .5s ease-out}
+    @keyframes cursorPulse{to{box-shadow:0 0 0 15px #ffd16600;opacity:0}}
+    html[data-theme=light] .curve-result{color:#145642}
+    html[data-theme=light] .trial-history small{color:#415469}
+    .modal-mask{z-index:200}
+    @media(max-width:720px){
+      #stage .curve-workbench{padding:94px 5px 63px}
+      .apparatus-actions{margin-top:6px;gap:4px}
+      .apparatus-actions p{font-size:12px;min-height:30px}
+      .drawer{left:8px;right:8px;top:auto;bottom:56px;width:auto}
+      .drawer.data{top:auto}
+      .drawer .dock-body{display:block;max-height:225px;padding:9px 40px 9px 9px}
+      .sheet-close{display:block!important;position:absolute;right:5px;top:10px;width:30px;height:30px;padding:2px!important}
+    }
+    @media(prefers-reduced-motion:reduce){
+      .badge,#demoCursor.pulse:after{animation:none}
+    }
+  </style>
+
+<style id="codex-mobile-panel-chevron-v3">
+@media (max-width:720px){
+  #stage .mobile-tab{display:flex!important;align-items:center!important;justify-content:center!important;gap:9px!important}
+  #stage .mobile-tab::after{content:""!important;width:7px!important;height:7px!important;flex:0 0 auto!important;border-right:2px solid currentColor!important;border-bottom:2px solid currentColor!important;transform:translateY(2px) rotate(225deg)!important;transition:transform .18s ease!important}
+  #stage .mobile-tab:is(.active,[aria-expanded="true"])::after{transform:translateY(-2px) rotate(45deg)!important}
+  body #app #stage#stage :is(#controlDock,#dataDock,#controlDrawer,#dataDrawer) .sheet-close{display:none!important}
+  body #app #stage#stage :is(#controlDock,#dataDock,#controlDrawer,#dataDrawer) :is(#controlBody,#panelBody,#dataBody,#resultsBody,.panelBody,.resultsBody,.dockBody,.dock-body,.drawer-body){grid-template-columns:minmax(0,1fr)!important}
+  body #app #stage#stage :is(#controlDrawer,#dataDrawer).mobile-open .drawer-body{padding-top:10px!important}
+}
+</style>
+</head>
+<body>
+<script id="codex-lab-sound-bus" data-native-audio="false">
+(() => {
+  'use strict';
+  if (window.labSoundBus) return;
+  const nativeAudio = document.currentScript.dataset.nativeAudio === 'true';
+  let ctx = null, master = null, muted = false, held = false, unlocked = false, outputTarget = null;
+  let button = null, warned = false;
+  const voices = new Map();
+  const lastSounds = new Map();
+  const patterns = {
+    tap: { peak:.018, duration:.055, notes:[[440,0,.045]] },
+    hint: { peak:.035, duration:.18, notes:[[783.99,0,.08],[987.77,.09,.07]] },
+    record: { peak:.04, duration:.13, notes:[[554.37,0,.09]] },
+    warn: { peak:.045, duration:.22, notes:[[220,0,.09],[164.81,.1,.09]] },
+    step: { peak:.055, duration:.24, notes:[[523.25,0,.11],[659.25,.085,.13]] },
+    finish: { peak:.07, duration:.65, notes:[[392,0,.12],[523.25,.14,.14],[659.25,.3,.24]] },
+  };
+  function report(error) {
+    if (!warned) { warned = true; console.warn('[lab-audio] 无法播放音效', error); }
+  }
+  function syncButton() {
+    if (!button || nativeAudio) return;
+    button.textContent = muted ? '🔇' : '🔊';
+    button.setAttribute('aria-pressed', String(!muted));
+    button.setAttribute('aria-label', muted ? '开启音效' : '关闭音效');
+    button.title = muted ? '开启音效' : '关闭音效';
+    button.classList.toggle('muted', muted);
+  }
+  function paused() {
+    const mode = document.querySelector('#modeTag,#modeChip')?.textContent || '';
+    return (mode.includes('演示模式') && mode.includes('已暂停')) || document.querySelector('#resetBtn')?.textContent.trim() === '继续演示';
+  }
+  function applyGate() {
+    if (!master) return;
+    const target = muted || held || document.hidden || paused() ? 0 : 1;
+    if (target === outputTarget) return;
+    outputTarget = target;
+    const now = ctx.currentTime;
+    master.gain.cancelScheduledValues(now);
+    master.gain.setTargetAtTime(target, now, .008);
+  }
+  function stopVoices() {
+    for (const [voice, stop] of voices) {
+      try { stop(ctx.currentTime); } catch (error) { report(error); }
+      voices.delete(voice);
+    }
+  }
+  function hush() {
+    held = true; stopVoices(); applyGate();
+    window.dispatchEvent(new Event('lab-audio-silence'));
+  }
+  function unlock(event) {
+    if (!event?.isTrusted || document.hidden) return null;
+    if (event.type === 'keydown' && !['Enter',' ','Spacebar'].includes(event.key)) return ctx;
+    if (held) stopVoices();
+    held = false;
+    const Audio = window.AudioContext || window.webkitAudioContext;
+    if (!Audio) {
+      if (button) { button.disabled = true; button.title = '当前浏览器不支持声音'; }
+      return null;
+    }
+    try {
+      if (!ctx) {
+        ctx = new Audio();
+        master = ctx.createGain(); master.gain.value = 0; master.connect(ctx.destination);
+        // Track scheduled one-shot voices so mute cannot revive their old tails.
+        // Continuous apparatus oscillators stay alive behind the output gate.
+        const createOscillator = ctx.createOscillator.bind(ctx);
+        ctx.createOscillator = () => {
+          const voice = createOscillator(); const stop = voice.stop.bind(voice);
+          voice.stop = when => { voices.set(voice, stop); return stop(when); };
+          voice.addEventListener('ended', () => voices.delete(voice), { once:true });
+          return voice;
+        };
+      }
+      unlocked = ctx.state === 'running';
+      if (ctx.state === 'suspended') ctx.resume().then(() => {
+        unlocked = ctx.state === 'running';
+      }).catch(error => { unlocked = false; report(error); });
+      applyGate(); return ctx;
+    } catch (error) { report(error); return null; }
+  }
+  function setMuted(value) {
+    const next = Boolean(value);
+    if (next === muted) return;
+    muted = next;
+    if (muted) { stopVoices(); window.dispatchEvent(new Event('lab-audio-silence')); }
+    applyGate(); syncButton();
+  }
+  function play(kind) {
+    if (!unlocked || !ctx || muted || held || document.hidden || paused() || ctx.state !== 'running') return false;
+    const nowMs = performance.now();
+    if (nowMs - (lastSounds.get(kind) ?? -Infinity) < (kind === 'finish' ? 650 : 100)) return false;
+    const pattern = patterns[kind] || patterns.hint;
+    lastSounds.set(kind, nowMs);
+    const start = ctx.currentTime + .005;
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(.0001, start);
+    gain.gain.linearRampToValueAtTime(pattern.peak, start + .008);
+    gain.gain.exponentialRampToValueAtTime(.0001, start + pattern.duration);
+    gain.connect(master);
+    let remaining = pattern.notes.length;
+    for (const [frequency, offset, duration] of pattern.notes) {
+      const voice = ctx.createOscillator(); voice.type = 'sine';
+      voice.frequency.value = frequency; voice.connect(gain);
+      voice.addEventListener('ended', () => { voice.disconnect(); if (--remaining === 0) gain.disconnect(); }, { once:true });
+      voice.start(start + offset); voice.stop(start + offset + duration);
+    }
+    window.dispatchEvent(new CustomEvent('lab-ui-sound', { detail:{kind} }));
+    return true;
+  }
+  window.labSoundBus = {
+    unlock, play, setMuted, hush,
+    getContext: () => unlocked && ctx?.state === 'running' ? ctx : null,
+    getInput: () => master,
+    get muted() { return muted; },
+    get unlocked() { return unlocked && ctx?.state === 'running'; },
+    get held() { return held; },
+  };
+  document.addEventListener('pointerdown', unlock, { capture:true, passive:true });
+  document.addEventListener('keydown', unlock, { capture:true });
+  document.addEventListener('visibilitychange', () => { if (document.hidden) hush(); });
+  window.addEventListener('pagehide', hush);
+  function mount() {
+    const stage = document.querySelector('#stage'); if (!stage) return;
+    button = stage.querySelector('#audioToggle');
+    if (!button) {
+      button = document.createElement('button'); button.id = 'audioToggle';
+      button.type = 'button'; button.className = 'audio-toggle'; stage.appendChild(button);
+    }
+    if (nativeAudio) {
+      const syncNativeMute = () => setMuted(button.getAttribute('aria-pressed') === 'false' || button.classList.contains('muted'));
+      new MutationObserver(syncNativeMute).observe(button, { attributes:true, attributeFilter:['aria-pressed','class'] });
+      syncNativeMute();
+    } else {
+      window.labAudio = window.labSoundBus;
+      syncButton();
+      button.addEventListener('click', event => {
+        event.stopPropagation(); if (!event.isTrusted) return;
+        setMuted(!muted); if (!muted) { held = false; applyGate(); play('hint'); }
+      });
+    }
+    const lamp = stage.querySelector('#hintLamp,.hint-lamp');
+    const mode = stage.querySelector('#modeTag,#modeChip');
+    if (mode) new MutationObserver(applyGate).observe(mode, { childList:true, characterData:true, subtree:true });
+    let quietUntil = 0;
+    let beginRound = () => {};
+    let acceptRecordClear = () => {};
+    document.addEventListener('click', event => {
+      const clicked = event.target.closest?.('button');
+      if (!clicked || clicked.disabled || clicked === button) return;
+      if (event.isTrusted && ((clicked.id === 'resetBtn' && /重置/.test(clicked.textContent)) || clicked.id === 'autoDemoBtn')) beginRound();
+      if (event.isTrusted && clicked.id === 'clearBtn') setTimeout(acceptRecordClear, 0);
+      if (/reset|autoDemo|freeBtn/i.test(clicked.id) && /暂停|退出|重置|自由/.test(clicked.textContent)) {
+        hush(); quietUntil = performance.now() + 300; return;
+      }
+      if (!nativeAudio) play(clicked === lamp ? 'hint' : 'tap');
+    }, { capture:true });
+    if (nativeAudio) return;
+    // Observe accepted state, never infer success from a button's name.
+    const snapshot = () => {
+      const body = document.querySelector('#recordBody,#dataBody,#dataDock tbody,#dataDrawer tbody');
+      const records = [...(body?.querySelectorAll('tr') || [])].filter(row =>
+        row.querySelectorAll('td').length > 1 && !row.querySelector('td[colspan]'))
+        .map(row => row.dataset.recordId || row.textContent.trim());
+      const dots = document.querySelector('#dots,#progress,.progress-dots');
+      const done = dots?.querySelectorAll('.done').length || 0;
+      const warning = Boolean(dots?.querySelector('.warning,.warn,.error') || lamp?.classList.contains('flash'));
+      const mode = stage.querySelector('#modeTag,#modeChip')?.textContent || '';
+      const modal = document.querySelector('#doneMask,#doneModal,.modal-mask');
+      const finished = Boolean(modal && getComputedStyle(modal).display !== 'none' && getComputedStyle(modal).visibility !== 'hidden');
+      return { records, done, warning, finished, free:mode.includes('自由'), mode };
+    };
+    let previous = snapshot();
+    const seenRecords = new Set(previous.records);
+    let maxDone = previous.done;
+    let finishAnnounced = previous.finished;
+    acceptRecordClear = () => {
+      // Clear only after the experiment accepted the action; completion stays announced.
+      if (snapshot().records.length === 0) seenRecords.clear();
+    };
+    beginRound = () => {
+      seenRecords.clear(); maxDone = 0; finishAnnounced = false;
+      quietUntil = performance.now() + 300;
+    };
+    const feedbackChanges = new MutationObserver(() => {
+      const current = snapshot();
+      if (performance.now() >= quietUntil && current.free === previous.free) {
+        if (!current.free && current.finished && !finishAnnounced) play('finish');
+        else if (!current.free && current.done > maxDone) play('step');
+        else if (!current.free && current.warning && !previous.warning) play('warn');
+        else if (current.records.some(record => !seenRecords.has(record))) play('record');
+      }
+      current.records.forEach(record => seenRecords.add(record));
+      maxDone = Math.max(maxDone, current.done);
+      finishAnnounced ||= current.finished;
+      previous = current;
+    });
+    // Observe only feedback surfaces; apparatus animation updates every frame.
+    for (const node of [document.querySelector('#recordBody,#dataBody,#dataDock tbody,#dataDrawer tbody'), document.querySelector('#dots,#progress,.progress-dots'), lamp, stage.querySelector('#modeTag,#modeChip'), document.querySelector('#doneMask,#doneModal,.modal-mask')].filter(Boolean)) {
+      feedbackChanges.observe(node, { subtree:true, childList:true, characterData:true, attributes:true, attributeFilter:['class','style'] });
+    }
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', mount, { once:true });
+  else mount();
+})();
+</script>
+  <div id="app">
+  <div class="theme-spectrum-row">
+  <div class="theme-toolbar">
+    <button class="theme-toggle" id="themeToggle" type="button" data-theme-module="pilot-v1" aria-label="切换到白天模式" aria-pressed="false" title="切换到白天模式">
+      <svg class="theme-icon theme-icon-sun" viewBox="0 0 24 24" aria-hidden="true">
+        <circle cx="12" cy="12" r="4"></circle>
+        <path d="M12 2v2M12 20v2M4.93 4.93l1.42 1.42M17.65 17.65l1.42 1.42M2 12h2M20 12h2M4.93 19.07l1.42-1.42M17.65 6.35l1.42-1.42"></path>
+      </svg>
+      <svg class="theme-icon theme-icon-moon" viewBox="0 0 24 24" aria-hidden="true">
+        <path d="M21 12.8A9 9 0 1 1 11.2 3 7 7 0 0 0 21 12.8Z"></path>
+      </svg>
+    </button>
+  </div>
+  <div id="spectrum"></div>
+  </div>
+
+  <div class="task-card" id="taskCard">
+    <div class="task-step" id="taskStep">关卡 1 / 5</div>
+    <div class="task-text">
+      <div id="taskText">记录钢球从 A 离轨的红痕</div>
+      <div class="task-hint" id="taskHint">把钢球拖到红印泥上。</div>
+    </div>
+    <div class="progress-dots" id="dots"></div>
+  </div>
+
+
+
+  <main id="stage" aria-label="物理实验台">
+    <div class="hud" id="hud">
+      <span class="tag mode-strip" id="modeTag">闯关模式 · 关卡 1/5</span>
+      <span class="tag" id="statusTag" role="status">状态：待蘸印泥</span>
+    </div>
+    <button class="hint-lamp" id="hintLamp" type="button" aria-label="查看提示" aria-controls="hintPop" aria-expanded="false">💡</button>
+    <div class="hint-pop" id="hintPop" role="status"></div>
+    <div class="lab-area curve-workbench">
+      <svg id="railScene" viewBox="0 0 460 310" role="group" aria-labelledby="sceneName">
+        <title id="sceneName">水平桌面俯视，钢球从 C 沿弧形轨道滚到出口</title>
+        <defs>
+          <linearGradient id="tableFinish" x2="1" y2="1">
+            <stop stop-color="#997d61"/><stop offset=".5" stop-color="#715946"/><stop offset="1" stop-color="#493b32"/>
+          </linearGradient>
+          <linearGradient id="paperFinish" x2="1" y2="1">
+            <stop stop-color="#fdfaf1"/><stop offset="1" stop-color="#e9e3d5"/>
+          </linearGradient>
+          <linearGradient id="railFinish" x1="0" y1="0" x2=".9" y2="1">
+            <stop stop-color="#d3dee0"/><stop offset=".44" stop-color="#77868b"/><stop offset="1" stop-color="#404f58"/>
+          </linearGradient>
+          <radialGradient id="steelFinish" cx=".32" cy=".28" r=".7">
+            <stop stop-color="#fcffff"/><stop offset=".3" stop-color="#b7c9d2"/><stop offset=".68" stop-color="#687984"/><stop offset="1" stop-color="#26343c"/>
+          </radialGradient>
+          <marker id="arrowTip" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="8" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto">
+            <path d="M0 0L10 5 0 10 2 5Z" fill="#206c8d"/>
+          </marker>
+          <marker id="chosenTip" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="10" markerHeight="10" markerUnits="userSpaceOnUse" orient="auto">
+            <path d="M0 0L10 5 0 10 2 5Z" fill="#125b45"/>
+          </marker>
+          <pattern id="woodGrain" width="460" height="32" patternUnits="userSpaceOnUse">
+            <path d="M0 3 Q160 8 312 3 T460 6 M0 16 Q240 19 460 15 M20 28 Q210 24 428 29" fill="none" stroke="#f5d5aa" stroke-opacity=".15" stroke-width=".65"/>
+          </pattern>
+          <pattern id="inkTexture" width="3.5" height="3.5" patternUnits="userSpaceOnUse">
+            <circle cx="1.1" cy="1.2" r=".48" fill="#ffd2c9" opacity=".38"/>
+          </pattern>
+        </defs>
+        <rect x="2" y="4" width="456" height="302" rx="12" fill="url(#tableFinish)" stroke="#ba9974" stroke-width="2"/>
+        <rect x="3" y="5" width="454" height="300" rx="11" fill="url(#woodGrain)"/>
+        <g id="whitePaper">
+          <path d="M17 46H444V286H17Z" fill="#3c2a21" opacity=".3"/>
+          <path d="M16 43H426L441 58V283H16Z" fill="url(#paperFinish)" stroke="#faf4e7"/>
+          <path d="M426 43v15h15Z" fill="#d6cdbc"/>
+        </g>
+        <g id="inkMarks" aria-hidden="true"></g>
+        <g id="liveInk" aria-hidden="true"></g>
+        <path id="parkingGuide" fill="none" stroke="#87796d" stroke-width="23" stroke-opacity=".22" stroke-dasharray="3 5"/>
+        <path id="parkingCenter" fill="none" stroke="#807367" stroke-width=".9" stroke-dasharray="4 5"/>
+        <text id="parkingLabel" class="apparatus-label" x="247" y="284" text-anchor="middle">末节停放位</text>
+        <g id="baseRail" aria-hidden="true"></g>
+        <g id="segmentTool" class="rail-tool" role="button" tabindex="0" data-tool="segment" aria-label="末节弧形轨道，拖到停放位拆下">
+          <g id="segmentRail" aria-hidden="true"></g>
+          <path id="segmentHit" stroke="transparent" stroke-width="53" fill="none" pointer-events="stroke"/>
+        </g>
+        <g id="outletLabels" aria-hidden="true"></g>
+        <g id="directionOverlay" aria-hidden="true"></g>
+        <g id="inkPad" aria-label="红印泥">
+          <ellipse cx="70" cy="268" rx="31" ry="5" fill="#2e1b12" opacity=".26"/>
+          <rect x="37" y="227" width="66" height="40" rx="9" fill="#523834" stroke="#755b50" stroke-width="2"/>
+          <rect x="41" y="231" width="58" height="29" rx="6" fill="#3f201d"/>
+          <rect x="46" y="235" width="48" height="21" rx="4" fill="#a31d29"/>
+          <rect x="46" y="235" width="48" height="21" rx="4" fill="url(#inkTexture)"/>
+          <text x="70" y="282" class="apparatus-label" text-anchor="middle">红印泥</text>
+        </g>
+        <g id="ballTool" class="rail-tool" role="button" tabindex="0" data-tool="ball" aria-label="钢球，拖到印泥">
+          <circle r="31" fill="transparent"/>
+          <ellipse cx="2" cy="7" rx="9" ry="5" fill="#192329" opacity=".35"/>
+          <circle r="9.3" fill="url(#steelFinish)" stroke="#263039" stroke-width=".9"/>
+          <path id="ballInk" d="M-8 4Q0 9 8 3A9.3 9.3 0 0 1-8 4Z" fill="#ba2334" hidden/>
+          <circle cx="-3.3" cy="-3.7" r="1.55" fill="#fff" opacity=".86"/>
+        </g>
+      </svg>
+      <div class="apparatus-actions" data-task-observations aria-label="器材操作与实时观测">
+        <p id="liveObservation" aria-live="polite">把钢球拖到红印泥上。</p>
+        <button id="paperButton" type="button" hidden>取下白纸</button>
+      </div>
+    </div>
+
+    <div class="mobile-tabs" id="mobileTabs" role="group" aria-label="实验数据面板切换">
+      <button class="mobile-tab" id="dataTab" type="button" aria-controls="dataDock" aria-expanded="false">数据面板<span class="badge" id="dataTabBadge" hidden>0</span></button>
+    </div>
+
+    <section class="dock drawer control" id="controlDock" aria-label="实验面板">
+      <div class="dock-header"><span>实验面板</span><button id="controlToggleBtn" type="button">收起</button></div>
+      <div class="dock-body" id="controlContent">
+        <div class="task-actions">
+          <button id="recordButton" type="button">记录红痕</button>
+          <label id="outletPickerLabel" for="outletPicker" hidden>比较出口
+            <select id="outletPicker"><option value="A">A</option><option value="B">B</option></select>
+          </label>
+          <div class="direction-choices" id="directionChoices" role="group" aria-label="判断纸面上箭头所指的方向" hidden>
+            <button type="button" data-direction="0">①</button>
+            <button type="button" data-direction="1">②</button>
+            <button type="button" data-direction="2">③</button>
+            <button type="button" data-direction="3">④</button>
+          </div>
+          <button id="compareButton" type="button" hidden>比较 A、B 方向</button>
+        </div>
+      </div>
+    </section>
+
+    <section class="dock drawer data collapsed" id="dataDock" aria-label="数据面板">
+      <div class="dock-header">
+        <span>数据面板<span class="badge" id="unreadBadge" hidden>0</span></span>
+        <button id="dataToggleBtn" type="button" aria-controls="dataContent" aria-expanded="false">展开</button>
+      </div>
+      <div class="panel-grip" aria-label="拖动数据面板"></div>
+      <div class="dock-body">
+        <button class="sheet-close" id="dataSheetCloseBtn" type="button" aria-label="收起数据面板" title="收起">⌄</button>
+        <p id="experimentConclusion" class="curve-result" hidden></p>
+        <section id="traceHistory" aria-label="A、B 离轨红痕比较" hidden>
+          <h3>离轨红痕对照</h3>
+          <svg id="historySvg" viewBox="0 0 240 106" role="img" aria-label="以各自出口为起点，叠放 A、B 记录的实际取样点"></svg>
+        </section>
+        <div id="dataContent"><p class="empty">完成一次有效离轨后，在任务卡记录红痕。</p></div>
+      </div>
+    </section>
+
+    <div id="demoCursor" hidden></div><div class="checkmark" id="checkmark"><div></div></div>
+  </main>
+
+  <div class="toolbar">
+    <button id="resetBtn" title="重置当前模式">重置关卡</button>
+    <button id="autoDemoBtn">演示模式</button>
+    <button id="pauseDemoBtn" hidden>暂停演示</button>
+    <button id="freeBtn">自由模式</button>
+  </div>
+
+  <div class="toast" id="toast">提示</div>
+
+  <div class="modal-mask" id="doneMask">
+    <div class="modal">
+      <h3>完成，你真棒!</h3>
+      <p>你已观察并比较 A、B 两处的速度方向。</p>
+      <button id="okBtn" class="ok">OK</button>
+    </div>
+  </div>
+
+
+  <div class="explanation">
+    <h2>实验名：观察做曲线运动物体的速度方向</h2>
+    <ul>
+      <li><b>关键操作与现象：</b>在水平桌面铺好白纸，将钢球蘸上红印泥，从同一入口 C 释放。先用完整轨道观察钢球从 A 离轨，再拆下末节观察从 B 离轨。每次观察靠近出口的红痕。</li>
+      <li><b>判断方法：</b>从出口沿红痕指向钢球离开的方向读图。页面演示钢球离轨后在水平纸面上的短距离运动。</li>
+      <li id="explanationConclusion" hidden><b>实验结论：</b>曲线运动物体在某一点的速度，沿轨迹在该点的切线并指向运动的前方。钢球经过 A、B 两点时的速度方向不同。</li>
+    </ul>
+  </div>
+  </div>
+
+<script id="curveDirectionModel">
+(() => {
+  'use strict';
+  const COURSE = Object.freeze({
+    center: Object.freeze({x:174, y:225}), radius:145, start:198, B:259, A:306,
+    pad:Object.freeze({x:70, y:247}), parking:Object.freeze({x:42, y:151}),
+    paper:Object.freeze({x:16, y:43, width:425, height:240})
+  });
+  const SPEED = 152;
+  const COAST_SECONDS = 1.46;
+  const SAMPLE_GAP = 4;
+  const FIRST_SAMPLE = 2;
+  const toRadians = angle => angle * Math.PI / 180;
+  const plus = (p, direction, length) => ({x:p.x + direction.x * length, y:p.y + direction.y * length});
+  const delta = (p, origin) => ({x:p.x-origin.x, y:p.y-origin.y});
+  const dot = (a, b) => a.x*b.x + a.y*b.y;
+  const cross = (a, b) => a.x*b.y - a.y*b.x;
+  const unit = vector => {
+    const length = Math.hypot(vector.x, vector.y);
+    return length > 0 && Number.isFinite(length) ? {x:vector.x/length, y:vector.y/length} : null;
+  };
+
+  function railPoint(angle, radius=COURSE.radius) {
+    const radians = toRadians(angle);
+    return {x:COURSE.center.x + radius * Math.cos(radians), y:COURSE.center.y + radius * Math.sin(radians)};
+  }
+
+  function exitGeometry(outlet) {
+    const angle = toRadians(COURSE[outlet]), point = railPoint(COURSE[outlet]);
+    return {
+      point, tangent:{x:-Math.sin(angle), y:Math.cos(angle)},
+      normal:{x:Math.cos(angle), y:Math.sin(angle)},
+      chord:unit(delta(point, railPoint(COURSE.start)))
+    };
+  }
+
+  function directionMatches(trial, direction) {
+    const forward = unit(direction);
+    if (!forward || trial.samples.length < 4) return false;
+    let lastProjection = 0;
+    for (const mark of trial.samples.slice(0, 4)) {
+      const offset = delta(mark, trial.exit);
+      const projection = dot(offset, forward);
+      if (projection <= lastProjection || Math.abs(cross(offset, forward)) > .6) return false;
+      lastProjection = projection;
+    }
+    return true;
+  }
+
+  function createLab(mode='guided') {
+    let state;
+    let nextId = 1;
+    const success = () => ({ok:true});
+    const fail = reason => ({ok:false, reason});
+    const outlet = () => state.mounted ? 'A' : 'B';
+    const busy = () => state.trial && state.trial.phase !== 'settled';
+    const evidence = which => state.records.findLast(record => record.outlet === which);
+
+    function reset(nextMode=state?.mode || mode) {
+      if (!['guided','free'].includes(nextMode)) throw new TypeError('Invalid mode');
+      state = {
+        mode:nextMode, step:0, mounted:true, paper:true, ballPlace:'start',
+        ball:railPoint(COURSE.start), coated:false, trial:null, records:[],
+        choices:{A:null,B:null}, analysis:null, completed:false
+      };
+    }
+
+    function dip() {
+      if (busy()) return fail('等钢球停稳后再蘸印泥。');
+      if (state.mode === 'guided' && state.step > 1) return fail('这一关请用已有红痕判断方向。');
+      state.coated = true;
+      state.ballPlace = 'pad';
+      state.ball = {...COURSE.pad};
+      return success();
+    }
+
+    function placeAtStart() {
+      if (busy()) return fail('等钢球停稳后再放回 C。');
+      if (!state.coated) return fail('先把钢球拖到印泥上蘸一下。');
+      state.ballPlace = 'start';
+      state.ball = railPoint(COURSE.start);
+      return success();
+    }
+
+    function moveSegment(mount) {
+      if (busy()) return fail('先等钢球停稳，再拆装末节。');
+      if (state.mode === 'guided' && (state.step !== 1 || mount)) return fail('先记录 A，再把末节拖到右下方的停放位。');
+      if (state.mounted === mount) return fail('末节已经在这里。');
+      state.mounted = mount;
+      return success();
+    }
+
+    function setPaper(present) {
+      if (state.mode !== 'free' || busy()) return fail('自由模式且钢球停稳后才能更换白纸。');
+      state.paper = present;
+      return success();
+    }
+
+    function release() {
+      if (busy()) return fail('钢球正在滚动。');
+      if (state.mode === 'guided' && state.step > 1) return fail('这一关请在红痕旁选择方向。');
+      if (state.mode === 'guided' && state.step === 1 && outlet() !== 'B') return fail('请先实拖拆下末节，露出出口 B。');
+      if (!state.coated || state.ballPlace !== 'start') return fail('先蘸印泥，再把钢球放回入口 C。');
+      const currentOutlet = outlet();
+      const {point, tangent} = exitGeometry(currentOutlet);
+      state.trial = {
+        id:nextId++, outlet:currentOutlet, start:railPoint(COURSE.start), exit:point, tangent,
+        startSpeed:SPEED, paper:state.paper, ink:state.coated, samples:[],
+        exitAt:toRadians(COURSE[currentOutlet]-COURSE.start) * COURSE.radius / SPEED,
+        elapsed:0, phase:'track', recorded:false
+      };
+      state.coated = false;
+      state.ballPlace = 'rolling';
+      return success();
+    }
+
+    function advance(dt) {
+      if (!busy() || !Number.isFinite(dt) || dt <= 0) return;
+      const trial = state.trial;
+      trial.elapsed += dt;
+      if (trial.elapsed < trial.exitAt) {
+        const angle = COURSE.start + trial.elapsed * SPEED / COURSE.radius * 180 / Math.PI;
+        state.ball = railPoint(angle);
+        return;
+      }
+      trial.phase = 'paper';
+      const coast = Math.min(trial.elapsed - trial.exitAt, COAST_SECONDS);
+      const distance = SPEED * coast * (1 - coast / (2 * COAST_SECONDS));
+      state.ball = plus(trial.exit, trial.tangent, distance);
+      if (trial.ink && trial.paper) {
+        const paper = COURSE.paper;
+        for (let d = FIRST_SAMPLE + trial.samples.length * SAMPLE_GAP; d <= distance; d += SAMPLE_GAP) {
+          const mark = plus(trial.exit, trial.tangent, d);
+          if (mark.x < paper.x || mark.x > paper.x + paper.width || mark.y < paper.y || mark.y > paper.y + paper.height) break;
+          trial.samples.push(mark);
+        }
+      }
+      if (coast >= COAST_SECONDS) {
+        trial.phase = 'settled';
+        state.ballPlace = 'end';
+      }
+    }
+
+    function record() {
+      const trial = state.trial;
+      if (!trial || trial.phase !== 'settled') return fail('从 C 释放，等球越过出口并停稳后再记录。');
+      if (!directionMatches(trial, trial.tangent)) return fail('还没有有效红痕。铺好白纸、蘸印泥，再从 C 释放。');
+      if (trial.recorded) return fail('这次离轨已记录，请使用另一个出口或重新释放。');
+      if (state.mode === 'guided' && trial.outlet !== ['A','B'][state.step]) return fail('请按关卡记录对应出口。');
+      const {id,outlet,start,exit,tangent,startSpeed,samples} = trial;
+      state.records.push({id,outlet,start,exit,tangent,startSpeed,samples:samples.slice()});
+      trial.recorded = true;
+      state.choices[outlet] = null;
+      state.analysis = null;
+      if (state.mode === 'guided') state.step++;
+      return success();
+    }
+
+    function judge(which, direction) {
+      const record = evidence(which);
+      if (!record) return fail('先保存这个出口的红痕。');
+      if (state.mode === 'guided' && which !== ({2:'A',3:'B'})[state.step]) return fail('请按当前关卡选择出口。');
+      if (!directionMatches(record, direction)) return fail('从出口沿红痕朝钢球离开的方向再选一次。');
+      state.choices[which] = {id:record.id, direction:unit(direction)};
+      state.analysis = null;
+      if (state.mode === 'guided') state.step++;
+      return success();
+    }
+
+    function compare() {
+      const A = evidence('A'), B = evidence('B');
+      if (!A || !B || A.id === B.id || A.start.x !== B.start.x || A.start.y !== B.start.y || A.startSpeed !== B.startSpeed)
+        return fail('需要从同一入口 C 释放，分别记录 A 和 B 的有效红痕。');
+      if (state.choices.A?.id !== A.id || state.choices.B?.id !== B.id) return fail('请先在两个出口各选一支与红痕同向的箭头。');
+      state.analysis = {A:A.id,B:B.id};
+      if (state.mode === 'guided') state.completed = true;
+      return success();
+    }
+
+    reset();
+    return {get state(){return state;}, reset, dip, placeAtStart, moveSegment, setPaper, release, advance, record, judge, compare};
+  }
+
+  window.CurveDirectionLab = Object.freeze({COURSE, createLab, railPoint, exitGeometry, directionMatches});
+})();
+</script>
+<script id="physicsLabShellTemplate">
+(() => {
+  'use strict';
+  const {COURSE, createLab, railPoint, exitGeometry} = window.CurveDirectionLab;
+  const $ = selector => document.querySelector(selector);
+  const svg = $('#railScene'), stage = $('#stage'), data = $('#dataDock'), cursor = $('#demoCursor');
+  const ballTool = $('#ballTool'), segmentTool = $('#segmentTool');
+  const start = railPoint(COURSE.start), segmentMid = railPoint((COURSE.B+COURSE.A)/2);
+  const offset = (p, v) => ({x:p.x+v.x,y:p.y+v.y});
+  const difference = (p, v) => ({x:p.x-v.x,y:p.y-v.y});
+  const distance = (a, b) => Math.hypot(a.x-b.x,a.y-b.y);
+  const interpolate = (a,b,t) => ({x:a.x+(b.x-a.x)*t,y:a.y+(b.y-a.y)*t});
+  const pt = p => p.x.toFixed(3)+' '+p.y.toFixed(3);
+  const transform = p => 'translate('+pt(p)+')';
+  const ZERO = {x:0,y:0};
+
+  const STEPS = [
+    '记录钢球从 A 离轨的红痕',
+    '拆下末节，记录 B 出口的红痕',
+    '判断钢球经过 A 时的速度方向',
+    '判断钢球经过 B 时的速度方向',
+    '比较 A、B 两处的速度方向'
+  ];
+  const AUTO_DEMO_TIMING = {
+    reveal:180, aim:360, action:820, observe:780, press:220, record:420, transition:460, analysis:620, settle:120
+  };
+  const numbers = ['①','②','③','④'];
+  const resultText = '钢球在 A、B 处离轨的方向不同，各自沿轨迹在该点的切线向前。曲线运动中，速度方向随位置改变。';
+  let lab = createLab();
+  const ui = {
+    unread:new Set(), chosenOutlet:'A', drag:null, frame:0, previous:0,
+    auto:false, paused:false, scripted:false, token:0, saved:null, checkTimer:0, toastTimer:0
+  };
+  const free = () => lab.state.mode === 'free';
+  const busy = () => lab.state.trial && lab.state.trial.phase !== 'settled';
+  const allowed = () => !ui.auto || ui.scripted;
+  const outlet = () => lab.state.mounted ? 'A' : 'B';
+  const dataOpen = () => !data.classList.contains('collapsed');
+  const canChoose = () => free() || lab.state.step === 2 || lab.state.step === 3;
+  const judgementOutlet = () => free() ? ui.chosenOutlet : lab.state.step === 3 ? 'B' : 'A';
+  const recordFor = which => lab.state.records.findLast(row => row.outlet === which);
+
+  function arc(from, to, radius=COURSE.radius) {
+    return 'M'+pt(railPoint(from,radius))+' A'+radius+' '+radius+' 0 0 1 '+pt(railPoint(to,radius));
+  }
+
+  function trackPiece(from, to) {
+    const rails = [-8.5,8.5].map(side => {
+      const path = arc(from,to,COURSE.radius+side);
+      return '<path d="'+path+'" fill="none" stroke="#40515a" stroke-width="6.2"/>'+
+        '<path d="'+path+'" fill="none" stroke="url(#railFinish)" stroke-width="4.3"/>'+
+        '<path d="'+path+'" fill="none" stroke="#e4eded" stroke-opacity=".7" stroke-width="1.1"/>';
+    });
+    const endCaps = [from,to].map(angle =>
+      '<path d="M'+pt(railPoint(angle,COURSE.radius-12))+'L'+pt(railPoint(angle,COURSE.radius-5))+
+      ' M'+pt(railPoint(angle,COURSE.radius+5))+'L'+pt(railPoint(angle,COURSE.radius+12))+
+      '" stroke="#23353f" stroke-width="1.9"/>');
+    return '<path d="'+arc(from,to)+'" fill="none" stroke="#514339" stroke-opacity=".23" stroke-width="24" transform="translate(1.4 2.8)"/>'+
+      '<path d="'+arc(from,to)+'" fill="none" stroke="#adb6b3" stroke-width="20"/>'+
+      '<path d="'+arc(from,to)+'" fill="none" stroke="#d7dad3" stroke-width="13"/>'+
+      rails.join('')+endCaps.join('');
+  }
+
+  $('#baseRail').innerHTML = trackPiece(COURSE.start, COURSE.B-.4);
+  $('#segmentRail').innerHTML = trackPiece(COURSE.B+.4, COURSE.A);
+  $('#segmentHit').setAttribute('d',arc(COURSE.B,COURSE.A));
+  for (const id of ['parkingGuide','parkingCenter']) {
+    $('#'+id).setAttribute('d',arc(COURSE.B,COURSE.A));
+    $('#'+id).setAttribute('transform',transform(COURSE.parking));
+  }
+
+  function choices(which) {
+    const {tangent,normal,chord} = exitGeometry(which), reverse = {x:-tangent.x,y:-tangent.y};
+    return which === 'A' ? [chord,tangent,reverse,normal] : [reverse,normal,tangent,chord];
+  }
+
+  function label(point, text, color, dx, dy) {
+    return '<text class="outlet-letter" x="'+(point.x+dx)+'" y="'+(point.y+dy)+'" fill="'+color+'">'+text+'</text>';
+  }
+
+  function markTrail(samples, name) {
+    const dots = samples.map(p => '<circle cx="'+p.x+'" cy="'+p.y+'" r="1.7" fill="#ad2231" opacity=".88"/>').join('');
+    const smear = samples.length > 1 ? '<path d="M'+samples.map(pt).join('L')+'" fill="none" stroke="#bc2635" opacity=".59" stroke-width="2.1" stroke-linecap="round"/>' : '';
+    return '<g data-trace="'+name+'">'+smear+dots+'</g>';
+  }
+
+  function paintTraces() {
+    const s = lab.state;
+    const active = s.paper && s.trial?.paper && !s.trial.recorded ? s.trial.samples : [];
+    $('#liveInk').innerHTML = active.length ? markTrail(active,s.trial.outlet) : '';
+  }
+
+  function paintMovingParts() {
+    const s = lab.state, drag = ui.drag;
+    const segmentOffset = drag?.tool === 'segment' ? drag.offset : s.mounted ? ZERO : COURSE.parking;
+    const ballPoint = drag?.tool === 'ball' ? drag.at : s.ball;
+    segmentTool.setAttribute('transform',transform(segmentOffset));
+    ballTool.setAttribute('transform',transform(ballPoint));
+    $('#ballInk').toggleAttribute('hidden',!s.coated && !busy());
+  }
+
+  function drawScene() {
+    const s = lab.state;
+    $('#whitePaper').toggleAttribute('hidden',!s.paper);
+    paintMovingParts();
+    paintTraces();
+    const saved = ['A','B'].map(recordFor).filter(Boolean);
+    $('#inkMarks').innerHTML = s.paper ? saved.map(row => markTrail(row.samples,row.outlet)).join('') : '';
+    const A = exitGeometry('A').point, B = exitGeometry('B').point;
+    const active = outlet(), isPicking = canChoose() && Boolean(recordFor(judgementOutlet()));
+    $('#outletLabels').innerHTML = label(start,'C','#483b31',-4,32)+
+      (s.mounted || recordFor('A') ? label(A,'A',active === 'A' ? '#263543' : '#8e2838',4,-16) : '')+
+      label(B,'B',active === 'B' ? '#263543' : '#594f46',-16,27)+
+      '<circle cx="'+exitGeometry(active).point.x+'" cy="'+exitGeometry(active).point.y+'" r="2.2" fill="#674122"/>';
+    const which = judgementOutlet();
+    const confirmed = ['A','B'].filter(key=> s.choices[key] && (!isPicking || which!==key));
+    let arrows = confirmed.map(key=>{
+      const origin=recordFor(key).exit, direction=s.choices[key].direction;
+      const near={x:origin.x+direction.x*12,y:origin.y+direction.y*12};
+      const end={x:origin.x+direction.x*95,y:origin.y+direction.y*95};
+      return '<path d="M'+pt(near)+'L'+pt(end)+'" stroke="#125b45" stroke-width="2.5" stroke-dasharray="6 4" marker-end="url(#chosenTip)"/>';
+    }).join('');
+    if (isPicking) {
+      const origin=recordFor(which).exit;
+      arrows += choices(which).map((v,index)=>{
+        const end={x:origin.x+v.x*57,y:origin.y+v.y*57};
+        const caption={x:origin.x+v.x*70,y:origin.y+v.y*70+5};
+        return '<path d="M'+pt(origin)+'L'+pt(end)+'" stroke="#206c8d" stroke-width="2.1" marker-end="url(#arrowTip)"/>'+
+          '<text class="direction-number" x="'+caption.x+'" y="'+caption.y+'" text-anchor="middle">'+numbers[index]+'</text>';
+      }).join('');
+    }
+    $('#directionOverlay').innerHTML = arrows;
+    ballTool.setAttribute('aria-label',s.ballPlace === 'pad' ? '钢球，拖回入口 C' :
+      s.ballPlace==='start'&&s.coated ? '钢球，点击从入口 C 释放' : '钢球，拖到红印泥');
+    segmentTool.setAttribute('aria-label',s.mounted ? '末节轨道，拖到停放位拆下' : '末节轨道，拖回接缝复装');
+    for (const control of [ballTool,segmentTool]) control.setAttribute('aria-disabled',String(Boolean(busy())));
+  }
+
+  function advisory() {
+    const s = lab.state, trial = s.trial;
+    if (s.completed) return ['已完成','比较纸面上 A、B 两条红痕和箭头。'];
+    if (busy()) return trial.phase === 'track' ? ['钢球沿轨道滚动','观察钢球怎样接近出口 '+trial.outlet+'。'] :
+      ['钢球已离轨','看钢球越过 '+trial.outlet+' 后在桌面上的行进方向。'];
+    if (!free() && s.step === 4) return ['待比较','比较两条红痕旁的有向箭头。'];
+    if (!free() && s.step >= 2) return ['判断 '+judgementOutlet()+' 的方向','从 '+judgementOutlet()+' 出口看红痕，选择钢球离开的方向。'];
+    if (!free() && s.step === 1 && s.mounted) return ['待拆末节','把接缝右侧的末节拖到右下方停放位。'];
+    if (s.ballPlace === 'pad') return ['已蘸印泥','把蘸好印泥的钢球拖回入口 C。'];
+    if (s.ballPlace==='start'&&s.coated) return ['待释放','轻点 C 处钢球，从同一入口释放。'];
+    if (trial?.phase==='settled'&&!trial.recorded) return trial.samples.length ?
+      [trial.outlet+' 出口已留痕','球已停稳，观察近出口红痕，然后在任务卡记录。'] :
+      ['没有有效红痕','铺好白纸并重新蘸印泥，从 C 再试一次。'];
+    return ['待蘸印泥','把钢球拖到红印泥上。'];
+  }
+
+  function text(element,value) {
+    if (element.textContent !== value) element.textContent = value;
+  }
+
+  function syncBadge() {
+    const identities = new Set(lab.state.records.map(record=>record.id));
+    ui.unread = new Set([...ui.unread].filter(id=>identities.has(id)&&!dataOpen()));
+    const count = ui.unread.size, caption = count > 99 ? '99+' : String(count);
+    for (const badge of [$('#unreadBadge'),$('#dataTabBadge')]) {
+      text(badge,caption);
+      badge.hidden = count === 0;
+    }
+  }
+
+  function showData(open) {
+    const mobile = stage.clientWidth <= 720;
+    data.classList.toggle('collapsed',!open);
+    data.classList.toggle('mobile-sheet',mobile);
+    $('#dataTab').classList.toggle('active',open);
+    for (const node of [$('#dataTab'),$('#dataToggleBtn')]) node.setAttribute('aria-expanded',String(open));
+    text($('#dataToggleBtn'),open ? '收起' : '展开');
+    $('#mobileTabs').classList.toggle('attached',mobile&&open);
+    syncBadge();
+  }
+
+  function renderData() {
+    const {records,analysis} = lab.state;
+    let html = '<p class="empty">完成一次有效离轨后，在任务卡记录红痕。</p>';
+    if (records.length) {
+      html = '<ol class="trial-history">'+records.map((row,index)=>
+        '<li data-record-id="'+row.id+'"><strong>第 '+(index+1)+' 次 · '+row.outlet+' 出口</strong><small>入口 C · '+row.samples.length+' 个痕迹点</small></li>').join('')+'</ol>';
+    }
+    $('#dataContent').innerHTML = html;
+    const conclusion = $('#experimentConclusion'), history = $('#traceHistory');
+    conclusion.hidden = !analysis;
+    text(conclusion,analysis ? resultText : '');
+    $('#explanationConclusion').hidden = !analysis;
+    if (analysis) {
+      const origin = {x:58,y:38};
+      const plotScale = .83;
+      const traces = ['A','B'].map(key=>{
+        const row = records.find(record=>record.id===analysis[key]);
+        const samples = row.samples.map(mark=>{
+          const relative = difference(mark,row.exit);
+          return offset(origin,{x:relative.x*plotScale,y:relative.y*plotScale});
+        });
+        const end = offset(samples.at(-1),key==='A'?{x:6,y:-3}:{x:5,y:-5});
+        return markTrail(samples,key)+label(end,key,'#4e2d32',0,0);
+      }).join('');
+      $('#historySvg').innerHTML = '<circle cx="'+origin.x+'" cy="'+origin.y+'" r="2.8" fill="#48352c"/>'+
+        '<text x="'+(origin.x-9)+'" y="'+(origin.y-8)+'" text-anchor="end" fill="#48352c" font-size="12">出口</text>'+traces;
+    } else {
+      $('#historySvg').replaceChildren();
+    }
+    history.hidden = !analysis;
+    syncBadge();
+  }
+
+  function render() {
+    const s = lab.state, step = s.step, [status,observation] = advisory();
+    text($('#taskStep'),free()?'自由模式':'关卡 '+(step+1)+' / '+STEPS.length);
+    text($('#taskText'),free()?'自由拆装轨道，比较出口痕迹':STEPS[step]);
+    text($('#taskHint'),observation);
+    text($('#modeTag'),ui.auto?'演示模式 · '+(ui.paused?'已暂停':'自动运行'):
+      free()?'自由模式 · 自主探索':'闯关模式 · '+(s.completed?'已通关':'关卡 '+(step+1)+'/'+STEPS.length));
+    text($('#statusTag'),'状态：'+status);
+    text($('#liveObservation'),observation);
+    text($('#autoDemoBtn'),ui.auto?'退出演示':'演示模式');
+    text($('#pauseDemoBtn'),ui.paused?'继续演示':'暂停演示');
+    text($('#freeBtn'),free()?'退出自由模式':'自由模式');
+    $('#pauseDemoBtn').hidden = !ui.auto;
+    $('#freeBtn').disabled = ui.auto;
+    $('#autoDemoBtn').disabled = free();
+    $('#dots').hidden = free();
+    [...$('#dots').children].forEach((el,i)=>{
+      el.className = 'dot'+(i<step||s.completed?' done':i===step?' active':'');
+    });
+    const recordButton = $('#recordButton');
+    recordButton.hidden = !free() && step > 1;
+    text(recordButton,free()?'记录红痕':'记录 '+(step===0?'A':'B')+' 红痕');
+    $('#paperButton').hidden = !free();
+    text($('#paperButton'),s.paper?'取下白纸':'铺好白纸');
+    $('#directionChoices').hidden = !(canChoose()&&recordFor(judgementOutlet()));
+    $('#outletPickerLabel').hidden = !free() || !s.records.length;
+    for (const option of $('#outletPicker').options) option.disabled = !recordFor(option.value);
+    $('#outletPicker').value = ui.chosenOutlet;
+    $('#compareButton').hidden = free() ? !s.records.length : step!==4 || s.completed;
+    drawScene();
+  }
+
+  function announce(message) {
+    const toast = $('#toast');
+    clearTimeout(ui.toastTimer);
+    text(toast,message);
+    toast.classList.add('error','show');
+    ui.toastTimer = setTimeout(()=>toast.classList.remove('error','show'),1700);
+  }
+
+  function checkFeedback() {
+    const check = $('#checkmark');
+    clearTimeout(ui.checkTimer);
+    check.classList.remove('active');
+    void check.offsetWidth;
+    check.classList.add('active');
+    ui.checkTimer = setTimeout(()=>check.classList.remove('active'),560);
+  }
+
+  function tick(now) {
+    ui.frame = 0;
+    if (!busy()) return;
+    const lastPhase = lab.state.trial.phase;
+    if (!ui.paused) lab.advance(Math.max(0,Math.min(.045,(now-ui.previous)/1000)));
+    ui.previous = now;
+    if (lastPhase !== lab.state.trial.phase) render();
+    else {paintMovingParts();paintTraces();}
+    if (busy()) ui.frame = requestAnimationFrame(tick);
+  }
+
+  function act(action, ...args) {
+    const result = lab[action](...args);
+    if (!result.ok) {
+      announce(result.reason);
+      return false;
+    }
+    if (action==='release') {
+      ui.previous = performance.now();
+      if (!ui.frame) ui.frame = requestAnimationFrame(tick);
+    }
+    if (action==='record') {
+      const row = lab.state.records.at(-1);
+      if (!dataOpen()) ui.unread.add(row.id);
+      ui.chosenOutlet = row.outlet;
+      renderData();
+    }
+    if (action==='compare') {
+      renderData();
+      showData(true);
+      if (lab.state.completed) {
+        $('#doneMask').style.display = 'flex';
+        $('#okBtn').focus({preventScroll:true});
+      }
+    }
+    if (['record','compare','judge'].includes(action)) checkFeedback();
+    render();
+    return true;
+  }
+
+  function toSvg(event) {
+    return new DOMPoint(event.clientX,event.clientY).matrixTransform(svg.getScreenCTM().inverse());
+  }
+
+  function toScreen(p) {return new DOMPoint(p.x,p.y).matrixTransform(svg.getScreenCTM());}
+
+  function currentSegmentOffset() {return lab.state.mounted ? ZERO : COURSE.parking;}
+
+  svg.addEventListener('pointerdown',event=>{
+    if (!allowed() || ui.drag || busy() || event.button !== 0) return;
+    const tool=event.target.closest('[data-tool]')?.dataset.tool;
+    if (!tool) return;
+    const at=toSvg(event);
+    ui.drag={tool,id:event.pointerId,origin:at,at,offset:currentSegmentOffset(),moved:false};
+    if (!ui.scripted) svg.setPointerCapture(event.pointerId);
+    event.preventDefault();
+  });
+
+  function movePointer(event) {
+    const drag=ui.drag;
+    if (!drag || drag.id!==event.pointerId) return;
+    const at=toSvg(event);
+    drag.at={x:Math.max(6,Math.min(454,at.x)),y:Math.max(8,Math.min(302,at.y))};
+    const movement=difference(drag.at,drag.origin);
+    drag.moved ||= Math.hypot(movement.x,movement.y) > 6;
+    if (drag.tool==='segment') drag.offset=offset(currentSegmentOffset(),movement);
+    paintMovingParts();
+  }
+  svg.addEventListener('pointermove',movePointer);
+  svg.addEventListener('pointerup', event=>{
+    const drag=ui.drag;
+    if (!drag || drag.id!==event.pointerId) return;
+    movePointer(event);
+    ui.drag=null;
+    if (drag.tool==='ball') {
+      if (!drag.moved && lab.state.ballPlace==='start') act('release');
+      else if (drag.moved && distance(drag.at,COURSE.pad)<=28) act('dip');
+      else if (drag.moved && distance(drag.at,start)<=26) act('placeAtStart');
+      else announce('把钢球放到红印泥或入口 C。');
+    } else {
+      const target=lab.state.mounted?COURSE.parking:ZERO;
+      if (drag.moved && distance(drag.offset,target)<=39) act('moveSegment',!lab.state.mounted);
+      else announce(lab.state.mounted?'把末节拖到右下方停放位。':'把末节拖回弧轨接缝。');
+    }
+    paintMovingParts();
+  });
+  for (const type of ['pointercancel','lostpointercapture']) svg.addEventListener(type,()=>{
+    if (!ui.drag) return;
+    ui.drag=null;
+    paintMovingParts();
+  });
+  svg.addEventListener('keydown',event=>{
+    if (!allowed() || !['Enter',' '].includes(event.key) || event.repeat) return;
+    const tool=event.target.closest('[data-tool]')?.dataset.tool;
+    if (!tool) return;
+    event.preventDefault();
+    if (tool==='segment') act('moveSegment',!lab.state.mounted);
+    else if (lab.state.ballPlace==='pad') act('placeAtStart');
+    else if (lab.state.ballPlace==='start'&&lab.state.coated) act('release');
+    else act('dip');
+  });
+
+  $('#recordButton').addEventListener('click',()=>{if(allowed())act('record');});
+  $('#paperButton').addEventListener('click',()=>{if(allowed())act('setPaper',!lab.state.paper);});
+  $('#outletPicker').addEventListener('change',event=>{ui.chosenOutlet=event.target.value;render();});
+  $('#directionChoices').addEventListener('click',event=>{
+    const button=event.target.closest('[data-direction]');
+    if (!allowed() || !button) return;
+    const which=judgementOutlet();
+    act('judge',which,choices(which)[Number(button.dataset.direction)]);
+  });
+  $('#compareButton').addEventListener('click',()=>{
+    if (allowed()&&!lab.state.analysis) act('compare');
+  });
+  const toggleData = () => showData(!dataOpen());
+  $('#dataToggleBtn').onclick=toggleData;
+  $('#dataTab').onclick=toggleData;
+  $('#dataSheetCloseBtn').onclick=()=>showData(false);
+  $('#okBtn').onclick=()=>{$('#doneMask').style.display='none';(stage.clientWidth<=720?$('#dataTab'):$('#dataToggleBtn')).focus();};
+
+  function stopEffects() {
+    cancelAnimationFrame(ui.frame);
+    clearTimeout(ui.checkTimer);
+    clearTimeout(ui.toastTimer);
+    ui.frame=0;
+    ui.drag=null;
+    $('#checkmark').classList.remove('active');
+    $('#doneMask').style.display='none';
+    $('#toast').classList.remove('error','show');
+  }
+
+  function reset(mode=lab.state.mode) {
+    stopEffects();
+    lab.reset(mode);
+    ui.unread.clear();
+    ui.chosenOutlet='A';
+    showData(false);
+    renderData();
+    render();
+  }
+
+  const CANCELLED = new Error('AUTO_CANCELLED');
+  function wait(ms, token) {
+    return new Promise((resolve,reject)=>{
+      let elapsed=0, previous=performance.now();
+      function frame(now) {
+        if (token!==ui.token) {reject(CANCELLED);return;}
+        if (!ui.paused) elapsed+=Math.max(0,Math.min(50,now-previous));
+        previous=now;
+        if (elapsed>=ms) resolve();
+        else requestAnimationFrame(frame);
+      }
+      requestAnimationFrame(frame);
+    });
+  }
+
+  function reveal(element) {
+    const rect=element.getBoundingClientRect();
+    if (rect.top<8 || rect.bottom>innerHeight-8) element.scrollIntoView({block:'center', behavior:'instant'});
+  }
+
+  function showCursor(point) {
+    const bounds=stage.getBoundingClientRect();
+    cursor.hidden=false;
+    cursor.style.left=(point.x-bounds.left)+'px';
+    cursor.style.top=(point.y-bounds.top)+'px';
+  }
+
+  function asDemo(action) {
+    ui.scripted=true;
+    try {action();}
+    finally {ui.scripted=false;}
+  }
+
+  async function stageGesture(tool,from,to,token) {
+    if (dataOpen()) showData(false);
+    reveal(svg);
+    showCursor(toScreen(from));
+    await wait(AUTO_DEMO_TIMING.aim,token);
+    const hit=toScreen(from);
+    const element=document.elementFromPoint(hit.x,hit.y);
+    if (element?.closest('[data-tool]')?.dataset.tool!==tool) throw new Error('AUTO_HIT_MISMATCH:'+tool);
+    const send=(type,p,target)=>{
+      const at=toScreen(p);
+      asDemo(()=>target.dispatchEvent(new PointerEvent(type,{
+        bubbles:true,pointerId:31,pointerType:'mouse',isPrimary:true,button:0,
+        clientX:at.x,clientY:at.y,cancelable:true
+      })));
+    };
+    cursor.classList.add('pulse');
+    send('pointerdown',from,element);
+    if (to) {
+      const pieces=14;
+      for (let i=1;i<=pieces;i++) {
+        await wait(AUTO_DEMO_TIMING.action/pieces,token);
+        const point=interpolate(from,to,i/pieces);
+        showCursor(toScreen(point));
+        send('pointermove',point,svg);
+      }
+    } else await wait(AUTO_DEMO_TIMING.press,token);
+    send('pointerup',to||from,svg);
+    cursor.classList.remove('pulse');
+    await wait(AUTO_DEMO_TIMING.settle,token);
+  }
+
+  async function buttonGesture(button, token) {
+    await wait(AUTO_DEMO_TIMING.reveal,token);
+    reveal(button);
+    const {left,right,top,bottom}=button.getBoundingClientRect();
+    const p={x:(left+right)/2,y:(top+bottom)/2};
+    showCursor(p);
+    await wait(AUTO_DEMO_TIMING.aim,token);
+    if (!button.contains(document.elementFromPoint(p.x,p.y))) throw new Error('AUTO_CONTROL_HIT_MISMATCH:'+button.id);
+    cursor.classList.add('pulse');
+    asDemo(()=>button.click());
+    await wait(AUTO_DEMO_TIMING.press,token);
+    cursor.classList.remove('pulse');
+    await wait(AUTO_DEMO_TIMING.record,token);
+  }
+
+  function leaveDemo(restore) {
+    ui.token++;
+    ui.auto=false;
+    ui.paused=false;
+    ui.drag=null;
+    cursor.hidden=true;
+    cursor.classList.remove('pulse');
+    if (restore && ui.saved) {
+      stopEffects();
+      ({lab,unread:ui.unread,chosenOutlet:ui.chosenOutlet}=ui.saved);
+      showData(ui.saved.panelOpen);
+      renderData();
+      if (busy()) {
+        ui.previous=performance.now();
+        ui.frame=requestAnimationFrame(tick);
+      }
+    }
+    ui.saved=null;
+    render();
+  }
+
+  async function demo() {
+    if (free() || ui.auto) return;
+    ui.saved={lab,unread:new Set(ui.unread),chosenOutlet:ui.chosenOutlet,panelOpen:dataOpen()};
+    lab=createLab();
+    ui.auto=true;
+    const token=++ui.token;
+    reset();
+    try {
+      for (const which of ['A','B']) {
+        if (which==='B') {
+          await stageGesture('segment',segmentMid,offset(segmentMid,COURSE.parking),token);
+          if (lab.state.mounted) throw new Error('AUTO_SEGMENT_NOT_REMOVED');
+        }
+        await stageGesture('ball',lab.state.ball,COURSE.pad,token);
+        await stageGesture('ball',COURSE.pad,start,token);
+        await stageGesture('ball',start,null,token);
+        if (lab.state.trial?.outlet!==which) throw new Error('AUTO_RELEASE_FAILED:'+which);
+        while (busy()) await wait(AUTO_DEMO_TIMING.settle,token);
+        await wait(AUTO_DEMO_TIMING.observe,token);
+        const count=lab.state.records.length, id=lab.state.trial.id;
+        await buttonGesture($('#recordButton'),token);
+        if (lab.state.records.length!==count+1 || lab.state.records.at(-1).id!==id)
+          throw new Error('AUTO_RECORD_NOT_PERSISTED:'+which);
+        await wait(AUTO_DEMO_TIMING.transition,token);
+      }
+      await buttonGesture($('[data-direction="1"]'),token);
+      await wait(AUTO_DEMO_TIMING.transition,token);
+      await buttonGesture($('[data-direction="2"]'),token);
+      await wait(AUTO_DEMO_TIMING.analysis,token);
+      await buttonGesture($('#compareButton'),token);
+      if (!lab.state.completed) throw new Error('AUTO_COMPARISON_UNVERIFIED');
+    } catch (error) {
+      if (error!==CANCELLED && token===ui.token) {
+        console.error('[curve direction demo]',error);
+        leaveDemo(true);
+        announce('演示中断，请重试或使用闯关模式。');
+      }
+    } finally {
+      if (token===ui.token) leaveDemo(false);
+    }
+  }
+
+  $('#autoDemoBtn').onclick=()=>ui.auto?leaveDemo(true):demo();
+  $('#pauseDemoBtn').onclick=()=>{
+    if (!ui.auto) return;
+    ui.paused=!ui.paused;
+    render();
+  };
+  $('#resetBtn').onclick=()=>{
+    if (ui.auto) leaveDemo(false);
+    reset();
+  };
+  $('#freeBtn').onclick=()=>{if(!ui.auto)reset(free()?'guided':'free');};
+  let resizeTimer=0;
+  const resize = new ResizeObserver(()=>{
+    clearTimeout(resizeTimer);
+    resizeTimer=setTimeout(()=>showData(dataOpen()),120);
+  });
+  resize.observe(stage);
+  window.addEventListener('pagehide',()=>{
+    ui.token++;
+    clearTimeout(resizeTimer);
+    resize.disconnect();
+    stopEffects();
+  });
+
+  $('#dots').append(...STEPS.map(()=>document.createElement('i')));
+  window.CurveDirectionReview=Object.freeze({
+    snapshot:()=>structuredClone({model:lab.state,view:{auto:ui.auto,paused:ui.paused,unread:ui.unread.size,panelOpen:dataOpen()}}),
+    geometry:()=>Object.fromEntries(Object.entries({
+      ball:lab.state.ball,pad:COURSE.pad,start,segment:offset(segmentMid,currentSegmentOffset()),
+      parking:offset(segmentMid,COURSE.parking),joint:segmentMid
+    }).map(([key,point])=>{const p=toScreen(point);return [key,{x:p.x,y:p.y}];}))
+  });
+  showData(false);
+  render();
+})();
+</script>
+<script id="codex-theme-pilot-runtime">
+    (() => {
+      const themeKey = "xingnian.physics.theme";
+      const root = document.documentElement;
+      const button = document.getElementById("themeToggle");
+      if (!button) {
+        console.warn("[theme-pilot] theme toggle button was not found");
+        return;
+      }
+      const normalizeTheme = (value) => value === "light" ? "light" : "dark";
+      const stage = document.getElementById("stage");
+      if (stage) {
+        const activeTheme = normalizeTheme(root.dataset.theme);
+        try {
+          root.dataset.theme = "dark";
+          stage.style.setProperty("--theme-stage-ink", getComputedStyle(stage).color);
+        } finally {
+          root.dataset.theme = activeTheme;
+        }
+      }
+      const syncButton = (theme) => {
+        const lightEnabled = theme === "light";
+        const nextLabel = lightEnabled ? "切换到黑夜模式" : "切换到白天模式";
+        button.setAttribute("aria-pressed", String(lightEnabled));
+        button.setAttribute("aria-label", nextLabel);
+        button.title = nextLabel;
+      };
+      const applyTheme = (value, persist) => {
+        const theme = normalizeTheme(value);
+        root.dataset.theme = theme;
+        syncButton(theme);
+        if (persist) {
+          try {
+            localStorage.setItem(themeKey, theme);
+          } catch (error) {
+            console.warn("[theme-pilot] failed to save theme", error);
+          }
+        }
+      };
+      const panelStandardVersion = "physics-middle-panel-v1";
+      const desktopBreakpoint = 720;
+      const panelWidth = 164;
+      const panelHeaderHeight = 44;
+      const panelSafe = 6;
+      const bodySafe = 8;
+      const panelBodyMinWidth = 280;
+      const panelBodyMaxWidth = 520;
+      const panelBodyMinAvailableWidth = 120;
+      const panelBodyMinHeight = 80;
+      const panelBodyMaxHeight = 420;
+      const panelBodyMinAvailableHeight = 64;
+      const panelHeaderSelector = "[data-drag-handle],.dock-header,.dockHead,.dock-head,.drawer-header,.drawer-head,.panelHead,.resultsHead";
+      const panelBodySelector = ".dock-body,.dockBody,.drawer-body,.panelBody,.resultsBody";
+      const panelVariants = [
+        {
+          kind:"dock",
+          panels:[
+            { id:"dataDock", toggleSelector:"#dataToggleBtn" },
+          ],
+        },
+        {
+          kind:"drawer63",
+          panels:[
+            { id:"controlDrawer", toggleSelector:"[data-drawer=\"controlDrawer\"]" },
+            { id:"dataDrawer", toggleSelector:"[data-drawer=\"dataDrawer\"]" },
+          ],
+        },
+      ];
+      let desktopPanels = [];
+      let desktopActive = false;
+      let desktopInitialized = false;
+      let panelCoordinatorInstalled = false;
+      let panelMutationFrame = 0;
+      let panelResizeTimer = 0;
+      let panelToggleGeneration = 0;
+      let panelToggleTransaction = null;
+      let panelToggleFrame = 0;
+      let panelToggleTimer = 0;
+      let panelLastTransaction = null;
+      const panelToggleSettleMs = 280;
+      let mutationObserver = null;
+      let positionedParentObserver = null;
+      let resizeObserver = null;
+      let lifecycleObserver = null;
+      const panelCleanupCallbacks = [];
+
+      const clampPanelValue = (value, minimum, maximum) => Math.min(maximum, Math.max(minimum, value));
+      const getStageSize = () => {
+        if (!stage) return { width:0, height:0 };
+        const rect = stage.getBoundingClientRect();
+        return {
+          width:stage.clientWidth || rect.width,
+          height:stage.clientHeight || rect.height,
+        };
+      };
+      const desktopPanelMutationAllowed = () => {
+        if (!desktopActive) return false;
+        const { width } = getStageSize();
+        if (width && width <= desktopBreakpoint) {
+          syncDesktopPanelMode();
+          return false;
+        }
+        return true;
+      };
+      const resolveDesktopPanels = () => {
+        if (!stage) {
+          panelVariants.forEach((variant) => variant.panels.forEach((panel) => {
+            console.warn("[desktop-panels] stage was not found for panel", panel.id);
+          }));
+          return null;
+        }
+        const presentVariants = panelVariants.filter((variant) => variant.panels.some(({ id }) =>
+          document.querySelectorAll(`[id="${id}"]`).length > 0));
+        if (!presentVariants.length) {
+          panelVariants.forEach((variant) => variant.panels.forEach((panel) => {
+            console.warn("[desktop-panels] panel shell was not found", panel.id);
+          }));
+          return null;
+        }
+        if (presentVariants.length > 1) {
+          presentVariants.forEach((variant) => variant.panels.forEach((panel) => {
+            console.warn("[desktop-panels] ambiguous panel variant", panel.id);
+          }));
+          return null;
+        }
+        const variant = presentVariants[0];
+        let valid = true;
+        const panels = variant.panels.map((definition, index) => {
+          const panel = { id:definition.id };
+          const wrappers = Array.from(document.querySelectorAll(`[id="${definition.id}"]`));
+          const toggles = Array.from(document.querySelectorAll(definition.toggleSelector));
+          const wrapper = wrappers.length === 1 ? wrappers[0] : null;
+          const headerMatches = wrapper
+            ? Array.from(wrapper.children).filter((child) => child.matches(panelHeaderSelector))
+            : [];
+          const bodyMatches = wrapper
+            ? Array.from(wrapper.children).filter((child) => child.matches(panelBodySelector))
+            : [];
+          const toggle = toggles.length === 1 ? toggles[0] : null;
+          const issues = [];
+          if (!wrapper) issues.push(`wrapper count ${wrappers.length}`);
+          if (headerMatches.length !== 1) issues.push(`direct header count ${headerMatches.length}`);
+          if (bodyMatches.length !== 1) issues.push(`direct body count ${bodyMatches.length}`);
+          if (headerMatches[0] && headerMatches[0] === bodyMatches[0]) issues.push("header and body are the same element");
+          if (!toggle || !toggle.matches("button") || !wrapper?.contains(toggle)) {
+            issues.push(`contained toggle count ${toggles.length}`);
+          }
+          if (issues.length) {
+            valid = false;
+            console.warn("[desktop-panels] invalid panel", panel.id, issues.join(", "));
+            return null;
+          }
+          return {
+            id:definition.id,
+            kind:variant.kind,
+            index,
+            wrapper,
+            header:headerMatches[0],
+            body:bodyMatches[0],
+            toggle,
+            originalMoved:null,
+            anchor:null,
+            zIndex:index === 0 ? 36 : 30,
+            drag:null,
+            measureFrame:0,
+            measureRetried:false,
+            measureWarned:false,
+          };
+        });
+        return valid ? panels : null;
+      };
+      const panelIsOpen = (panel) => panel.kind === "dock"
+        ? !panel.wrapper.classList.contains("collapsed")
+        : panel.wrapper.classList.contains("open");
+      const setPanelOpen = (panel, open) => {
+        if (panel.kind === "dock") panel.wrapper.classList.toggle("collapsed", !open);
+        else panel.wrapper.classList.toggle("open", open);
+        panel.body.classList.toggle("collapsed", !open);
+      };
+      const setPanelDragging = (panel, dragging) => {
+        panel.wrapper.dataset.codexPanelDragging = dragging ? "1" : "0";
+      };
+      const getDefaultAnchors = () => {
+        const { width } = getStageSize();
+        const control = { x:Math.max(panelSafe, width - panelWidth - 12), y:58 };
+        return [control, document.documentElement.hasAttribute("data-middle-task-layout") ? control : { x:control.x, y:control.y + panelHeaderHeight + 10 }];
+      };
+      const applyAnchor = (panel, nextAnchor) => {
+        if (!desktopPanelMutationAllowed()) return false;
+        const { width, height } = getStageSize();
+        const maximumX = Math.max(panelSafe, width - panelWidth - panelSafe);
+        const maximumY = Math.max(panelSafe, height - panelHeaderHeight - panelSafe);
+        panel.anchor = {
+          x:clampPanelValue(nextAnchor.x, panelSafe, maximumX),
+          y:clampPanelValue(nextAnchor.y, panelSafe, maximumY),
+        };
+        const offsetParent = panel.wrapper.offsetParent;
+        const stageRect = stage.getBoundingClientRect();
+        const offsetParentRect = offsetParent?.getBoundingClientRect?.() || stageRect;
+        const containingBlockOffset = offsetParent && offsetParent !== stage ? {
+          x:offsetParentRect.left + offsetParent.clientLeft - stageRect.left - stage.clientLeft,
+          y:offsetParentRect.top + offsetParent.clientTop - stageRect.top - stage.clientTop,
+        } : { x:0, y:0 };
+        panel.wrapper.style.setProperty("--codex-panel-left", `${panel.anchor.x - containingBlockOffset.x}px`);
+        panel.wrapper.style.setProperty("--codex-panel-top", `${panel.anchor.y - containingBlockOffset.y}px`);
+        return true;
+      };
+      const fitAvailableDimension = (desired, available, minimum, maximum) => {
+        const safeAvailable = Math.max(0, available);
+        if (safeAvailable < minimum) return safeAvailable;
+        return clampPanelValue(Math.min(desired, safeAvailable), minimum, maximum);
+      };
+      const choosePanelPlacement = (panel) => {
+        const { width:stageWidth, height:stageHeight } = getStageSize();
+        const anchor = panel.anchor || { x:panelSafe, y:panelSafe };
+        const bodyRect = panel.body.getBoundingClientRect();
+        const measuredWidth = Math.max(panel.body.scrollWidth || 0, bodyRect.width || 0);
+        const measuredHeight = Math.max(panel.body.scrollHeight || 0, bodyRect.height || 0);
+        const open = panelIsOpen(panel);
+        if (open && (!measuredWidth || !measuredHeight)) return null;
+        const desiredWidth = clampPanelValue(
+          Math.max(measuredWidth, panelBodyMinWidth),
+          panelBodyMinWidth,
+          panelBodyMaxWidth,
+        );
+        const desiredHeight = clampPanelValue(
+          Math.max(measuredHeight, panelBodyMinHeight),
+          panelBodyMinHeight,
+          panelBodyMaxHeight,
+        );
+        const leftSpace = Math.max(0, anchor.x + panelWidth - bodySafe);
+        const rightSpace = Math.max(0, stageWidth - anchor.x - bodySafe);
+        const leftFits = leftSpace >= desiredWidth;
+        const rightFits = rightSpace >= desiredWidth;
+        let x;
+        if (leftFits && rightFits) x = "left";
+        else if (leftFits) x = "left";
+        else if (rightFits) x = "right";
+        else x = leftSpace >= rightSpace ? "left" : "right";
+        const availableWidth = x === "left" ? leftSpace : rightSpace;
+        const downSpace = Math.max(0, stageHeight - anchor.y - panelHeaderHeight - bodySafe);
+        const upSpace = Math.max(0, anchor.y - bodySafe);
+        const y = downSpace < desiredHeight && upSpace > downSpace ? "up" : "down";
+        const availableHeight = y === "up" ? upSpace : downSpace;
+        return {
+          x,
+          y,
+          width:fitAvailableDimension(desiredWidth, availableWidth, panelBodyMinAvailableWidth, panelBodyMaxWidth),
+          height:fitAvailableDimension(desiredHeight, availableHeight, panelBodyMinAvailableHeight, panelBodyMaxHeight),
+        };
+      };
+      const layoutPanel = (panel) => {
+        const placement = choosePanelPlacement(panel);
+        if (!placement) {
+          if (!panel.measureRetried) {
+            if (!panel.measureFrame) {
+              panel.measureFrame = requestAnimationFrame(() => {
+                panel.measureFrame = 0;
+                if (desktopActive && panel.wrapper.isConnected && panelIsOpen(panel)) {
+                  panel.measureRetried = true;
+                  layoutPanel(panel);
+                }
+              });
+            }
+            return;
+          }
+          if (!panel.measureWarned) {
+            panel.measureWarned = true;
+            console.warn("[desktop-panels] panel body measurement failed", panel.id);
+          }
+          return;
+        }
+        if (panel.measureFrame) cancelAnimationFrame(panel.measureFrame);
+        panel.measureFrame = 0;
+        panel.measureRetried = false;
+        panel.measureWarned = false;
+        panel.wrapper.dataset.codexPanelX = placement.x;
+        panel.wrapper.dataset.codexPanelY = placement.y;
+        panel.wrapper.style.setProperty("--codex-panel-body-width", `${Math.round(placement.width)}px`);
+        panel.wrapper.style.setProperty("--codex-panel-body-height", `${Math.round(placement.height)}px`);
+      };
+      const assertPanelManaged = (panel) => {
+        const { wrapper, header, body } = panel;
+        wrapper.dataset.codexDesktopPanel = "1";
+        header.dataset.codexPanelHeader = "1";
+        body.dataset.codexPanelBody = "1";
+        wrapper.dataset.codexPanelDragging = panel.drag?.active ? "1" : "0";
+        if (wrapper.dataset.moved !== "1") wrapper.dataset.moved = "1";
+      };
+      const syncPanel = (panel) => {
+        if (!desktopPanelMutationAllowed()) return;
+        assertPanelManaged(panel);
+        const defaults = getDefaultAnchors();
+        if (!applyAnchor(panel, panel.anchor || defaults[panel.index])) return;
+        applyPanelLayer(panel);
+        const open = panelIsOpen(panel);
+        panel.wrapper.dataset.codexPanelOpen = open ? "1" : "0";
+        panel.toggle.setAttribute("aria-expanded", open ? "true" : "false");
+        panel.toggle.textContent = open ? "收起" : "展开";
+        layoutPanel(panel);
+      };
+      const applyPanelLayer = (panel) => {
+        panel.wrapper.style.setProperty("--codex-panel-z", String(panel.zIndex));
+      };
+      const promotePanel = (panel) => {
+        if (!desktopActive) return;
+        desktopPanels.forEach((candidate) => {
+          candidate.zIndex = candidate === panel ? 36 : 30;
+          applyPanelLayer(candidate);
+        });
+      };
+      const preservePanelAudioUnlock = (panel) => {
+        const panelId = panel.id;
+        try {
+          const labAudio = window.labAudio;
+          if (!labAudio || labAudio.unlocked === true) return;
+          let result;
+          if (typeof labAudio.unlock === "function") result = labAudio.unlock();
+          else if (typeof labAudio.resume === "function") result = labAudio.resume();
+          else if (typeof labAudio.play === "function") result = labAudio.play("tap");
+          if (result && typeof result.catch === "function") {
+            result.catch((error) => {
+              console.warn("[desktop-panels] audio unlock failed for panel", panelId, error);
+            });
+          }
+        } catch (error) {
+          console.warn("[desktop-panels] audio unlock failed for panel", panelId, error);
+        }
+      };
+      const releasePanelPointer = (panel, pointerId) => {
+        try {
+          if (!panel.header.hasPointerCapture || panel.header.hasPointerCapture(pointerId)) {
+            panel.header.releasePointerCapture(pointerId);
+          }
+        } catch (error) {
+          console.warn("[desktop-panels] pointer release failed for panel", panel.id, error);
+        }
+      };
+      const cancelPanelDrag = (panel) => {
+        const drag = panel.drag;
+        if (!drag) {
+          if (desktopActive) setPanelDragging(panel, false);
+          return;
+        }
+        try {
+          releasePanelPointer(panel, drag.pointerId);
+        } finally {
+          panel.drag = null;
+          if (desktopActive) setPanelDragging(panel, false);
+        }
+      };
+      const bindPanelListener = (target, type, listener, options) => {
+        target.addEventListener(type, listener, options);
+        panelCleanupCallbacks.push(() => target.removeEventListener(type, listener, options));
+      };
+      const snapshotPanelToggleTransaction = (transaction, status) => transaction ? {
+        generation:transaction.generation,
+        sourceId:transaction.sourceId,
+        panelWasOpen:transaction.panelWasOpen,
+        peerWasOpen:transaction.peerWasOpen,
+        targets:{ ...transaction.targets },
+        applications:transaction.applications,
+        lastReason:transaction.lastReason,
+        status,
+      } : null;
+      const clearPanelToggleHandles = () => {
+        if (panelToggleFrame) cancelAnimationFrame(panelToggleFrame);
+        if (panelToggleTimer) clearTimeout(panelToggleTimer);
+        panelToggleFrame = 0;
+        panelToggleTimer = 0;
+      };
+      const cancelPanelToggleTransaction = (reason = "cancelled") => {
+        panelToggleGeneration += 1;
+        if (panelToggleTransaction) {
+          panelLastTransaction = snapshotPanelToggleTransaction(panelToggleTransaction, reason);
+        }
+        clearPanelToggleHandles();
+        panelToggleTransaction = null;
+        return panelToggleGeneration;
+      };
+      const applyPanelToggleTransaction = (generation, reason) => {
+        if (!desktopPanelMutationAllowed()) return false;
+        const transaction = panelToggleTransaction;
+        if (!transaction || transaction.generation !== generation || panelToggleGeneration !== generation) return false;
+        desktopPanels.forEach((candidate) => {
+          if (Object.prototype.hasOwnProperty.call(transaction.targets, candidate.id)) {
+            setPanelOpen(candidate, transaction.targets[candidate.id]);
+          }
+        });
+        desktopPanels.forEach(syncPanel);
+        transaction.applications += 1;
+        transaction.lastReason = reason;
+        return true;
+      };
+      const schedulePanelToggleTransaction = (generation, reason) => {
+        if (!desktopActive || !panelToggleTransaction || panelToggleTransaction.generation !== generation || panelToggleGeneration !== generation) return;
+        if (panelToggleFrame) return;
+        panelToggleFrame = requestAnimationFrame(() => {
+          panelToggleFrame = 0;
+          if (panelToggleGeneration !== generation || panelToggleTransaction?.generation !== generation) return;
+          applyPanelToggleTransaction(generation, reason);
+        });
+      };
+      const armPanelToggleTransaction = (generation) => {
+        panelToggleTimer = setTimeout(() => {
+          panelToggleTimer = 0;
+          if (panelToggleGeneration !== generation || panelToggleTransaction?.generation !== generation) return;
+          if (!applyPanelToggleTransaction(generation, "settle-expiry")) return;
+          panelLastTransaction = snapshotPanelToggleTransaction(
+            panelToggleTransaction,
+            panelToggleTransaction.commitStatus || "committed",
+          );
+          panelToggleTransaction = null;
+        }, panelToggleSettleMs);
+      };
+      const beginPanelToggleTransaction = (panel) => {
+        if (!desktopPanelMutationAllowed()) return null;
+        const previousTargets = panelToggleTransaction?.targets || null;
+        if (panelToggleTransaction) {
+          panelLastTransaction = snapshotPanelToggleTransaction(panelToggleTransaction, "superseded");
+        }
+        clearPanelToggleHandles();
+        const generation = ++panelToggleGeneration;
+        const peer = desktopPanels.find((candidate) => candidate !== panel) || null;
+        const panelWasOpen = previousTargets && Object.prototype.hasOwnProperty.call(previousTargets, panel.id)
+          ? previousTargets[panel.id]
+          : panelIsOpen(panel);
+        const peerWasOpen = peer && previousTargets && Object.prototype.hasOwnProperty.call(previousTargets, peer.id)
+          ? previousTargets[peer.id]
+          : peer ? panelIsOpen(peer) : false;
+        panelToggleTransaction = {
+          generation,
+          sourceId:panel.id,
+          panelWasOpen,
+          peerWasOpen,
+          targets:{
+            [panel.id]:!panelWasOpen,
+            ...(peer ? { [peer.id]:peerWasOpen } : {}),
+          },
+          applications:0,
+          lastReason:"captured",
+        };
+        armPanelToggleTransaction(generation);
+        return generation;
+      };
+      const beginPanelResetTransaction = () => {
+        if (!desktopPanelMutationAllowed()) return null;
+        if (panelToggleTransaction) {
+          panelLastTransaction = snapshotPanelToggleTransaction(panelToggleTransaction, "reset-requested");
+        }
+        clearPanelToggleHandles();
+        const generation = ++panelToggleGeneration;
+        const [panel, peer] = desktopPanels;
+        panelToggleTransaction = {
+          generation,
+          sourceId:"resetBtn",
+          panelWasOpen:panel ? panelIsOpen(panel) : false,
+          peerWasOpen:peer ? panelIsOpen(peer) : false,
+          targets:Object.fromEntries(desktopPanels.map((candidate) => [candidate.id, false])),
+          applications:0,
+          lastReason:"captured",
+          commitStatus:"reset-committed",
+        };
+        applyPanelToggleTransaction(generation, "reset-capture");
+        armPanelToggleTransaction(generation);
+        return generation;
+      };
+      const panelToggleDebugSnapshot = () => ({
+        generation:panelToggleGeneration,
+        settleMs:panelToggleSettleMs,
+        pending:Number(Boolean(panelToggleFrame)) + Number(Boolean(panelToggleTimer)),
+        active:desktopActive,
+        current:snapshotPanelToggleTransaction(panelToggleTransaction, "active"),
+        last:panelLastTransaction ? { ...panelLastTransaction, targets:{ ...panelLastTransaction.targets } } : null,
+      });
+      const bindPanelDrag = (panel) => {
+        const { wrapper, header, toggle } = panel;
+        const onWrapperPointerDown = (event) => {
+          if (!desktopActive) return;
+          if (toggle.contains(event.target)) wrapper.dataset.moved = "1";
+          promotePanel(panel);
+        };
+        const onWrapperClick = () => promotePanel(panel);
+        const onToggleClickCapture = () => {
+          if (!desktopActive) return;
+          beginPanelToggleTransaction(panel);
+        };
+        const onToggleClick = () => {
+          const generation = panelToggleTransaction?.generation;
+          if (!desktopActive || !generation || panelToggleTransaction.sourceId !== panel.id) return;
+          schedulePanelToggleTransaction(generation, "click-bubble");
+        };
+        const onHeaderPointerDown = (event) => {
+          if (!desktopActive || event.target.closest?.("button")) return;
+          if (event.button !== undefined && event.button !== 0) return;
+          preservePanelAudioUnlock(panel);
+          event.stopImmediatePropagation();
+          event.preventDefault();
+          const wrapperRect = wrapper.getBoundingClientRect();
+          panel.drag = {
+            pointerId:event.pointerId,
+            startX:event.clientX,
+            startY:event.clientY,
+            offsetX:event.clientX - wrapperRect.left,
+            offsetY:event.clientY - wrapperRect.top,
+            active:false,
+          };
+          promotePanel(panel);
+          try {
+            header.setPointerCapture(event.pointerId);
+          } catch (error) {
+            console.warn("[desktop-panels] pointer capture failed for panel", panel.id, error);
+            panel.drag = null;
+            setPanelDragging(panel, false);
+          }
+        };
+        const onHeaderPointerMove = (event) => {
+          const drag = panel.drag;
+          if (!drag || event.pointerId !== drag.pointerId) return;
+          event.stopImmediatePropagation();
+          if (!drag.active && Math.hypot(event.clientX - drag.startX, event.clientY - drag.startY) < 4) return;
+          drag.active = true;
+          setPanelDragging(panel, true);
+          const stageRect = stage.getBoundingClientRect();
+          if (!applyAnchor(panel, {
+            x:event.clientX - stageRect.left - drag.offsetX,
+            y:event.clientY - stageRect.top - drag.offsetY,
+          })) return;
+          layoutPanel(panel);
+          event.preventDefault();
+        };
+        const finishDrag = (event) => {
+          const drag = panel.drag;
+          if (!drag || event.pointerId !== drag.pointerId) return;
+          event.stopImmediatePropagation();
+          try {
+            releasePanelPointer(panel, event.pointerId);
+          } finally {
+            panel.drag = null;
+            if (desktopActive) {
+              setPanelDragging(panel, false);
+              layoutPanel(panel);
+            }
+          }
+        };
+        const onLostPointerCapture = (event) => {
+          if (!panel.drag || event.pointerId !== panel.drag.pointerId) return;
+          panel.drag = null;
+          if (desktopActive) setPanelDragging(panel, false);
+        };
+        bindPanelListener(wrapper, "pointerdown", onWrapperPointerDown, true);
+        bindPanelListener(wrapper, "click", onWrapperClick, true);
+        bindPanelListener(toggle, "click", onToggleClickCapture, true);
+        bindPanelListener(toggle, "click", onToggleClick);
+        bindPanelListener(header, "pointerdown", onHeaderPointerDown, true);
+        bindPanelListener(header, "pointermove", onHeaderPointerMove, true);
+        bindPanelListener(header, "pointerup", finishDrag, true);
+        bindPanelListener(header, "pointercancel", finishDrag, true);
+        bindPanelListener(header, "lostpointercapture", onLostPointerCapture, true);
+      };
+      const cancelPanelFrames = (panel) => {
+        if (panel.measureFrame) cancelAnimationFrame(panel.measureFrame);
+        panel.measureFrame = 0;
+        panel.measureRetried = false;
+        panel.measureWarned = false;
+      };
+      const resetDesktopPanelLayout = () => {
+        if (!desktopPanelMutationAllowed()) return;
+        const anchors = getDefaultAnchors();
+        desktopPanels.forEach((panel, index) => {
+          cancelPanelDrag(panel);
+          cancelPanelFrames(panel);
+          panel.zIndex = index === 0 ? 36 : 30;
+          if (!applyAnchor(panel, anchors[index])) return;
+          applyPanelLayer(panel);
+        });
+      };
+      const resetDesktopPanels = (cancelTransaction = true) => {
+        if (!desktopActive) return;
+        if (cancelTransaction) cancelPanelToggleTransaction("reset");
+        resetDesktopPanelLayout();
+        desktopPanels.forEach((panel) => {
+          setPanelOpen(panel, false);
+          syncPanel(panel);
+        });
+      };
+      const rememberPanelMoved = (panel) => {
+        panel.originalMoved = {
+          present:panel.wrapper.hasAttribute("data-moved"),
+          value:panel.wrapper.getAttribute("data-moved"),
+        };
+      };
+      const activateDesktopPanels = () => {
+        desktopActive = true;
+        desktopPanels.forEach((panel) => {
+          rememberPanelMoved(panel);
+          const { wrapper, header, body } = panel;
+          wrapper.dataset.codexDesktopPanel = "1";
+          header.dataset.codexPanelHeader = "1";
+          body.dataset.codexPanelBody = "1";
+          wrapper.dataset.codexPanelOpen = panelIsOpen(panel) ? "1" : "0";
+          wrapper.dataset.codexPanelDragging = "0";
+          wrapper.dataset.moved = "1";
+        });
+        if (!desktopInitialized) {
+          desktopInitialized = true;
+          resetDesktopPanels();
+          return;
+        }
+        const defaults = getDefaultAnchors();
+        desktopPanels.forEach((panel, index) => {
+          if (!applyAnchor(panel, panel.anchor || defaults[index])) return;
+          applyPanelLayer(panel);
+          syncPanel(panel);
+        });
+      };
+      const deactivateDesktopPanels = () => {
+        if (!desktopActive) return;
+        cancelPanelToggleTransaction("deactivate");
+        desktopPanels.forEach((panel) => {
+          cancelPanelDrag(panel);
+          cancelPanelFrames(panel);
+          const { wrapper, header, body, originalMoved } = panel;
+          delete wrapper.dataset.codexDesktopPanel;
+          delete header.dataset.codexPanelHeader;
+          delete body.dataset.codexPanelBody;
+          delete wrapper.dataset.codexPanelOpen;
+          delete wrapper.dataset.codexPanelDragging;
+          delete wrapper.dataset.codexPanelX;
+          delete wrapper.dataset.codexPanelY;
+          wrapper.style.removeProperty("--codex-panel-body-width");
+          wrapper.style.removeProperty("--codex-panel-body-height");
+          wrapper.style.removeProperty("--codex-panel-left");
+          wrapper.style.removeProperty("--codex-panel-top");
+          wrapper.style.removeProperty("--codex-panel-z");
+          if (originalMoved.present) wrapper.setAttribute("data-moved", originalMoved.value ?? "");
+          else wrapper.removeAttribute("data-moved");
+        });
+        desktopActive = false;
+      };
+      const syncDesktopPanelMode = () => {
+        const { width } = getStageSize();
+        if (!width) return;
+        if (width <= desktopBreakpoint) {
+          deactivateDesktopPanels();
+          return;
+        }
+        if (!desktopActive) {
+          activateDesktopPanels();
+          return;
+        }
+        desktopPanels.forEach((panel) => {
+          if (!applyAnchor(panel, panel.anchor)) return;
+          applyPanelLayer(panel);
+          syncPanel(panel);
+        });
+      };
+      const queuePanelSync = (records = []) => {
+        if (!desktopPanelMutationAllowed()) return;
+        const transaction = panelToggleTransaction;
+        const panelClassChanged = records.some((record) => record.type === "attributes" && record.attributeName === "class");
+        if (transaction && panelClassChanged) {
+          schedulePanelToggleTransaction(transaction.generation, "class-mutation");
+          return;
+        }
+        if (panelMutationFrame) return;
+        const generation = panelToggleGeneration;
+        panelMutationFrame = requestAnimationFrame(() => {
+          panelMutationFrame = 0;
+          if (!desktopPanelMutationAllowed() || generation !== panelToggleGeneration) return;
+          desktopPanels.forEach(syncPanel);
+        });
+      };
+      const schedulePanelResize = () => {
+        clearTimeout(panelResizeTimer);
+        panelResizeTimer = setTimeout(syncDesktopPanelMode, 120);
+      };
+      const isResetIntent = (button) => button.textContent.includes("重置");
+      const managedPanelNodesConnected = () => stage?.isConnected && desktopPanels.every((panel) =>
+        [panel.wrapper, panel.header, panel.body, panel.toggle].every((node) => node.isConnected));
+      const teardownDesktopPanels = () => {
+        cancelPanelToggleTransaction("disconnect");
+        clearTimeout(panelResizeTimer);
+        panelResizeTimer = 0;
+        if (panelMutationFrame) cancelAnimationFrame(panelMutationFrame);
+        panelMutationFrame = 0;
+        if (desktopActive) deactivateDesktopPanels();
+        else desktopPanels.forEach((panel) => {
+          cancelPanelDrag(panel);
+          cancelPanelFrames(panel);
+        });
+        if (mutationObserver) mutationObserver.disconnect();
+        if (positionedParentObserver) positionedParentObserver.disconnect();
+        if (resizeObserver) resizeObserver.disconnect();
+        if (lifecycleObserver) lifecycleObserver.disconnect();
+        mutationObserver = null;
+        positionedParentObserver = null;
+        resizeObserver = null;
+        lifecycleObserver = null;
+        panelCleanupCallbacks.splice(0).reverse().forEach((cleanup) => cleanup());
+        desktopPanels = [];
+      };
+      const installDesktopPanels = () => {
+        if (panelCoordinatorInstalled) return;
+        panelCoordinatorInstalled = true;
+        const resolved = resolveDesktopPanels();
+        if (!resolved) return;
+        desktopPanels = resolved;
+        desktopPanels.forEach(bindPanelDrag);
+        mutationObserver = new MutationObserver(queuePanelSync);
+        desktopPanels.forEach((panel) => {
+          mutationObserver.observe(panel.wrapper, {
+            attributes:true,
+            attributeFilter:["class", "data-moved"],
+          });
+          mutationObserver.observe(panel.body, {
+            attributes:true,
+            attributeFilter:["class"],
+          });
+        });
+        const positionedParents = [...new Set(desktopPanels.map((panel) => panel.wrapper.offsetParent))]
+          .filter((parent) => parent && parent !== stage);
+        if (positionedParents.length) {
+          positionedParentObserver = new MutationObserver(schedulePanelResize);
+          positionedParents.forEach((parent) => positionedParentObserver.observe(parent, {
+            attributes:true,
+            attributeFilter:["class", "style"],
+          }));
+        }
+        bindPanelListener(window, "resize", schedulePanelResize);
+        if ("ResizeObserver" in window) {
+          resizeObserver = new ResizeObserver(schedulePanelResize);
+          resizeObserver.observe(stage);
+          positionedParents.forEach((parent) => resizeObserver.observe(parent));
+        }
+        lifecycleObserver = new MutationObserver(() => {
+          if (!managedPanelNodesConnected()) teardownDesktopPanels();
+        });
+        lifecycleObserver.observe(document.documentElement, { childList:true, subtree:true });
+        const resetButtons = document.querySelectorAll("#resetBtn");
+        if (resetButtons.length === 1) {
+          const resetButton = document.getElementById("resetBtn");
+          const onResetClick = () => {
+            if (!isResetIntent(resetButton)) return;
+            resetDesktopPanelLayout();
+            beginPanelResetTransaction();
+          };
+          bindPanelListener(resetButton, "click", onResetClick, true);
+        } else {
+          console.warn("[desktop-panels] expected one reset button", "resetBtn");
+        }
+        const panelCoordinatorApi = { version:panelStandardVersion };
+        if (window.__CODEX_PHYSICS_PANEL_TEST__ === true) panelCoordinatorApi.getTransactionState = panelToggleDebugSnapshot;
+        window.__codexDesktopPanels = Object.freeze(panelCoordinatorApi);
+        syncDesktopPanelMode();
+      };
+      const isolateThemePointer = (event) => {
+        if (button.contains(event.target)) event.stopPropagation();
+      };
+      window.addEventListener("pointerdown", isolateThemePointer, true);
+      window.addEventListener("mousedown", isolateThemePointer, true);
+      window.addEventListener("touchstart", isolateThemePointer, { capture:true, passive:true });
+      window.addEventListener("click", (event) => {
+        if (!button.contains(event.target)) return;
+        event.stopPropagation();
+        applyTheme(root.dataset.theme === "light" ? "dark" : "light", true);
+      }, true);
+      window.addEventListener("storage", (event) => {
+        if (event.key === themeKey) applyTheme(event.newValue, false);
+      });
+      applyTheme(root.dataset.theme, false);
+      installDesktopPanels();
+    })();
+  </script>
+<script type="application/json" data-middle-task-config>{"steps":[{"title":"记录钢球从 A 离轨的红痕"},{"title":"拆下末节，记录 B 出口的红痕"},{"title":"判断钢球经过 A 时的速度方向"},{"title":"判断钢球经过 B 时的速度方向"},{"title":"比较 A、B 两处的速度方向"}]}</script>
+<style data-middle-task-controls="v1">
+html[data-middle-task-controls] #taskCard #taskEntryActions,
+html[data-middle-task-controls] #taskCard #taskHint,
+html[data-middle-task-controls] #taskCard :is([data-task-source-hidden],[data-task-redundant],[data-task-empty]),
+html[data-middle-task-controls] #stage :is(#experimentTab,#mobileControlTab,[data-sheet="controls"],[data-codex-mobile-tab="control"]),
+html[data-middle-task-controls] [data-task-feedback-hidden],
+html[data-middle-task-controls] :is([data-task-observations],[data-task-evidence]) :is([data-step-hidden],[data-task-empty],[hidden]),
+html[data-middle-task-controls] :is([data-task-observations][hidden],[data-task-evidence][data-task-empty],[data-task-evidence][hidden]),
+html[data-middle-task-controls] #taskCard :is([data-step-hidden],[hidden]) {display:none!important}
+
+[data-task-observations] {
+  display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;
+  box-sizing:border-box;inline-size:100%;max-width:100%;margin-block-start:6px;padding:8px 10px;
+  border:1px solid #435263;border-radius:10px;background:#111c27;color:#eaf2ff;
+}
+[data-theme="light"] [data-task-observations] {background:#f5f8fc;color:#25374d;border-color:#ccd7e4}
+[data-task-observations] > * {min-width:0;max-width:100%;margin:0!important}
+[data-task-observations] :is(button,select,input:not([type="range"])) {
+  min-height:44px;max-width:100%;box-sizing:border-box;
+}
+[data-task-observations] :is(.status-grid,.live-grid,.readout-grid,.read-grid,.meter-row,.measure-card,.readout) {
+  display:flex;flex-wrap:wrap;gap:5px 8px;
+}
+[data-task-observations] :is(.field,.row,.freeControls) {max-width:100%}
+[data-task-observations] #controlFields {display:flex;flex-wrap:wrap;align-items:center;gap:6px 14px}
+[data-task-observations] #controlFields .field {
+  display:flex;flex-wrap:wrap;align-items:center;gap:6px;
+  margin:0;padding:0;border:0;background:none;
+}
+[data-task-observations] #controlFields .field .name {margin:0}
+[data-task-observations] #controlFields .field:has(select) .name > [id^="pill_"] {display:none}
+[data-task-observations] #controlFields .field :is(input,select) {width:auto;max-width:100%}
+[data-task-observations] #controlFields .field input[type="range"] + * {white-space:nowrap}
+[data-task-observations] [data-task-chart] {flex:1 1 100%;min-width:0;max-width:100%}
+[data-task-observations] [data-task-chart] canvas {display:block;width:100%;max-width:100%}
+#stage [data-task-evidence] {min-width:0;max-width:100%;box-sizing:border-box;overflow-wrap:anywhere}
+#stage [data-task-result][data-task-evidence] {grid-column:1 / -1}
+
+html[data-middle-task-controls] body #app#app #taskCard[data-task-layout] {
+  position:relative;
+  grid-template-columns:auto minmax(0,1fr) auto!important;
+  align-items:center;
+  column-gap:clamp(6px,1.5vw,16px)!important;
+  row-gap:6px!important;
+}
+#taskCard[data-task-layout]:has(> [data-task-pop]:not([hidden])) {z-index:80}
+#taskCard[data-task-layout]:has(> [data-task-pop]:not([hidden])) > [data-task-actions] {z-index:0!important}
+html[data-middle-task-controls] #taskCard[data-task-free] {
+  --task-reference-text:#aeb7c4;
+  --task-reference-dot:#737d8b;
+  --task-reference-dot-edge:#54606f;
+  opacity:1!important;filter:none!important;pointer-events:auto!important;
+}
+html[data-theme="light"][data-middle-task-controls] #taskCard[data-task-free] {
+  --task-reference-text:#586374;
+  --task-reference-dot:#818b99;
+  --task-reference-dot-edge:#aab0bb;
+}
+html[data-middle-task-controls] #taskCard[data-task-free]
+  :is(#taskStep,#stepNo,#taskText,#taskTitle,[data-task-summary]),
+html[data-middle-task-controls] #taskCard[data-task-free]
+  :is(#taskText,#taskTitle,[data-task-summary]) :where(*) {
+  color:var(--task-reference-text)!important;
+}
+html[data-middle-task-controls] #taskCard[data-task-free]
+  :is(#dots,#progress,#progressDots,.progress-dots,.dots) > * {
+  background:var(--task-reference-dot)!important;
+  border-color:var(--task-reference-dot-edge)!important;
+  outline-color:var(--task-reference-dot-edge)!important;
+  box-shadow:none!important;animation:none!important;transition:none!important;
+}
+html[data-middle-task-controls] body #app #stage#stage [data-task-chart]:not([data-task-empty],[hidden]) {display:block!important;min-width:0;max-width:100%}
+html[data-middle-task-controls] #stage [data-task-chart] canvas {max-width:100%}
+#taskCard[data-task-layout] > [data-task-heading] {grid-column:2;grid-row:1}
+#taskCard[data-task-layout] > :is(#dots,#progress,#progressDots,.progress-dots) {grid-column:3;grid-row:1;justify-self:end}
+#taskCard [data-task-tools] {grid-column:3;grid-row:2;display:flex;gap:5px;align-items:center;justify-self:end;align-self:start}
+#taskCard [data-task-summary] {font-weight:700}
+#taskCard [data-task-tools] > button {
+  position:static!important;inset:auto!important;transform:none!important;
+  display:grid!important;place-items:center;box-sizing:border-box;
+  width:44px!important;height:44px!important;min-width:44px!important;min-height:44px!important;
+  margin:0!important;padding:0!important;font-size:19px!important;
+  border:1px solid color-mix(in srgb,currentColor 30%,transparent)!important;
+  border-radius:9px!important;background:transparent!important;
+}
+#taskCard [data-task-tools] > [data-hint-attention] {
+  color:#17120a!important;background:#ffd269!important;
+  border-color:#ffd269!important;box-shadow:0 0 0 2px #ad6f1d;
+}
+#taskCard [data-task-tools] > [data-hint-pulse] {animation:middle-task-hint-pulse 620ms ease-out 3!important}
+@keyframes middle-task-hint-pulse {
+  0%,100% {box-shadow:0 0 0 2px #ad6f1d}
+  50% {box-shadow:0 0 0 5px #ffc85a,0 0 15px #ffb02e}
+}
+@media(prefers-reduced-motion:reduce) {
+  #taskCard [data-task-tools] > [data-hint-pulse] {animation:none!important}
+}
+#taskCard [data-task-pop] {
+  position:absolute;grid-area:2 / 1 / 3 / 3;
+  inset-block-start:0;inset-inline-end:0;z-index:80;box-sizing:border-box;
+  inline-size:max-content;max-inline-size:min(100%,36em);
+  max-block-size:min(40vh,18em);overflow:auto;overscroll-behavior:contain;
+  padding:8px 11px;border:1px solid #b68731;border-radius:8px;
+  background:#30281a;color:#fff4db;line-height:1.5;overflow-wrap:anywhere;
+  box-shadow:0 8px 22px rgb(0 0 0 / .28);
+}
+:root[data-theme="light"] #taskCard [data-task-pop] {background:#fff7e2;color:#332511}
+#taskCard [data-task-announcement] {
+  position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap;
+}
+#taskCard [data-task-actions] {
+  grid-area:2 / 1 / 3 / 3;position:static!important;inset:auto!important;transform:none!important;
+  width:100%!important;min-width:0!important;max-width:none!important;height:auto!important;
+  opacity:1!important;pointer-events:auto!important;display:block!important;
+  margin:0!important;padding:0!important;overflow:visible!important;
+  background:transparent!important;border:0!important;box-shadow:none!important;backdrop-filter:none!important;
+}
+#taskCard [data-task-actions] [data-task-panel-header],
+#taskCard [data-task-actions] .sheet-close {display:none!important}
+#taskCard [data-task-actions] [data-task-panel-body] {
+  position:static!important;inset:auto!important;transform:none!important;
+  width:100%!important;min-width:0!important;max-width:none!important;
+  height:auto!important;max-height:none!important;overflow:visible!important;
+  opacity:1!important;pointer-events:auto!important;display:flex!important;
+  flex-wrap:wrap;align-items:flex-start;justify-content:flex-start;gap:6px 10px;
+  margin:0!important;padding:0!important;
+  background:transparent!important;border:0!important;box-shadow:none!important;backdrop-filter:none!important;
+}
+#taskCard [data-task-panel-body] > * {min-width:0;max-width:100%}
+#taskCard [data-task-panel-body] > :is([data-task-group],button) {order:-1}
+#taskCard [data-task-panel-body] > [data-task-group]:not([data-task-empty],[data-step-hidden],[hidden]) {
+  display:flex!important;align-items:center;justify-content:flex-start;flex-wrap:wrap;gap:6px;
+  flex:0 1 auto;width:auto!important;margin:0!important;padding:0!important;
+}
+#taskCard [data-task-panel-body] :is(button,select,input:not([type="range"])) {
+  min-height:44px;max-width:100%;box-sizing:border-box;
+}
+#taskCard [data-task-panel-body] button {
+  width:auto!important;flex:0 1 auto!important;white-space:normal;line-height:1.25;
+}
+#taskCard [data-task-panel-body] > [data-task-result] {
+  flex:0 0 100%;max-width:100%;box-sizing:border-box;margin:0!important;
+  padding:5px 0 5px 10px!important;line-height:1.5;overflow-wrap:anywhere;
+  background:transparent!important;border:0!important;border-radius:0!important;
+  border-inline-start:2px solid color-mix(in srgb,currentColor 36%,transparent)!important;
+}
+[data-task-demo-pointer]:not([hidden]) {
+  position:fixed;z-index:90;pointer-events:none;transform:translate(-50%,-50%);
+  width:18px;height:18px;border:2px solid #7bf8f1;border-radius:50%;
+  background:#11303a80;box-shadow:0 0 0 3px #091c2bb0,0 0 8px #64e8de;
+}
+@media(max-width:720px) {
+  html[data-middle-task-controls] body #app #stage#stage:has(:is(#dataTab,#mobileDataTab,[data-sheet="data"]))
+    :is(#dataToggleBtn,[data-drawer="dataDrawer"]) {display:none!important}
+  html[data-middle-task-controls] body #app #stage#stage .mobile-tabs {grid-template-columns:minmax(0,1fr)!important}
+  html[data-middle-task-controls] body #app#app #taskCard[data-task-layout] {
+    grid-template-columns:minmax(0,1fr) auto!important;row-gap:4px!important;
+  }
+  html[data-middle-task-controls] #app#app #taskCard[data-task-layout] > [data-task-heading] {
+    grid-column:1!important;grid-row:1!important;align-self:end;
+  }
+  html[data-middle-task-controls] #app#app #taskCard[data-task-layout] > :is(#dots,#progress,#progressDots,.progress-dots,.dots) {
+    grid-column:1!important;grid-row:2!important;justify-self:start!important;align-self:start!important;
+    width:max-content;max-width:100%;justify-content:flex-start!important;
+  }
+  #taskCard [data-task-tools] {grid-column:2;grid-row:1/3;align-self:center}
+  #taskCard [data-task-actions] {grid-area:3 / 1 / 4 / -1}
+  #taskCard [data-task-pop] {grid-area:1 / 1 / 3 / 2}
+}
+</style>
+<script data-middle-task-controls="v1">
+(() => {
+  'use strict';
+  const config = JSON.parse(document.querySelector('[data-middle-task-config]').textContent);
+  const find = (selector, root = document) => root.querySelector(selector);
+  const clean = value => (value || '').replace(/\s+/g, ' ').trim();
+
+  function placeObservations(stage, elements, after = false) {
+    if (!elements.length) return null;
+    const strip = document.createElement('section');
+    strip.setAttribute('data-task-observations', '');
+    strip.setAttribute('aria-label', '实验区器材与实时观测');
+    for (const element of elements) {
+      if (element.querySelector('canvas')) element.setAttribute('data-task-chart', '');
+      strip.append(element);
+    }
+    stage[after ? 'after' : 'before'](strip);
+    return strip;
+  }
+
+  function showDataPanel(stage, dataBody) {
+    if (dataBody.getClientRects().length) return;
+    const toggles = stage.querySelectorAll(
+      '#dataTab,#mobileDataTab,[data-sheet="data"],#dataToggleBtn,[data-drawer="dataDrawer"]'
+    );
+    const toggle = [...toggles].find(element => element.getClientRects().length &&
+      getComputedStyle(element).visibility !== 'hidden');
+    toggle?.click();
+  }
+
+  function mount() {
+    const card = find('#taskCard,.task-card');
+    const stage = find('#stage');
+    const panel = find('#controlDock,#controlDrawer');
+    const number = card && find('#taskStep,#stepNo', card);
+    const title = card && find('#taskText,#taskTitle', card);
+    if (!card || !stage || !panel || !number || !title || card.hasAttribute('data-task-layout')) return;
+
+    const nativeHint = find('#taskHint', card);
+    const mode = find('#modeTag,#modeChip');
+    const status = find('#statusTag,#stateTag,#statusChip,#stateChip');
+    const dots = find('#dots,#progress,#progressDots,.progress-dots', card);
+    const toast = find('#toast');
+    const lamp = find('#hintLamp,#hintLampBtn,#helpBtn,.hint-lamp', stage) || document.createElement('button');
+    const data = find('#dataDock,#dataDrawer');
+    const oldPop = find('#hintPop,#hintPopup,.hint-pop', stage);
+    const audio = find('#audioToggle', stage);
+    const body = find('[data-codex-panel-body],.dock-body,.drawer-body,.dockBody,.panelBody,#controlBody,#panelBody', panel);
+    const header = find('[data-codex-panel-header],.dock-header,.dock-head,.drawer-head,.drawer-header,.dockHead,.panelHead', panel);
+    if (!body || !header) return;
+    const dataBody = data && find('[data-codex-panel-body],.dock-body,.drawer-body,.dockBody,.panelBody,.resultsBody,.data-scroll', data);
+    const results = dataBody && config.results?.length ? [...panel.querySelectorAll(config.results.join(','))] : [];
+    const hintSources = (config.hintSources || []).flatMap(source => {
+      const element = find(source.selector);
+      if (!element) return [];
+      if (source.hide !== false) element.setAttribute('data-task-feedback-hidden', '');
+      return [{...source, element}];
+    });
+    const selectPanel = selectors => selectors?.length ? [...panel.querySelectorAll(selectors.join(','))] : [];
+    const observations = [
+      placeObservations(stage, selectPanel(config.stage)),
+      placeObservations(stage, selectPanel(config.stageAfter), true),
+    ].filter(Boolean);
+    const controlRoots = [panel, ...observations];
+    const selectControls = selector => controlRoots.flatMap(root => [...root.querySelectorAll(selector)]);
+    if (dataBody) {
+      for (const selector of config.data || []) {
+        const evidence = find(selector);
+        if (!evidence || dataBody.contains(evidence)) continue;
+        if (evidence.querySelector('canvas')) evidence.setAttribute('data-task-chart', '');
+        dataBody.append(evidence);
+      }
+      for (const result of results) {
+        result.setAttribute('data-task-evidence', '');
+        result.setAttribute('data-task-result', '');
+        dataBody.prepend(result);
+      }
+      const recordCharts = (config.recordCharts || []).map(selector => find(selector, dataBody)).filter(Boolean);
+      for (const chart of recordCharts) chart.setAttribute('data-task-evidence', '');
+      const records = find('#recordBody', dataBody);
+      if (records && recordCharts.length) {
+        const syncCharts = () => {
+          const hasData = [...records.rows].some(row => row.cells.length > 1);
+          for (const chart of recordCharts) chart.toggleAttribute('data-task-empty', !hasData);
+        };
+        new MutationObserver(syncCharts).observe(records, {childList:true, subtree:true});
+        syncCharts();
+      }
+    }
+    if (typeof scheduleChart === 'function') {
+      const charts = [...observations, dataBody].filter(Boolean)
+        .flatMap(container => [...container.querySelectorAll('[data-task-chart]')]);
+      if (charts.length) {
+        const resize = new ResizeObserver(entries => {
+          if (entries.some(entry => entry.contentRect.width > 0)) scheduleChart();
+        });
+        for (const chart of charts) resize.observe(chart);
+      }
+    }
+    const nativeAction = find('#taskActionBtn', card)?.closest('.task-actions');
+    if (nativeAction) body.prepend(nativeAction);
+    const groups = body.querySelectorAll(
+      ':scope > :is(.task-actions,.controls,.buttons,.btn-row,.btnRow,.matRow,.control-row,.actions,.action-grid,.miniBtns,.quizRow,.load-controls,.panel-actions,.sampleRow,.liquidBtns,.board-tabs)'
+    );
+    const resultSelector = ':scope > :is(.analysis,.analysisBox,.analysis-box,.codex-final-analysis)';
+    const placeholder = /^(?:(?:分析|结论)[：:]\s*)?(?:暂无(?:[。！.]|$)|待完成|完成[^。]*后[，,]?\s*(?:在这里|这里|分析|比较|生成|点击)|请按关卡完成|拉动粗绳，记录筒面温度变化后分析|新增了测量点[。！.])/;
+    const guidance = /^(?:(?:分析|结论)[：:]\s*)?(?:自由模式不推进|自由切换|用画面上方|请|先|至少)/;
+    for (const group of groups) group.setAttribute('data-task-group', '');
+
+    const tools = document.createElement('div');
+    tools.setAttribute('data-task-tools', '');
+    const pop = document.createElement('div');
+    pop.id = 'currentTaskHint';
+    pop.setAttribute('data-task-pop', '');
+    pop.hidden = true;
+    const announcement = document.createElement('span');
+    announcement.setAttribute('data-task-announcement', '');
+    announcement.setAttribute('role', 'status');
+    const summary = document.createElement('div');
+    summary.setAttribute('data-task-summary', '');
+    summary.hidden = true;
+    title.after(summary);
+    if (title.parentElement === card) {
+      title.setAttribute('data-task-heading', '');
+      summary.setAttribute('data-task-heading', '');
+    } else if (title.parentElement.parentElement === card) {
+      title.parentElement.setAttribute('data-task-heading', '');
+    }
+
+    lamp.id ||= 'hintLamp';
+    lamp.type = 'button';
+    if (!clean(lamp.textContent) && !lamp.querySelector('svg')) lamp.textContent = '💡';
+    lamp.setAttribute('aria-controls', pop.id);
+    tools.append(lamp);
+    if (audio) tools.append(audio);
+    card.append(tools, pop, announcement, panel);
+    panel.setAttribute('data-task-actions', '');
+    panel.setAttribute('aria-label', '当前操作');
+    header.setAttribute('data-task-panel-header', '');
+    body.setAttribute('data-task-panel-body', '');
+    oldPop?.setAttribute('data-task-feedback-hidden', '');
+    card.setAttribute('data-task-layout', '');
+    document.documentElement.setAttribute('data-middle-task-controls', 'v1');
+
+    let hint = '';
+    let context = '';
+    let warning = '';
+    let scheduled = false;
+    let warned = false;
+    let toastChanged = false;
+
+    function expand(open) {
+      pop.hidden = !open;
+      lamp.setAttribute('aria-expanded', String(open));
+      lamp.setAttribute('aria-label', open ? '收起操作提示' : '查看操作提示');
+      if (open) lamp.removeAttribute('data-hint-attention');
+    }
+
+    function showHint() {
+      const text = warning || hint;
+      if (pop.textContent !== text) pop.textContent = text;
+    }
+
+    function indicateWarning(text) {
+      warning = text;
+      lamp.setAttribute('data-hint-attention', '');
+      lamp.removeAttribute('data-hint-pulse');
+      void lamp.offsetWidth;
+      lamp.setAttribute('data-hint-pulse', '');
+      announcement.textContent = '';
+      announcement.textContent = warning;
+    }
+
+    function ready(condition) {
+      if (!condition) return false;
+      const live = window.state || window.labState;
+      if (Number.isInteger(condition.test)) return window.__labTaskMatches?.(condition.test) === true;
+      if (condition.state) {
+        const value = condition.state.split('.').reduce((value, key) => value?.[key], live);
+        return value === (condition.value ?? condition.equals ?? true);
+      }
+      if (condition.status) return clean(status?.textContent).includes(condition.status);
+      if (condition.matches) {
+        const element = find(condition.matches);
+        return Boolean(element?.getClientRects().length);
+      }
+      return false;
+    }
+
+    function sync() {
+      scheduled = false;
+      const modeText = clean(mode?.textContent);
+      const step = Number(clean(number.textContent).match(/(\d+)\s*\/\s*\d+/)?.[1]);
+      const free = /自由/.test(modeText) || window.state?.freeMode === true;
+      card.toggleAttribute('data-task-free', free);
+      const completed = clean(status?.textContent).includes('已完成') || /已通关/.test(modeText) || window.state?.completed === true;
+      const matchingStep = config.steps[step - 1];
+      const current = free ? null : matchingStep;
+      const concise = current || (free && clean(title.textContent).length > 26 ? matchingStep : null);
+      summary.hidden = !concise;
+      title.toggleAttribute('data-task-source-hidden', Boolean(concise));
+      if (concise && summary.textContent !== concise.title) summary.textContent = concise.title;
+      const provided = clean(window.__labCurrentTaskHint?.());
+      const phases = free ? config.freeHint : current?.when;
+      const baseHint = phases?.find(item => ready(item))?.hint
+        || provided || (config.liveHint ? clean(oldPop?.textContent) : '')
+        || current?.hint || clean(nativeHint?.textContent) || clean(oldPop?.textContent)
+        || '操作实验台上的器材，观察现象；使用任务卡中的按钮记录。';
+      const extraHints = hintSources
+        .filter(source => source.free == null || source.free === free)
+        .filter(source => !source.when || source.element.matches(source.when))
+        .map(source => clean(source.element.textContent))
+        .filter(text => text && !baseHint.includes(text));
+      const nextHint = [baseHint, ...new Set(extraHints)].join(' ');
+      const nextContext = [step, free, completed, clean(status?.textContent), nextHint].join('|');
+      if (nextContext !== context) {
+        if (context && !warned) {
+          warning = '';
+          lamp.removeAttribute('data-hint-attention');
+        }
+        context = nextContext;
+      }
+      hint = nextHint;
+      for (const control of config.controls || []) {
+        if (control.variants) {
+          for (const button of selectControls(control.selector)) {
+            const steps = control.variants[button.dataset.key];
+            if (steps) button.toggleAttribute('data-step-hidden', !free && step > 0 && !steps.includes(step));
+          }
+        }
+        const elements = control.id ? [document.getElementById(control.id)].filter(Boolean)
+          : selectControls(control.selector);
+        for (const element of elements) {
+          const wrapper = control.wrapper ? element.closest(control.wrapper) : element;
+          const visible = free ? control.free !== false : !step || control.steps.includes(step);
+          wrapper?.toggleAttribute('data-step-hidden', !visible);
+        }
+      }
+      if (config.hide?.length) {
+        const selector = config.hide.join(',');
+        for (const element of panel.querySelectorAll(selector + ',[data-task-redundant]')) {
+          element.toggleAttribute('data-task-redundant', element.matches(selector));
+        }
+      }
+      for (const group of groups) {
+        const hasContent = [...group.querySelectorAll('button,input,select,textarea,[role="status"]:not(:empty)')].some(element =>
+          !element.closest('[hidden],[data-step-hidden],[data-task-redundant]') &&
+          getComputedStyle(element).display !== 'none'
+        );
+        group.toggleAttribute('data-task-empty', !hasContent || group.style.display === 'none');
+      }
+      for (const strip of observations) {
+        strip.toggleAttribute('hidden', ![...strip.children].some(element => {
+          if (element.matches('[hidden],[data-step-hidden]') || getComputedStyle(element).display === 'none') return false;
+          const controls = [...element.querySelectorAll('button,input,select,textarea')];
+          return !controls.length || controls.some(control =>
+            !control.closest('[data-step-hidden],[hidden]:not([data-task-observations])') &&
+            getComputedStyle(control).display !== 'none');
+        }));
+      }
+      for (const result of [...body.querySelectorAll(resultSelector), ...results]) {
+        const text = clean(result.textContent);
+        result.setAttribute('data-task-result', '');
+        const pending = !result.matches('.ok,.danger') &&
+          (placeholder.test(text) || result.matches('.is-empty,.codex-placeholder-hidden') ||
+            (results.includes(result) && guidance.test(text)));
+        result.toggleAttribute('data-task-empty', !text || pending);
+      }
+      if (toastChanged) {
+        toastChanged = false;
+        const message = clean(toast?.textContent);
+        const isWarning = toast?.classList.contains('error') ||
+          /^(?:请|先|还需|需先|必须|再核对一次|不能|未对准|不正确|错误|无效|继续缓慢下拉|这两个接线柱已经连接|该状态已经记录|这组已记录|当前步骤.*(?:缺|先|未|应))/.test(message);
+        if (toast?.classList.contains('show')) warned ||= isWarning;
+        toast?.toggleAttribute('data-task-feedback-hidden', warned || isWarning || /^下一步[：:]/.test(message));
+      }
+      if (warned) {
+        warned = false;
+        const message = clean(toast?.textContent);
+        indicateWarning(phases?.find(item => ready(item))?.hint
+          || (config.liveHint || provided ||
+              /^(先操作实验台|当前步骤证据|当前步骤应记录|先按照当前|请先完成当前|提示$)/.test(message) ? hint : message)
+          || hint);
+      }
+      showHint();
+    }
+
+    const schedule = () => {
+      if (!scheduled) {
+        scheduled = true;
+        queueMicrotask(sync);
+      }
+    };
+    const observer = new MutationObserver(records => {
+      toastChanged ||= records.some(record => toast && (toast.contains(record.target)) &&
+        (record.type !== 'attributes' || toast.classList.contains('show')));
+      if (records.some(record => (
+        (record.target === lamp && lamp.classList.contains('flash')) ||
+        (dots?.contains(record.target) && record.target.classList?.contains('warn'))
+      ))) warned = true;
+      schedule();
+    });
+    for (const element of [number,title,nativeHint,oldPop,mode,status,dots,panel].filter(Boolean)) {
+      observer.observe(element, {childList:true,characterData:true,subtree:true,
+        attributes:element === dots,attributeFilter:element === dots ? ['class'] : undefined});
+    }
+    observer.observe(panel, {childList:true,characterData:true,subtree:true,attributes:true,
+      attributeFilter:['hidden','disabled','class','style']});
+    for (const element of [...observations, ...results, ...hintSources.map(source => source.element)]) {
+      observer.observe(element, {childList:true,characterData:true,subtree:true,attributes:true,
+        attributeFilter:['hidden','class','style']});
+    }
+    observer.observe(lamp, {attributes:true,attributeFilter:['class'],attributeOldValue:true});
+    if (toast) observer.observe(toast, {childList:true,characterData:true,subtree:true,attributes:true,attributeOldValue:true,attributeFilter:['class']});
+    if (results.length) {
+      card.addEventListener('click', event => {
+        if (!event.isTrusted || !event.target.closest('#analyzeBtn,#fitBtn')) return;
+        queueMicrotask(() => {
+          sync();
+          const ready = results.some(result => !result.matches('[hidden],[data-task-empty]'));
+          if (ready) {
+            if (config.openResults !== false) showDataPanel(stage, dataBody);
+            return;
+          }
+          const detail = results.map(result => clean(result.textContent))
+            .find(text => guidance.test(text) && !placeholder.test(text));
+          if (detail) {
+            indicateWarning(detail);
+            showHint();
+          }
+        });
+      });
+    }
+    document.addEventListener('click', event => {
+      if (!lamp.contains(event.target)) return;
+      event.stopImmediatePropagation();
+      sync();
+      expand(pop.hidden);
+    }, true);
+    document.addEventListener('click', event => {
+      if (!pop.hidden && !tools.contains(event.target) && !pop.contains(event.target)) expand(false);
+    });
+    document.addEventListener('keydown', event => {
+      if (event.key === 'Escape' && !pop.hidden) {
+        expand(false);
+        lamp.focus({preventScroll:true});
+      }
+    });
+    expand(false);
+    sync();
+    keepDemoPointerVisible(stage, card);
+  }
+  function keepDemoPointerVisible(stage, card) {
+    const cursor = find('#demoCursor,.demo-cursor,.demoCursor', stage);
+    if (!cursor) return;
+    const marker = document.createElement('div');
+    marker.setAttribute('data-task-demo-pointer', '');
+    marker.setAttribute('aria-hidden', 'true');
+    marker.hidden = true;
+    document.body.append(marker);
+    let frame = 0;
+    function draw() {
+      frame = 0;
+      if (Number(getComputedStyle(cursor).opacity) < .05) {
+        marker.hidden = true;
+        return;
+      }
+      const point = cursor.getBoundingClientRect();
+      const boundary = stage.getBoundingClientRect();
+      const cardBounds = card.getBoundingClientRect();
+      const x = point.left + point.width / 2;
+      const y = point.top + point.height / 2;
+      marker.hidden = point.bottom >= boundary.top || !point.width || !point.height ||
+        x < cardBounds.left || x > cardBounds.right || y < cardBounds.top || y > cardBounds.bottom;
+      if (!marker.hidden) {
+        marker.style.left = `${x}px`;
+        marker.style.top = `${y}px`;
+      }
+      frame = requestAnimationFrame(draw);
+    }
+    const observer = new MutationObserver(() => {
+      if (!frame) frame = requestAnimationFrame(draw);
+    });
+    observer.observe(cursor, {attributes:true, attributeFilter:['class','style']});
+    window.addEventListener('pagehide', () => {
+      cancelAnimationFrame(frame);
+      frame = 0;
+    });
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', mount, {once:true});
+  else mount();
+})();
+</script>
+</body>
+</html>
