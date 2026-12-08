@@ -976,6 +976,10 @@ body #app #stage #playfield{position:relative;inset:auto}
     font-family: var(--lab-stage-font);
     font-variant-numeric: tabular-nums;
   }
+#labBench .magnetic-bulb-labels{display:flex;justify-content:space-between;gap:4px;flex-wrap:wrap;padding:5px;color:#d8e9ee;font-size:13px;font-weight:650}
+#labBench #lessonInputs label{color:#dcebf0}
+#labBench #benchFeedback{color:#f6d092}
+#labBench :is(#beamField,#beamReading){font-size:16px;font-variant-numeric:tabular-nums}
 </style>
 </head>
 <body>
@@ -1229,6 +1233,7 @@ body #app #stage #playfield{position:relative;inset:auto}
     <div class="lab-area" id="labArea"><div class="playfield" id="playfield">
       <div id="labBench">
 <canvas class="instrument" id="tubeScene" aria-label="稀薄气体球泡、电子枪和前后励磁线圈" style="--ratio:1.65"></canvas>
+<div class="magnetic-bulb-labels"><span>电子枪</span><span>稀薄气体球泡</span><span>励磁线圈</span></div>
 <div class="bench-card bench-live" aria-label="当前径迹读数"><span><b>磁场</b> <output id="beamField">—</output></span><span><b>电子速率</b> <output id="beamSpeed">—</output></span><span><b>圆弧半径</b> <output id="beamReading">—</output></span></div>
 <div id="lessonInputs" class="bench-row" aria-label="电子束控制"><button type="button" id="gunPower" aria-pressed="false">开启电子枪</button><label>加速电压<select id="gunVoltage"><option value="140">140 V</option><option value="200" selected>200 V</option><option value="260">260 V</option></select></label><label>线圈磁场<select id="fieldSelect"><option value="-1.2">−1.20 mT</option><option value="0" selected>0 mT</option><option value="0.85">+0.85 mT</option><option value="1.2">+1.20 mT</option><option value="1.65">+1.65 mT</option></select></label></div>
 
@@ -1837,26 +1842,41 @@ function glassTube(c,s) {
   label(c,'倾斜荧光板（投影视图）',405,306,'#c6dbe6',21,'center');
 }
 
-function coil(c,x,y,foreground) {
+function coil(c,x,y,layer) {
   c.save();
-  c.strokeStyle=foreground ? '#c99162' : '#775849';
-  c.lineWidth=3;
-  for (const delta of [-7,0,7]) {
-    c.beginPath();c.ellipse(x+delta,y,108,113,0,foreground ? -.9 : 0,foreground ? 3.95 : 6.29);c.stroke();
+  const foreground=layer==='front';
+  const [start,end]=foreground?[-.9,3.95]:layer==='occluded'?[3.95,Math.PI*2-.9]:[0,Math.PI*2];
+  c.beginPath();c.ellipse(x,y,108,113,0,start,end);
+  c.strokeStyle=foreground?'#543a30':'#3f3832';c.lineWidth=15;c.stroke();
+  for(const delta of [-8,-4,0,4,8]){
+    c.beginPath();c.ellipse(x+delta,y,108,113,0,start,end);
+    c.strokeStyle=foreground?(delta===0?'#e0ad78':'#ad7953'):'#92674c';
+    c.lineWidth=2.1;c.stroke();
   }
   c.restore();
 }
 
 function bulb(c,s) {
   const cx = 281, cy = 158, scale = 9.2;
-  coil(c,260,151,false);
+  rect(c,88,247,373,24,gradient(c,0,247,0,24,[[0,'#637979'],[1,'#29434d']]),7);
+  for(const x of [203,358]){
+    rect(c,x-12,225,24,34,'#435e64',6);
+    rect(c,x-18,247,36,12,'#818f86',4);
+    circle(c,x,252,4,'#b3b9ab','#3d4e54',1.1);
+  }
+  coil(c,260,151,'back');
+  coil(c,306,160,'occluded');
   const glass = c.createRadialGradient(245,119,5,281,158,107);
   glass.addColorStop(0,'#274c5e');glass.addColorStop(.64,'#142d3e');glass.addColorStop(.93,'#274454');glass.addColorStop(1,'#87baca');
   circle(c,cx,cy,103,glass,'#b3d6de',1.8);
   c.beginPath();c.arc(cx,cy,94,3.46,4.76);c.strokeStyle='#bdd7e096';c.lineWidth=3;c.stroke();
+  c.beginPath();c.arc(cx,cy,96,.6,1.34);c.strokeStyle='#8cb7c56d';c.lineWidth=2;c.stroke();
+  c.beginPath();c.arc(cx-11,cy-8,88,3.53,4.28);c.strokeStyle='#e1f2ed51';c.lineWidth=1.6;c.stroke();
   rect(c,103,148,114,20,gradient(c,0,148,0,20,[[0,'#8da2b0'],[.5,'#43596c'],[1,'#153546']]),5);
-  rect(c,193,146,19,26,'#bd9d71',3);
-  rect(c,106,184,43,43,'#28465b',5);
+  rect(c,193,145,19,27,gradient(c,0,145,0,27,[[0,'#ded6ab'],[.45,'#a89366'],[1,'#584836']]),3);
+  for(const x of [197,207])line(c,x,146,x,172,'#d7c393',1.5);
+  rect(c,106,184,43,43,gradient(c,0,184,0,43,[[0,'#6b8188'],[1,'#28465b']]),5);
+  circle(c,116,193,3,'#aeb7a5','#3d545d',1);
   const lead = s.powered ? '#c79e76' : '#6e8598';
   path(c,[[107,158],[80,158],[80,207],[106,207]],lead,3);
   path(c,[[126,227],[126,237],[171,237],[171,162]],lead,3);
@@ -1875,19 +1895,22 @@ function bulb(c,s) {
       label(c,'r',xCenter+8,(cy+yCenter)/2,'#f6d89d',20);
     }
   }
-  coil(c,306,160,true);
+  coil(c,306,160,'front');
   path(c,[[367,253],[419,253],[419,226],[461,226]],'#c59474',2.5);
   path(c,[[385,237],[432,237],[432,211],[461,211]],'#a9745c',2.5);
-  rect(c,461,194,54,51,'#385874',6);
+  rect(c,452,191,63,59,gradient(c,0,191,0,59,[[0,'#839294'],[.24,'#4b6875'],[1,'#284754']]),6);
+  rect(c,462,201,44,34,'#263d48',5);
+  for(const y of [211,226]){
+    circle(c,461,y,5.5,'#243b49','#c5b497',1.3);
+    circle(c,461,y,2.9,'#bb8b61');
+  }
   circle(c,477,218,4,s.field ? '#8ee3ae' : '#526e7b');
   circle(c,497,218,5,'#1c3342','#9ab3bf',1);
   const scaleStart = 425;
   line(c,scaleStart,77,scaleStart+5*scale,77,'#d2e9f0',2);
   for (const x of [scaleStart,scaleStart+5*scale]) line(c,x,72,x,83,'#d2e9f0',2);
   label(c,'5 cm',scaleStart+2.5*scale,63,'#d2e9f0',15,'center');
-  label(c,'电子枪',117,307,'#c6dbe6',22,'center');
-  label(c,'稀薄气体球泡',270,307,'#c6dbe6',22,'center');
-  label(c,'励磁线圈',444,307,'#c6dbe6',22,'center');
+  label(c,'圆弧在观察平面上的投影',271,306,'#c6dbe6',19,'center');
 }
 
 function render() {

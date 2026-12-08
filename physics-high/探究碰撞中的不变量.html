@@ -978,6 +978,13 @@ body #app #stage #playfield{position:relative;inset:auto}
   }
   #stage select#trackMass { font-family: Arial, "PingFang SC", "Microsoft YaHei", sans-serif; }
 </style>
+<style id="apparatus-legibility">
+#stage #labBench .apparatus-readings{gap:5px 14px;align-items:baseline;line-height:1.35}
+#stage #labBench .apparatus-readings b{font-size:12px;font-weight:600}
+#stage #labBench .apparatus-readings output{font-size:16px;font-weight:650;font-variant-numeric:tabular-nums}
+#stage #labBench .apparatus-readings span{white-space:normal}
+:root[data-theme="light"] #stage #labBench #lessonInputs>label{color:#c7dbe7}
+</style>
 </head>
 <body>
 <script id="codex-lab-sound-bus" data-native-audio="false">
@@ -1230,7 +1237,7 @@ body #app #stage #playfield{position:relative;inset:auto}
     <div class="lab-area" id="labArea"><div class="playfield" id="playfield">
       <div id="labBench">
 <canvas id="collisionStage" class="instrument" data-study="mass" aria-label="气垫导轨、滑块 A 和 B、两道光电门与止挡" style="--ratio:2.18"></canvas>
-<div class="bench-card bench-live" aria-label="当前天平和光电门读数">
+<div class="bench-card bench-live apparatus-readings" aria-label="当前天平和光电门读数">
   <span><b>天平</b> <output id="balanceValue">待称量</output></span>
   <span><b>挡光片</b> <output id="flagWidths">A 32 / B 40 mm</output></span>
   <span><b>计时器</b> <output id="gateReadings">G1 0 · G2 0</output></span>
@@ -1808,71 +1815,113 @@ function analyze() {
     (byMass ? '两轮粘连后动能均降低。' : '判断碰撞是否弹性要比较总动能。发生分离时也可能有动能损失。') };
 }
 
+function gateFork(c, cx, active, front) {
+  const x = cx + (front ? 9 : -9);
+  const top = front ? 112 : 93;
+  const side = c.createLinearGradient(x - 9,0,x + 9,0);
+  side.addColorStop(0,'#183847');
+  side.addColorStop(.44,'#627f8a');
+  side.addColorStop(1,'#2d4c5c');
+  rect(c,x-8,top,16,front?61:82,side,4);
+  rect(c,x-11,169,22,11,'#52676b',3);
+  rect(c,x-8,top,16,19,'#34454c',4);
+  circle(c,x,top+10,4,active?'#ffc570':'#162a32','#a4b5ad');
+}
+
 function visual(c, s) {
   const surface = c.createLinearGradient(0,0,560,256);
-  surface.addColorStop(0,'#233f54');
-  surface.addColorStop(1,'#102533');
+  surface.addColorStop(0,'#21353f');
+  surface.addColorStop(1,'#14242b');
   rect(c,0,0,560,256,surface,9);
   const xAt = x => 280 + 270*x;
   const point = s.run ? model.pose(s.run,s.time) : { a:model.rest.A,b:model.rest.B };
   const contacted = s.run && s.time >= s.run.contact;
+  const gateActive = gate => s.run?.pulses.some(p => p.sensor === gate && s.time >= p.start && s.time < p.end);
   c.save();
   if (!s.level) {
     c.translate(280,169);
     c.rotate(-0.040);
     c.translate(-280,-169);
   }
-  rect(c,33,172,494,16,'#5d7e91',3);
-  rect(c,35,169,490,5,'#a2b7c3',1);
-  for (let i=0;i<23;i++) circle(c,40+i*22,180,1.4,s.air?'#90edda':'#233f51');
-  for (const x of [39,505]) {
-    rect(c,x,145,16,24,'#aaa198',3);
-    rect(c,x-5,187,26,28,'#294b5f',3);
-    line(c,x-6,210,x+22,210,'#82a7b7',3);
+
+  // The rail surface, the flags and both halves of each gate use this same projection.
+  const rail = c.createLinearGradient(0,169,0,196);
+  rail.addColorStop(0,'#c1ccc8');
+  rail.addColorStop(.29,'#738d95');
+  rail.addColorStop(.63,'#415b64');
+  rail.addColorStop(1,'#172d38');
+  for (const center of [63,497]) {
+    rect(c,center-16,185,32,18,'#263d46',4);
+    rect(c,center-3,199,6,16,'#789297',1);
+    line(c,center-7,203,center+7,203,'#a1b3ad',1.4);
+    line(c,center-7,207,center+7,207,'#a1b3ad',1.4);
+    rect(c,center-18,212,36,6,'#172b32',3);
   }
+  rect(c,30,169,500,26,rail,4);
+  line(c,35,173,525,173,'#d6ded5',2);
+  line(c,35,188,525,188,'#263e49',2);
+  for (let i=0;i<23;i++) circle(c,40+i*22,180,1.5,s.air?'#83d4bd':'#263d41');
+  for (const x of [37,503]) {
+    rect(c,x,145,17,27,'#676e6a',3);
+    rect(c,x+3,149,11,17,'#b6ab94',3);
+    circle(c,x+8.5,154,2.2,'#3a4e52');
+  }
+  // A capped air inlet and a flexible hose feed the hollow beam.
+  c.beginPath();c.moveTo(527,181);c.bezierCurveTo(554,187,550,216,526,222);
+  c.strokeStyle=s.air?'#6bb7a5':'#597578';c.lineWidth=6;c.stroke();
+  rect(c,520,176,11,10,'#acaa87',2);
   for (const [gate,x] of Object.entries(model.gate)) {
     const cx = xAt(x);
-    const active = s.run?.pulses.some(p => p.sensor === gate && s.time >= p.start && s.time < p.end);
-    rect(c,cx-15,72,30,103,'#3b5e73',5);
-    rect(c,cx-21,72,42,29,'#6d8fa6',5);
-    label(c,gate,cx,93,'#f4f9fc',18,'center');
-    line(c,cx,103,cx,159,active?'#ffc060':s.air?'#6ab9bc':'#537487',active?4:1.5);
-    circle(c,cx,105,4,active?'#ffdc85':'#aed7d1');
+    gateFork(c,cx,gateActive(gate),false);
+    c.setLineDash([2,3]);
+    line(c,cx-9,103,cx+9,122,gateActive(gate)?'#ffc570':'#77b9bf',gateActive(gate)?2.4:1.2);
+    c.setLineDash([]);
   }
+
   for (const [cart, center, direction, color] of [['A',point.a,1,blue],['B',point.b,-1,amber]]) {
     const x = xAt(center);
     const face = xAt(center+direction*model.contactGap/2);
     const width = model.width[cart]*270;
-    rect(c,x-15,142,30,25,cart==='A'?'#2c6a86':'#946349',3);
-    rect(c,x-15,140,30,6,color,2);
-    rect(c,x-width/2,124,width,18,'#ddd9ae',2);
-    label(c,cart,x,162,'#edf8ff',16,'center');
+    rect(c,x-17,159,34,10,'#172d37',3);
+    rect(c,x-15,141,30,25,cart==='A'?'#2e6d84':'#a06749',3);
+    rect(c,x-15,140,30,5,color,2);
+    line(c,x-13,163,x+13,163,'#bfd1c4',1);
+    rect(c,x-width/2,104,width,36,'#dfd5af',1);
+    line(c,x-width/2+1,109,x+width/2-1,109,'#eee8cf',1.3);
+    label(c,cart,x,160,'#f4f8ed',17,'center');
     if (s.kind === 'stick' && cart === 'A') {
-      line(c,x + 13,153,face,153,'#e8e1c2',2);
+      rect(c,x+10,147,6,12,'#9f9f82',2);
+      line(c,x+13,153,face,153,'#efe8ca',2.6);
     } else if (s.kind === 'stick') {
-      rect(c,face,146,x-face-11,14,'#944953',3);
+      rect(c,face,146,x-face-11,14,'#a75450',4);
+      line(c,face+2,148,x-13,148,'#d78678',1.4);
     } else {
       const length = Math.abs(face-x)-13;
+      rect(c,x+direction*11-2.5,145,5,15,'#ad9e81',2);
       for (let i=0;i<5;i++) {
         line(c,x + direction*(13+i*length/5),151+(i%2)*5,
           x + direction*(13+(i+1)*length/5),151+((i+1)%2)*5,
-          s.kind==='partial'?'#ebc59a':'#d7ebe7',2);
+          s.kind==='partial'?'#ebc59a':'#c9dbd6',2);
       }
     }
   }
+  for (const [gate,x] of Object.entries(model.gate)) {
+    const cx = xAt(x);
+    gateFork(c,cx,gateActive(gate),true);
+    label(c,gate,cx,82,'#d6e6df',20,'center');
+  }
   c.restore();
-  rect(c,382,217,142,32,'#294c5e',6);
-  circle(c,396,233,5,s.air?'#82e1b7':'#617d89');
-  label(c,s.air?'气源已开启':'气源已关闭',407,240,'#cddee6',16);
-  label(c,contactNames[s.kind],26,39,'#e3edf2',24);
+
+  circle(c,34,231,4,s.air?'#91e4b4':'#697f7d');
+  label(c,s.air?'气源已开启':'气源已关闭',45,237,'#cddedb',18);
+  label(c,contactNames[s.kind],26,39,'#e3edf2',23);
   const motionName = !s.run?'B 起初静止': !contacted?'碰撞前':
     s.kind==='stick'?'同速运动':'接触后分离';
   label(c,motionName,531,39,'#c7e8eb',20,'right');
-  label(c,s.level?'导轨已调平':'导轨待调平',32,238,'#c4d9e6',19);
-  line(c,191,230,335,230,'#9ecada',2);
-  line(c,325,223,335,230,'#9ecada',2);
-  line(c,325,237,335,230,'#9ecada',2);
-  label(c,'向右为正',263,218,'#abd3e2',17,'center');
+  line(c,288,231,405,231,'#9ecada',2);
+  line(c,395,224,405,231,'#9ecada',2);
+  line(c,395,238,405,231,'#9ecada',2);
+  label(c,'向右为正',420,238,'#abd3e2',18);
 }
 
 function render() {

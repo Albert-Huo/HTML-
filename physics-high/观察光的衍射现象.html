@@ -958,6 +958,13 @@ body #app #stage #playfield{position:relative;inset:auto}
   }
 </style>
 
+<style id="optical-apparatus-labels">
+#labBench .optical-key{display:flex;align-items:baseline;justify-content:space-between;gap:8px;flex-wrap:wrap;padding:0 4px;margin:1px 0 5px;color:#c6e1e9;font-size:13px;font-weight:650;line-height:1.3}
+#labBench .bench-live output{font-size:clamp(15px,1.55vw,18px);font-weight:750;font-variant-numeric:tabular-nums}
+#labBench .bench-live span{white-space:normal}
+#labBench #lessonInputs > label{color:#c6e1e9}
+#labBench #slitWidthRead{font-size:16px;color:#b6f1d9}
+</style>
 <style id="lab-stage-typography">
   #stage {
     --lab-stage-font: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif;
@@ -1228,6 +1235,7 @@ body #app #stage #playfield{position:relative;inset:auto}
     <div class="hint-pop" id="hintPop" role="status"></div>
     <div class="lab-area" id="labArea"><div class="playfield" id="playfield">
       <div id="labBench">
+<div class="optical-key" aria-hidden="true"><span>单色光源</span><span>可调单缝</span><span>光屏</span></div>
 <canvas id="scene" class="instrument" aria-label="光具座上的单色光源、可调狭缝、光屏、放大的屏面亮暗条纹和毫米刻度" style="--ratio:1.72"></canvas>
 <div class="bench-card bench-live" aria-label="当前观察">
   <span><b>光源</b> <output id="sourceRead">650 nm</output></span>
@@ -1679,18 +1687,68 @@ function analyze() {
     ' mm，中央亮带宽依次为 '+widths.join('、')+' mm。缝越窄，中央亮带越宽。在均匀照明下，通过狭缝的总光量同时减小。'};
 }
 
-function drawRail(c) {
-  rect(c,24,141,511,20,'#273f50',4);
-  rect(c,24,140,511,5,'#6a8596',2);
-  rect(c,24,152,511,4,'#172b37',1);
-  for(let x=36;x<530;x+=14) line(c,x,145,x,150,'#a9afaf',1);
+function opticalMetal(c,x,y,w,h,top,bottom,r=3) {
+  const gradient=c.createLinearGradient(0,y,0,y+h);
+  gradient.addColorStop(0,top);
+  gradient.addColorStop(1,bottom);
+  rect(c,x,y,w,h,gradient,r);
+}
+function opticalScrew(c,x,y,r=2.5) {
+  circle(c,x,y,r,'#56666c','#c1c7bc',.8);
+  line(c,x-r*.57,y+r*.35,x+r*.57,y-r*.35,'#1a2328',1);
+}
+function opticalRail(c,x,y,w,step) {
+  rect(c,x+6,y+16,w,10,'#080e15a0',5);
+  opticalMetal(c,x,y,w,19,'#bdc4ba','#414b51',3);
+  rect(c,x+6,y+4,w-12,3,'#202b32',1);
+  rect(c,x+6,y+15,w-12,2.5,'#242e34',1);
+  opticalMetal(c,x+6,y+7,w-12,7,'#918d75','#5c625b',1);
+  for(let i=0;x+15+i*step<x+w-10;i++){
+    const tick=x+15+i*step;
+    line(c,tick,y+8,tick,y+(i%5===0?14:12),'#f0deab',1);
+  }
+  for(const endX of [x,x+w-7]){
+    rect(c,endX,y,7,20,'#39424a',2);
+    opticalScrew(c,endX+3.5,y+10,2);
+  }
+}
+function opticalStand(c,x,top,rail,width=44) {
+  opticalMetal(c,x-width/2,rail-7,width,9,'#95a39f','#4b575b');
+  opticalMetal(c,x-5,top,10,rail-top-5,'#a8b4b0','#5b6d72',2);
+  rect(c,x-8,rail-12,16,7,'#4f5d62',2);
+  opticalScrew(c,x+width/2-7,rail-3,3);
+}
+function opticalSource(c,x,y,w,h,on,laser,tone) {
+  const end=x+w;
+  opticalMetal(c,x,y,w,h,'#77868a','#303d46',6);
+  line(c,x+7,y+3,end-11,y+3,'#aab6b4',1.5);
+  const vent=laser?5:6;
+  for(let i=0;i<vent;i++)line(c,x+6+i*4,y+h-9,x+7+i*4,y+h-4,'#1e2c32',1.6);
+  opticalMetal(c,end-23,y+4,22,h-8,'#8d9d9e','#303d44',4);
+  rect(c,end-11,y+7,10,h-14,'#242e37',3);
+  rect(c,end-6,y+10,6,h-20,on?tone:'#697c83',2);
+  rect(c,x+9,y+8,Math.min(33,w-41),h/3,'#243039',3);
+  circle(c,x+15,y+h*.49,3.7,on?'#a6e4ac':'#637c78','#263739',1);
+  opticalScrew(c,end-15,y+9,2);
+  opticalScrew(c,end-15,y+h-9,2);
+  if(laser)rect(c,x+w*.46,y+8,w*.23,4,'#b2784e',1);
+}
+function opticalScreen(c,x,y,w,h,surface) {
+  opticalMetal(c,x-3,y-1,w+8,h+2,'#9faeac','#3a4a52',4);
+  rect(c,x+2,y+3,w-3,h-7,surface,2);
+  line(c,x+3,y+4,x+w-2,y+4,'#e6e8d27f',1.5);
+  opticalScrew(c,x-.5,y+4,2);
+  opticalScrew(c,x+w+2,y+h-4,2);
 }
 
 function drawOpticalBench(c,s) {
   const xScreen = 456 + (s.distance-3)*29;
   const isRed = s.wavelength===650;
   const tone = isRed ? '255,106,125' : '101,235,164';
-  drawRail(c);
+  opticalRail(c,24,141,511,14);
+  opticalStand(c,70,108,141,56);
+  opticalStand(c,224,110,141,57);
+  opticalStand(c,xScreen+15,117,141,38);
   c.setLineDash([5,6]); line(c,94,93,xScreen,93,'#4b6979'); c.setLineDash([]);
   if (s.power) {
     rect(c,106,88,109,10,'rgba('+tone+',0.25)',2);
@@ -1704,23 +1762,22 @@ function drawOpticalBench(c,s) {
     c.beginPath();c.moveTo(227,91);c.lineTo(xScreen,93-span);c.lineTo(xScreen,93+span);
     c.lineTo(227,95);c.closePath();c.fillStyle=beam;c.fill();
   }
-  rect(c,29,68,78,49,'#40586a',8); rect(c,40,75,48,34,'#253949',5);
-  rect(c,39,117,10,24,'#5b7789',3); rect(c,87,117,10,24,'#5b7789',3);
-  rect(c,97,77,12,31,'#698495',4);
-  circle(c,60,93,5,s.power?'#8dedad':'#677d88');
-  line(c,43,78,84,78,'#96aab2',2);
-  rect(c,198,137,57,7,'#708b9b',2); rect(c,217,54,14,86,'#819bab',3);
-  rect(c,208,70,31,45,'#1a2c39',4);
-  rect(c,217,87,12,Math.max(4,s.aperture*11),'#a3b3bb',2);
-  if (s.covered) rect(c,205,76,37,30,'#54636d',3);
-  line(c,xScreen+15,109,xScreen+15,140,'#67818e',6);
-  rect(c,xScreen+1,137,35,6,'#6c8997',3);
-  rect(c,xScreen,59,33,68,'#526773',3);
-  rect(c,xScreen+2,62,25,61,'#b3bdc2',2);
-  if (s.reading) rect(c,xScreen+2,92-Math.min(5,s.reading.width/3),25,Math.min(10,2*s.reading.width/3),'rgba('+tone+',.66)');
-  label(c,'单色光源',71,48,'#d7e6e9',18,'center');
-  label(c,'可调单缝',222,48,'#d7e6e9',18,'center');
-  label(c,'光屏',xScreen+15,48,'#d7e6e9',18,'center');
+  opticalSource(c,29,68,80,49,s.power,false,isRed?'#f09294':'#95deb2');
+  opticalMetal(c,207,61,35,57,'#a5b2ad','#53646b',4);
+  rect(c,212,65,25,49,'#354652',3);
+  const gap=s.aperture*11;
+  opticalMetal(c,215,68,18,25-gap/2,'#8e9f9e','#53666e',2);
+  opticalMetal(c,215,93+gap/2,18,19-gap/2,'#bcc8c0','#5b6870',2);
+  if(s.power&&!s.covered)rect(c,215,93-gap/2,18,gap,'rgba('+tone+',.75)');
+  opticalScrew(c,211,70,2.2);opticalScrew(c,239,108,2.2);
+  opticalMetal(c,242,82,10,22,'#c5ab76','#66543e',2);
+  opticalScrew(c,247,93,2.6);
+  if(s.covered){
+    opticalMetal(c,203,74,44,35,'#857965','#443d33',3);
+    rect(c,213,82,23,4,'#c3a87a',2);
+  }
+  opticalScreen(c,xScreen,59,30,68,'#b3bdc2');
+  if(s.reading)rect(c,xScreen+3,92-Math.min(5,s.reading.width/3),25,Math.min(10,2*s.reading.width/3),'rgba('+tone+',.66)');
 }
 
 function drawEnlargement(c,s) {
@@ -1728,8 +1785,10 @@ function drawEnlargement(c,s) {
   label(c,'狭缝正面',91,197,'#d9e8ee',16,'center');
   rect(c,48,208,86,68,'#121e28',6);
   const gap=s.covered?0:s.aperture*29;
-  rect(c,53,214,38-gap/2,55,'#83949d',2);
-  rect(c,91+gap/2,214,38-gap/2,55,'#83949d',2);
+  opticalMetal(c,53,214,38-gap/2,55,'#bdc8bf','#4e646c',2);
+  opticalMetal(c,91+gap/2,214,38-gap/2,55,'#bdc8bf','#4e646c',2);
+  opticalScrew(c,59,221);opticalScrew(c,123,221);
+  opticalScrew(c,59,262);opticalScrew(c,123,262);
   if (gap && s.power) rect(c,91-gap/2,214,gap,55,s.wavelength===650?'#e9919c':'#92e8aa');
   if (s.covered) label(c,'已遮光',91,291,'#bad1dc',13,'center');
 
@@ -1751,9 +1810,9 @@ function drawEnlargement(c,s) {
   for(let mm=-15;mm<=15;mm+=5) {
     const x=mid+mm*width/30;
     line(c,x,263,x,270,'#91aebb',1);
-    label(c,String(mm),x,285,'#b1ccdb',12,'center');
+    label(c,String(mm),x,285,'#d4e5ed',17,'center');
   }
-  label(c,'mm',514,200,'#b1ccdb',12,'right');
+  label(c,'mm',514,200,'#d4e5ed',17,'right');
 }
 function render() {
   const s=lab.state;

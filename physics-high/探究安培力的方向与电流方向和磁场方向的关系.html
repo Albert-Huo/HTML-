@@ -1241,6 +1241,11 @@ body #app #stage #playfield{position:relative;inset:auto}
 #labBench .force-tools button{padding:4px 7px;font-size:12px}
 #recordChart{height:168px}
 }
+#labBench .force-readout{display:flex;align-items:center;gap:8px 12px;flex-wrap:wrap;padding:6px 9px;background:#132738;border:1px solid #3d6070;border-radius:8px}
+#labBench #forceAmps{color:#c2f0d6;font-size:16px;font-variant-numeric:tabular-nums;white-space:nowrap}
+#labBench .force-tools label{color:#dcebf0}
+#labBench #benchFeedback{color:#f6d092}
+#labBench #forceLive{margin:0;color:#d8e7f0;font-size:13px}
 </style>
 <canvas id="forceScene" role="img" aria-label="用导线悬挂的导体棒置于蹄形磁铁的上、下磁极之间，通电后可以向左右摆动。"></canvas>
 <div class="force-tools">
@@ -1250,7 +1255,10 @@ body #app #stage #playfield{position:relative;inset:auto}
  <button id="forceMagnet" type="button" aria-pressed="true">移开磁铁</button>
  <label>导体棒与磁场<select id="forceGeometry"><option value="perpendicular">垂直</option><option value="parallel">平行</option></select></label>
 </div>
-<p id="forceLive" aria-live="polite">磁铁在位。闭合回路后观察悬挂导体棒的偏转。</p>
+<div class="force-readout">
+  <output id="forceAmps" aria-label="原回路电流大小">0.0 A</output>
+  <p id="forceLive" aria-live="polite">磁铁在位。闭合回路后观察悬挂导体棒的偏转。</p>
+</div>
 
 <p id="benchFeedback" class="readiness" role="status" hidden></p>
 </div>
@@ -1668,6 +1676,21 @@ function cable(c,x,y,u,v,color,offset){
   c.beginPath();c.moveTo(x,y);c.bezierCurveTo(x+offset,y+22,u+offset,v-31,u,v);
   c.lineWidth=6;c.strokeStyle='#132530';c.stroke();c.lineWidth=3.5;c.strokeStyle=color;c.stroke();
 }
+const forceBench={
+  anchors:[{x:405,y:73},{x:489,y:73}],
+  source:[{x:154,y:145},{x:154,y:178}],
+  switch:[{x:200,y:145},{x:228,y:145}]
+};
+function jacket(c,x,y,w,h,top,bottom,r=5){
+  const shading=c.createLinearGradient(x,y,x,y+h);
+  shading.addColorStop(0,top);shading.addColorStop(1,bottom);
+  rect(c,x,y,w,h,shading,r);
+}
+function jack(c,p,color,r=6){
+  circle(c,p.x,p.y,r,'#29373a','#bfc7bd',1.5);
+  circle(c,p.x,p.y,r*.58,color);
+  circle(c,p.x-1,p.y-1,1.1,'#fff0cb');
+}
 function drawMagnet(c,s){
   const dx=s.magnet?0:-143;
   const x=279+dx, top=108, bottom=274;
@@ -1675,12 +1698,17 @@ function drawMagnet(c,s){
   c.beginPath();c.moveTo(x+146,top+13);
   c.bezierCurveTo(x+46,top+4,x+20,bottom-20,x+146,bottom-10);
   c.lineWidth=37;c.strokeStyle='#4c535e';c.stroke();
-  c.lineWidth=23;c.strokeStyle='#6d6873';c.stroke();
+  const steel=c.createLinearGradient(x,top,x+125,bottom);
+  steel.addColorStop(0,'#a1a3a0');steel.addColorStop(.52,'#666e75');steel.addColorStop(1,'#3d444d');
+  c.lineWidth=25;c.strokeStyle=steel;c.stroke();
   const topColor=s.poles>0?'#b46251':'#587c99';
   const bottomColor=s.poles>0?'#587c99':'#b46251';
   rect(c,x+127,top-4,90,34,topColor,7);rect(c,x+127,bottom-27,90,35,bottomColor,7);
   line(c,x+132,top-2,x+210,top-2,'#f2c5968a',2);
   line(c,x+131,bottom-24,x+210,bottom-24,'#e1cfab8f',2);
+  rect(c,x+128,top+22,88,8,'#30393d69',4);
+  rect(c,x+127,bottom+1,90,7,'#30393d69',4);
+  jacket(c,x+55,bottom+7,103,15,'#76716b','#353d41');
   label(c,s.poles>0?'N':'S',x+187,top+19,'#fff3dc',25,'center');
   label(c,s.poles>0?'S':'N',x+187,bottom-4,'#fff3dc',25,'center');
   c.restore();
@@ -1696,10 +1724,12 @@ function drawRod(c,s){
   const x=445+s.shift*995,y=195-s.rise*700;
   const points=s.parallel?[[x,y+33],[x,y-33]]:[[x-30,y-15],[x+30,y+15]];
   const [rear,front]=points;
-  cable(c,405,73,...rear,s.closed?'#aa654e':'#716f70',-22);
-  cable(c,489,73,...front,s.closed?'#6089a4':'#706c73',20);
+  const [a,b]=forceBench.anchors;
+  cable(c,a.x,a.y,...rear,'#bf7657',-22);
+  cable(c,b.x,b.y,...front,'#6b9cb9',20);
   line(c,rear[0],rear[1],front[0],front[1],'#7b533b',14);
   line(c,rear[0],rear[1]-2,front[0],front[1]-2,'#e1a267',6.4);
+  line(c,rear[0],rear[1]-4,front[0],front[1]-4,'#ffddb2',1.7);
   circle(c,...rear,5.5,'#c7905b','#624632',1.3);
   circle(c,...front,5.5,'#e4b581','#624632',1.3);
   if(s.closed){
@@ -1719,17 +1749,33 @@ function paint(){
   if(!c)return;
   const s=lab.state;
   label(c,'悬挂导体棒与蹄形磁铁',24,32,'#edf0e6',22);
-  rect(c,33,300,565,18,'#46565d',6);
-  rect(c,546,62,14,252,'#6c838b',5);rect(c,391,62,168,12,'#8799a0',5);
-  circle(c,405,73,5,'#d08066');circle(c,489,73,5,'#6fabc9');
-  rect(c,44,127,124,67,'#354b5a',11);
-  label(c,'直流电源',104,153,'#e7dec9',19,'center');
-  label(c,s.closed?'1.8 A':'0.0 A',103,180,'#c3ecd1',22,'center');
-  line(c,164,145,200,145,'#ae6d5c',3.5);
-  circle(c,200,145,4,'#e3bd88');circle(c,228,145,4,'#e3bd88');
-  line(c,200,145,228,s.closed?145:127,'#d9ad7c',3.5);
-  cable(c,228,145,405,73,'#ae6d5c',37);
-  cable(c,164,176,489,73,'#6c90a7',45);
+  const [a,b]=forceBench.anchors,[red,blue]=forceBench.source,[l,r]=forceBench.switch;
+  jacket(c,28,300,579,23,'#76776a','#393e38');
+  jacket(c,510,293,90,22,'#56616a','#272f36');
+  jacket(c,546,57,14,249,'#bbc2bd','#61737b');
+  line(c,549,62,549,288,'#d6ddd080',1.6);
+  jacket(c,379,58,183,14,'#b2b9b1','#56717b');
+  for(const end of [a,b]){
+    jacket(c,end.x-10,52,20,24,'#697d83','#374d58');
+    line(c,end.x-5,56,end.x+5,56,'#cad3c9',1.1);
+  }
+  jacket(c,535,50,35,33,'#79888a','#344a53',7);
+  jack(c,{x:560,y:64},'#899b9d',7);
+  jacket(c,36,124,125,77,'#83959a','#425663',9);
+  jacket(c,41,129,113,67,'#243c47','#192d35',7);
+  rect(c,49,139,87,31,'#182a25',5);
+  label(c,s.closed?'1.8 A':'0.0 A',92,160,'#c3ecd1',21,'center');
+  circle(c,54,184,3.6,s.closed?'#a4e5a0':'#62786b');
+  jacket(c,187,135,58,32,'#8a7158','#534234',6);
+  rect(c,r.x-4,r.y-9,8,12,'#a98052',2);
+  cable(c,red.x,red.y,l.x,l.y,'#ae6d5c',3);
+  line(c,l.x,l.y,r.x,s.closed?r.y:r.y-22,'#d9ad7c',5.7);
+  rect(c,r.x-5,(s.closed?r.y:r.y-22)-6,11,7,'#3b3a34',2);
+  cable(c,r.x,r.y,a.x,a.y,'#ae6d5c',37);
+  cable(c,blue.x,blue.y,b.x,b.y,'#6c90a7',45);
+  jack(c,red,'#c87657');jack(c,blue,'#7098ad');
+  jack(c,l,'#ba965e',4.9);jack(c,r,'#ba965e',4.9);
+  jack(c,a,'#ce9172',5.7);jack(c,b,'#7bb1ca',5.7);
   line(c,445,165,445,293,'#d6e1df6d',1.2);
   drawMagnet(c,s);drawRod(c,s);
   label(c,s.magnet?'磁铁在棒旁':'磁铁已移开',25,343,'#cfdfdb',19);
@@ -1745,7 +1791,8 @@ function render(){
   const field=f.field<0?'向下':f.field>0?'向上':'棒处近似为零';
   const direction=!s.closed?'0 A':s.parallel?(s.current>0?'向上':'向下'):(s.current>0?'出纸面':'入纸面');
   const result=f.x>0?'向右':f.x<0?'向左':'零偏转';
-  $('forceLive').textContent='电流 '+direction+' · 磁场 '+field+' · 安培力 '+result;
+  $('forceAmps').textContent=s.closed?'1.8 A':'0.0 A';
+  $('forceLive').textContent=(s.closed?'电流 '+direction+' · ':'')+'磁场 '+field+' · 安培力 '+result;
   paint();
 }
 function condition(){

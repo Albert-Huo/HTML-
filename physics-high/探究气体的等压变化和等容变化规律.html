@@ -975,12 +975,17 @@ body #app #stage #playfield{position:relative;inset:auto}
 #dataDock .remove-reading{padding:3px 7px;min-height:34px;background:transparent;color:inherit;border:1px solid #7b95a8;border-radius:5px;cursor:pointer}
 @media(max-width:720px){
 #labBench .gas-meter{grid-template-columns:minmax(100px,39%) minmax(0,1fr)}
-#labBench .gas-readouts :is(.bench-label,output){font-size:11px}
 #labBench #settle{font-size:11px;margin:2px 0}
 #labBench #temperatureTrend{--ratio:4.2}
 #taskCard .measure-entry input{width:67px}
 #dataDock .remove-reading{min-height:44px}
 }
+</style>
+<style id="sealed-gas-apparatus-labels">
+#labBench .thermal-key{display:flex;align-items:center;justify-content:space-between;gap:6px 12px;flex-wrap:wrap;padding:3px 5px;color:#c6e1e9;font-size:13px;font-weight:650;line-height:1.3}
+#labBench #lockRead{font-variant-numeric:tabular-nums}
+#labBench :is(.gas-readouts,.process-controls) output{font-size:clamp(15px,1.55vw,18px);font-variant-numeric:tabular-nums;font-weight:750}
+#labBench .gas-readouts .bench-label{font-size:12px}
 </style>
 <style id="lab-stage-typography">
   #stage {
@@ -1253,7 +1258,8 @@ body #app #stage #playfield{position:relative;inset:auto}
     <div class="lab-area" id="labArea"><div class="playfield" id="playfield">
       <div id="labBench">
 
-<canvas id="syringe" class="instrument" aria-label="水浴中的密闭气缸、气柱、右侧活塞和锁销"></canvas>
+<div class="thermal-key"><span>水浴中的密闭气缸</span><span id="lockRead">锁销已松开</span></div>
+<canvas id="syringe" class="instrument" aria-label="水浴中的密闭气缸、压力管、左侧压强表和右侧活塞锁销"></canvas>
 <section class="bench-card process-controls" aria-label="水浴和活塞调节">
   <div class="bench-row">
     <label for="bathControl">水浴设定</label><output for="bathControl" id="bathTarget"></output>
@@ -1821,77 +1827,109 @@ function chart(result) {
 function plungerPosition() {
   return 144 + M.values(S()).v * 7.7;
 }
-function drawBench() {
-  const c = frame('syringe', 590, 259);
-  if (!c) return;
-  const left = 144, end = 439, y = 120, height = 56, face = plungerPosition();
-  const locked = S().kind === 'volume';
-  rect(c,0,0,590,259,'#102433',10);
-  rect(c,43,87,413,140,'#4f859b40',13);
-  rect(c,47,105,405,114,'#366e9580',10);
-  line(c,47,105,452,105,'#7db8d2',2);
-  line(c,45,220,454,220,'#8ab3c8',3);
-  line(c,47,95,47,221,'#8ab3c8',3);
-  line(c,452,95,452,221,'#8ab3c8',3);
-  rect(c,60,219,379,10,'#394e62',4);
-  rect(c,left,y,end-left,height,'#879fb769',6);
-  rect(c,left+3,y+4,face-left,height-8,'#66cbbc91',5);
-  line(c,left,y,end,y,'#bad3df',3);
-  line(c,left,y+height,end,y+height,'#91afc4',3);
-  line(c,left,y,left,y+height,'#c9d6e0',4);
-  rect(c,left-15,y+21,18,14,'#adc2ce',3);
-  c.strokeStyle = '#d8bd87';
-  c.lineWidth = 6;
-  c.beginPath();
-  c.moveTo(left-12,y+28);
-  c.bezierCurveTo(108,148,114,69,131,62);
-  c.stroke();
-  rect(c,118,34,116,34,'#3b596b',6);
-  label(c,'绝对压强表',176,56,colors.ink,18,'center');
-  rect(c,52,73,75,22,'#395769',5);
-  label(c,'水浴探头',90,89,colors.ink,15,'center');
-  line(c,86,95,86,170,'#b8d0dc',3);
-  rect(c,82,166,8,20,'#ecad7b',4);
-  rect(c,251,67,72,22,'#395769',5);
-  label(c,'气体探头',287,83,colors.ink,15,'center');
-  line(c,264,89,264,146,'#c2d5d9',3);
-  rect(c,258,116,12,8,'#425f68',3);
-  circle(c,264,145,4,'#e79069');
-  rect(c,face,y+3,13,height-6,'#273a44',3);
-  rect(c,face+13,y+22,122,12,'#b1c8d3',3);
-  rect(c,face+127,y+9,11,39,'#d3e1e4',4);
-  const latch = face + 82;
-  line(c,437,195,528,195,'#7795a6',7);
-  rect(c,latch-6,179,13,18,'#566e7f',3);
-  line(c,latch,195,latch,locked?147:166,locked?'#ffc779':'#93a9b6',5);
-  circle(c,latch,locked?148:167,5,locked?'#ffc779':'#aac0cc');
-  for (let n = 22; n <= 36; n += 2) {
-    const x = left + n * 7.7;
-    line(c,x,108,x,n%4?115:122,'#9fb8c9',1.6);
-    if (n%4===0) label(c,String(n),x,101,colors.muted,17,'center');
-  }
-  label(c,'mL',449,101,colors.muted,17);
-  label(c,'密闭气体',202,154,colors.ink,21,'center');
-  label(c,'恒温水浴',92,207,colors.muted,21,'center');
-  label(c,locked?'锁销已扣合':'锁销已松开',493,224,locked?'#ffc779':colors.muted,20,'center');
-  label(c,'数字化测量装置',17,26,colors.muted,21);
+function gasMaterial(c,x,y,w,h,top,bottom,r=5){
+  const paint=c.createLinearGradient(0,y,0,y+h);
+  paint.addColorStop(0,top);paint.addColorStop(1,bottom);
+  rect(c,x,y,w,h,paint,r);
 }
-function drawDial(pressure) {
-  const c = frame('dial', 248, 182);
-  if (!c) return;
-  const cx = 124, cy = 110, angle = p => (193 + (p-70)/60 * 154) * Math.PI / 180;
-  rect(c,0,0,248,182,'#0c202d',12);
-  circle(c,cx,85,71,'#2c4655','#89a8ba',3);
-  circle(c,cx,85,62,'#e8f0eb','#becdc9',2);
-  for (let p = 70; p <= 130; p += 5) {
-    const a = angle(p), inner = p % 10 === 0 ? 44 : 48;
-    line(c,cx+54*Math.cos(a),cy+54*Math.sin(a),cx+inner*Math.cos(a),cy+inner*Math.sin(a),'#304f51',1.5);
-    if (p % 10 === 0) label(c,String(p),cx+35*Math.cos(a),cy+35*Math.sin(a)+4,'#284446',13,'center');
+function gasClamp(c,x,y,tone){
+  circle(c,x,y,4.2,tone,'#344850',1.2);
+  line(c,x-2,y+1.5,x+2,y-1.5,'#25333a',1);
+}
+function pressureFace(c,x,y,scale,pressure,numbers){
+  const angle=p=>(193+(p-70)/60*154)*Math.PI/180;
+  c.save();c.translate(x,y);c.scale(scale,scale);
+  circle(c,0,-25,71,'#57646b','#a8b8b6',3);
+  circle(c,0,-25,62,'#e8f0eb','#becdc9',2);
+  for(let p=70;p<=130;p+=5){
+    const a=angle(p),inner=p%10===0?44:48;
+    line(c,54*Math.cos(a),54*Math.sin(a),inner*Math.cos(a),inner*Math.sin(a),'#304f51',1.5);
+    const numbered=numbers==='full'?p%10===0:numbers==='compact'&&[70,100,130].includes(p);
+    if(numbered)label(c,String(p),35*Math.cos(a),35*Math.sin(a)+4,'#284446',16,'center');
   }
-  const a = angle(clamp(pressure,70,130));
-  line(c,cx,cy,cx+52*Math.cos(a),cy+52*Math.sin(a),'#af3731',3);
-  circle(c,cx,cy,5,'#2a4c55');
-  label(c,'绝对压强 / kPa',cx,167,colors.ink,19,'center');
+  const a=angle(clamp(pressure,70,130));
+  line(c,0,0,52*Math.cos(a),52*Math.sin(a),'#af3731',3);
+  circle(c,0,0,5,'#2a4c55');
+  c.restore();
+}
+function drawBench(){
+  const c=frame('syringe',590,259);
+  if(!c)return;
+  const left=144,end=439,y=120,height=56,face=plungerPosition(),state=S();
+  const locked=state.kind==='volume';
+  gasMaterial(c,0,0,590,259,'#263844','#10232e',10);
+  rect(c,32,224,509,14,'#060f16a0',7);
+  gasMaterial(c,43,89,413,140,'#689aaf5c','#25445590',12);
+  gasMaterial(c,47,105,405,112,'#58a0bb65','#276282b8',9);
+  gasMaterial(c,47,102,405,8,'#a5d8df73','#81bfdb19',4);
+  line(c,52,105,450,105,'#b3e4e795',2.4);
+  line(c,47,98,47,219,'#a3bace',3);
+  line(c,453,98,453,219,'#a3bace',3);
+  line(c,54,218,447,218,'#638b9f',2.5);
+  gasMaterial(c,52,218,396,11,'#80a0a7','#304557',3);
+  gasClamp(c,61,224,'#9fb9b9');gasClamp(c,438,224,'#9fb9b9');
+  line(c,51,113,51,201,'#bfdae366',2.2);
+  line(c,448,112,448,201,'#b1d3de75',2.2);
+  line(c,56,115,69,112,'#b7e0e399',2);
+  line(c,428,115,440,111,'#b7e0e399',2);
+
+  gasMaterial(c,left,y,end-left,height,'#cedce888','#7996ac53',6);
+  gasMaterial(c,left+4,y+5,face-left-4,height-10,'#9ce6d296','#54868b9f',4);
+  line(c,left,y,end,y,'#c7dce2',2.6);
+  line(c,left,y+height,end,y+height,'#9ab5c2',2.6);
+  gasMaterial(c,left-4,y-1,9,height+2,'#adbcb9','#617679',3);
+  for(const yy of [y+6,y+height-6])gasClamp(c,left,yy,'#b2c4bd');
+
+  const pressure=M.values(state).p;
+  c.save();c.lineCap='round';
+  for(const [tone,width] of [['#22353c',10],['#b38968',6.5],['#f5d49a',2]]){
+    c.strokeStyle=tone;c.lineWidth=width;c.beginPath();c.moveTo(left-16,y+28);
+    c.bezierCurveTo(101,148,103,68,154,67);c.stroke();
+  }
+  c.restore();
+  gasMaterial(c,left-16,y+21,17,14,'#d7c999','#806b52',3);
+  gasClamp(c,left-16,y+28,'#cdb582');
+  gasMaterial(c,138,21,101,56,'#86928e','#394951',7);
+  rect(c,145,25,86,41,'#293b42',5);
+  pressureFace(c,188,52,.385,pressure,false);
+  gasMaterial(c,151,62,16,9,'#cebd98','#6f6551',2);
+  gasClamp(c,155,67,'#dcc493');
+  gasClamp(c,233,67,'#a0afa8');
+
+  gasMaterial(c,78,83,16,31,'#d0c9a4','#64757a',4);
+  line(c,86,111,86,170,'#b8d0dc',3);
+  gasMaterial(c,82,165,8,20,'#e2c496','#b58563',4);
+  label(c,'水浴探头',84,71,'#d1e3e4',18,'center');
+  gasMaterial(c,257,71,14,31,'#d4ceb0','#607782',4);
+  line(c,264,100,264,146,'#c9dadd',3);
+  gasMaterial(c,257,115,14,9,'#869c9e','#506873',3);
+  circle(c,264,145,4,'#e79069','#546a6e',1);
+  label(c,'气体探头',264,60,'#d1e3e4',18,'center');
+
+  gasMaterial(c,face,y+3,13,height-6,'#485456','#152e38',3);
+  for(const dx of [2,9])line(c,face+dx,y+7,face+dx,y+height-7,'#a1b1a8',2);
+  gasMaterial(c,face+13,y+21,114,13,'#e0e4d5','#708794',4);
+  gasMaterial(c,face+126,y+9,12,39,'#dce1d3','#86949a',4);
+  const latch=face+82;
+  gasMaterial(c,437,194,91,11,'#a5b3b1','#4d6370',4);
+  gasMaterial(c,latch-7,180,14,18,'#97a6a5','#425563',3);
+  line(c,latch,195,latch,locked?149:166,locked?'#efbb77':'#a9b9b9',6);
+  gasClamp(c,latch,locked?149:166,locked?'#e4ad67':'#b0c4c2');
+  for(let n=22;n<=36;n+=2){
+    const x=left+n*7.7;
+    line(c,x,109,x,n%4?115:122,'#ccdfdb',1.6);
+    if(n%4===0)label(c,String(n),x,103,'#dfebdf',19,'center');
+  }
+  label(c,'mL',448,102,'#dfebdf',18);
+  label(c,'密闭气体',209,153,'#dcebe5',21,'center');
+  label(c,'恒温水浴',100,208,'#dcebe5',19,'center');
+}
+function drawDial(pressure){
+  const c=frame('dial',248,182);
+  if(!c)return;
+  gasMaterial(c,0,0,248,182,'#243944','#0c202d',12);
+  pressureFace(c,124,110,1,pressure,c.canvas.clientWidth<180?'compact':'full');
+  label(c,'绝对压强 / kPa',124,167,'#e0eaea',19,'center');
 }
 function drawTrend() {
   const c = frame('temperatureTrend', 590, 114);
@@ -1926,6 +1964,7 @@ function render() {
   const state = S(), current = M.reading(state);
   $('bathTarget').textContent = state.bath + ' °C';
   $('bathControl').value = state.bath;
+  $('lockRead').textContent = state.kind === 'volume' ? '锁销已扣合' : '锁销已松开';
   $('processLock').textContent = state.kind === 'volume' ? '松开活塞' : '锁定活塞';
   $('processLock').setAttribute('aria-pressed',String(state.kind === 'volume'));
   $('bathTemperature').textContent = fixed(state.bath) + ' °C';

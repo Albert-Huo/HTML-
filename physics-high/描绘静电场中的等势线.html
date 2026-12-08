@@ -1245,6 +1245,12 @@ body #app #stage #playfield{position:relative;inset:auto}
 .paper-tools label,#paperLive{font-size:12px}
 #recordChart{height:184px}
 }
+#labBench .paper-readout{display:flex;align-items:center;gap:5px 10px;flex-wrap:wrap;padding:6px 9px;background:#132738;border:1px solid #3d6070;border-radius:8px;font-size:13px;color:#d9e8f0}
+#labBench #paperVoltage{color:#c2f0d6;font-size:16px;font-variant-numeric:tabular-nums;white-space:nowrap}
+#labBench .paper-tools label{color:#dcebf0}
+#labBench #benchFeedback{color:#f6d092}
+#paperContactA{color:#b1e0ff}
+#paperContactB{color:#ffdaa2}
 </style>
 <canvas id="paperBoard" tabindex="0" role="img" aria-label="带坐标格的导电纸描绘板。可用指针放置探针；用方向键微移可动探针。"></canvas>
 <div class="paper-tools">
@@ -1256,6 +1262,10 @@ body #app #stage #playfield{position:relative;inset:auto}
   <button id="sealCurve" type="button" hidden>连成当前等势线</button>
 </div>
 <div class="paper-fine">
+  <div class="paper-readout" aria-label="电压表和探针接触">
+    <output id="paperVoltage" aria-label="B 与 A 的电势差">— V</output>
+    <span id="paperContactA">A 未接触</span><span id="paperContactB">B 未接触</span>
+  </div>
   <p id="paperLive" aria-live="polite">接通电源与电压表后，放置参考探针 A。</p>
   <button id="probeLeft" type="button" aria-label="可动探针向左微移">←</button>
   <button id="probeRight" type="button" aria-label="可动探针向右微移">→</button>
@@ -1862,26 +1872,61 @@ function cord(c,x,y,tx,ty,color,hookX,hookY) {
   c.lineWidth=7;c.strokeStyle='#0d1923';c.stroke();c.lineWidth=4;c.strokeStyle=color;c.stroke();
 }
 
+const paperJacks={A:{x:238,y:58},B:{x:402,y:58}};
+function paperJack(c,x,y,color,r=6){
+  circle(c,x,y,r,'#263943','#c6c6ad',1.5);
+  circle(c,x,y,r*.66,color);
+  circle(c,x-1,y-1,1.2,'#f5ebcb');
+}
+function paperCase(c,x,y,w,h,color){
+  rect(c,x+2,y+5,w,h,'#0a141c',8);
+  const surface=c.createLinearGradient(x,y,x,y+h);
+  surface.addColorStop(0,'#849690');surface.addColorStop(.25,color);surface.addColorStop(1,'#223743');
+  rect(c,x,y,w,h,surface,8);
+  line(c,x+9,y+3,x+w-9,y+3,'#c6d0bd91',1.7);
+}
 function pin(c,name,point,connected){
   const ref=name==='A';
-  const p=point?screen(point):{x:ref?27:613,y:339};
+  const p=point?screen(point):{x:ref?26:614,y:339};
   const dye=ref?'#4385ab':'#d98c38';
-  const plug=ref?238:402;
-  const tx=connected?plug:(ref?219:421);
-  const ty=connected?58:70;
-  cord(c,tx,ty,p.x,p.y-26,dye,ref?18:626,112);
-  if(!connected)circle(c,tx,ty,5,dye,'#eee5d4',1.4);
-  rect(c,p.x-8,p.y-29,16,20,dye,4);
-  line(c,p.x,p.y-10,p.x,p.y,'#f3ebd5',3.2);
-  circle(c,p.x,p.y,point?4.6:3,dye,'#253746',1.4);
-  label(c,name,p.x,p.y-14,'#101f2a',13,'center');
-}
+  const jack=paperJacks[name];
+  const tx=connected?jack.x:(ref?219:421);
+  const ty=connected?jack.y:70;
+  cord(c,tx,ty,p.x,p.y-30,dye,ref?18:626,112);
+  if(!connected)paperJack(c,tx,ty,dye,5);
 
+  ellipseProbeShadow(c,p.x,p.y,Boolean(point));
+  rect(c,p.x-9,p.y-34,18,23,'#1b2c33',5);
+  rect(c,p.x-7,p.y-32,14,21,dye,4);
+  line(c,p.x-4,p.y-29,p.x-4,p.y-14,'#fff5d47a',1.2);
+  line(c,p.x,p.y-11,p.x,p.y-2,'#d9d8bd',4.2);
+  circle(c,p.x,p.y,point?3.2:2.3,point?'#f8ebcc':'#7c8290','#283744',1.3);
+  const zoom=Math.abs(c.getTransform().a)/Math.min(devicePixelRatio||1,2);
+  const fontSize=Math.min(32,Math.max(16,12/zoom));
+  const textX=point?(p.x>542?p.x-23:p.x+23):p.x;
+  const textY=point?p.y-23:p.y+23;
+  rect(c,textX-fontSize*.48,textY-fontSize*.64,fontSize*.96,fontSize*1.12,'#152631',4);
+  c.fillStyle=ref?'#b6e4ff':'#ffdcaa';
+  c.font='700 '+fontSize+'px '+stageTextFamily;
+  c.textAlign='center';c.textBaseline='middle';c.fillText(name,textX,textY);
+  c.textBaseline='alphabetic';
+}
+function ellipseProbeShadow(c,x,y,touchesPaper){
+  if(!touchesPaper)return;
+  c.beginPath();c.ellipse(x+4,y+4,9,4,0,0,Math.PI*2);
+  c.fillStyle='#142a2c4d';c.fill();
+}
 function paperBackground(c,layout){
   const {x,y,width,height}=layout;
   rect(c,x-15,y-13,width+30,height+26,'#835f46',11);
   rect(c,x-11,y-9,width+22,height+18,'#b8926c',7);
-  rect(c,x,y,width,height,'#b1b9a7',5);
+  const paper=c.createLinearGradient(x,y,x+width,y+height);
+  paper.addColorStop(0,'#bbc4b1');paper.addColorStop(1,'#a6af9e');
+  rect(c,x,y,width,height,paper,5);
+  if(layout===board){
+    line(c,x+6,y+2,x+width-12,y+2,'#eef0d9aa',1.8);
+    for(const px of [x-11,x+width+10])for(const py of [y+4,y+height-4])paperJack(c,px,py,'#92795b',3.5);
+  }
   for(let k=1;k<20;k++){
     const u=x+k*width/20;
     line(c,u,y,u,y+height,k===10?'#546b62':'#536d6257',k===10?1.8:.85);
@@ -1908,7 +1953,7 @@ function drawPaperSource(c,s){
   const {left,right}=M.geometry(s.setting);
   const positive=screen(left),negative=screen(right);
   const red='#c85142',blue='#41658b';
-  rect(c,14,6,152,59,'#394b56',9);
+  paperCase(c,14,6,152,59,'#475b67');
   rect(c,23,12,134,28,'#233743',5);
   label(c,'6 V 电源',90,33,'#f0d9b0',20,'center');
   c.beginPath();c.moveTo(54,55);c.lineTo(54,72);
@@ -1921,7 +1966,7 @@ function drawPaperSource(c,s){
   line(c,150,79,179,s.powered?79:62,'#d5b78c',3.5);
   circle(c,150,79,3.7,'#ebc998');circle(c,179,79,3.7,'#ebc998');
   for(const [target,q,color,terminal] of [[positive,1,red,54],[negative,-1,blue,128]]){
-    circle(c,terminal,55,6.6,color,'#faf0d9',1.3);
+    paperJack(c,terminal,55,color);
     label(c,q>0?'+':'−',terminal,58,'#f8ece0',12,'center');
     circle(c,target.x,target.y,13,'#bc943d','#6a4d2f',2);
     circle(c,target.x,target.y,9,color,'#e3c678',1);
@@ -1936,12 +1981,13 @@ function paintBoard(live){
   paperBackground(c,board);
   for(const curve of activeCurves())drawTrace(c,positions(curve),curve.color,board,true);
   if(s.group)drawTrace(c,positions(s.group),s.group.color,board,false);
-  rect(c,200,7,240,59,'#314553',10);
+  paperCase(c,200,7,240,59,'#425868');
   rect(c,259,15,122,33,'#121f21',5);
   label(c,live.valid?meterNumber(live.delta)+' V':'— V',320,39,live.zero?'#c0efb0':'#d8e9df',23,'center');
   label(c,'A',239,34,'#a8d5f4',18,'center');label(c,'B',401,34,'#ffd19b',18,'center');
-  circle(c,238,58,5,'#0b2026','#87bddf',1.3);
-  circle(c,402,58,5,'#171c20','#da9f56',1.3);
+  for(const [name,p] of Object.entries(paperJacks)){
+    paperJack(c,p.x,p.y,s.circuit?(name==='A'?'#71aacb':'#db9b5d'):'#102029',6);
+  }
   label(c,'电压表 ΔV = V_B − V_A',626,29,'#c1d5e1',18,'right');
   drawPaperSource(c,s);
   pin(c,'A',s.reference,s.circuit);pin(c,'B',s.probe,s.circuit);
@@ -1967,6 +2013,9 @@ function renderPaper(){
     !s.probe?'A '+coordinate(s.reference)+' 已固定，移动 B 使探针接触纸面。':
     'ΔV '+meterNumber(live.delta)+' V · B '+coordinate(s.probe)+' cm'+(live.zero?' · 零差':'');
   if(s.placement)text='点击导电纸，放下参考探针 A。';
+  $('paperVoltage').textContent=live.valid?meterNumber(live.delta)+' V':'— V';
+  $('paperContactA').textContent=s.reference?'A 已落针':'A 未接触';
+  $('paperContactB').textContent=s.probe?'B 已接触':'B 未接触';
   $('paperLive').textContent=text;
   paintBoard(live);
 }
