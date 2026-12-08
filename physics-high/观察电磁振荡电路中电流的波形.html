@@ -1,0 +1,3525 @@
+<!DOCTYPE html>
+<html data-middle-task-layout="v1" lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1" />
+  <title>观察电磁振荡电路中电流的波形</title>
+  <link rel="icon" href="data:,">
+  <script id="codex-theme-bootstrap">
+    (() => {
+      const themeKey = "xingnian.physics.theme";
+      let theme = "dark";
+      try {
+        const storedTheme = localStorage.getItem(themeKey);
+        if (storedTheme === "light" || storedTheme === "dark") theme = storedTheme;
+      } catch (error) {
+        console.warn("[theme-pilot] failed to read saved theme", error);
+      }
+      document.documentElement.dataset.theme = theme;
+    })();
+  </script>
+  <style>
+    :root{
+      --bg:#1a1a1a;
+      --ink:#ffffff;
+      --card-bg:rgba(255,255,255,0.08);
+      --panel-bg:rgba(15,15,15,0.55);
+      --line:rgba(255,255,255,0.12);
+      --accent:#3ddc97;
+      --warn:#ffb74d;
+      --error:#ff6b6b;
+      --drawer-collapsed-width:164px;
+      --drawer-stack-offset:26px;
+      --shell-tool-size:13px;
+      --shell-tool-ink:#d9e8f8;
+      --shell-tool-bg:rgba(255,255,255,.075);
+      --shell-title-size:20px;
+      --shell-title-ink:#9bd3ff;
+      --shell-copy-size:15px;
+      --shell-copy-ink:#e8f4ff;
+    }
+    *{ box-sizing:border-box; }
+    body{
+      margin:0;
+      padding:10px;
+      background:var(--bg);
+      color:var(--ink);
+      font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Arial,sans-serif;
+      display:flex;
+      flex-direction:column;
+      align-items:center;
+    }
+    #app{
+      width:100%;
+      max-width:980px;
+      display:flex;
+      flex-direction:column;
+      align-items:center;
+    }
+    #spectrum{
+      position:relative;
+      width:100%;
+      max-width:980px;
+      height:24px;
+      border-radius:10px;
+      overflow:hidden;
+      box-shadow:0 0 15px rgba(255,255,255,0.12);
+      margin:0 0 12px;
+      background:#050505;
+    }
+    #spectrum::before{
+      content:"";
+      position:absolute;
+      inset:0;
+      background-image:linear-gradient(90deg,#ff4c4c 0%,#ff9a3d 5.5%,#f7e94c 11%,#54e86d 17%,#40e0d0 24%,#4aa3ff 31%,#8757ff 38%,#ec5cff 44%,#ff4c4c 50%,#ff9a3d 55.5%,#f7e94c 61%,#54e86d 67%,#40e0d0 74%,#4aa3ff 81%,#8757ff 88%,#ec5cff 94%,#ff4c4c 100%);
+      background-size:200% 100%;
+      background-repeat:repeat;
+      filter:saturate(1.18) brightness(1.04);
+      opacity:.96;
+      animation:flowRainbow 8s linear infinite;
+    }
+    @keyframes flowRainbow{
+      0%{ background-position:0 0; }
+      100%{ background-position:-100% 0; }
+    }
+    .task-card{
+      width:100%;
+      max-width:980px;
+      background:var(--card-bg);
+      border:1px solid var(--line);
+      border-radius:12px;
+      padding:12px 14px;
+      backdrop-filter:blur(6px);
+      display:grid;
+      grid-template-columns:auto 1fr auto;
+      align-items:center;
+      gap:10px;
+      transition:opacity .2s, filter .2s;
+    }
+    .task-card.free-mode{
+      opacity:.42;
+      filter:grayscale(.86) saturate(.42);
+    }
+    .task-step{
+      background:rgba(255,255,255,0.15);
+      border-radius:8px;
+      padding:6px 10px;
+      font-weight:700;
+      white-space:nowrap;
+    }
+    .task-hint{ font-size:12px; color:#ffd54f; opacity:.95; }
+    .progress-dots{ display:flex; gap:6px; }
+    .dot{
+      width:10px;
+      height:10px;
+      border-radius:50%;
+      background:rgba(255,255,255,0.26);
+      outline:2px solid rgba(255,255,255,0.12);
+    }
+    .dot.active{ background:var(--warn); }
+    .dot.done{ background:var(--accent); outline-color:rgba(61,220,151,0.5); }
+    .quiz-card{
+      width:100%;
+      max-width:980px;
+      min-height:64px;
+      margin-top:10px;
+      padding:12px 14px;
+      border:1px solid rgba(255,255,255,.12);
+      border-radius:12px;
+      background:rgba(255,255,255,.055);
+      color:#dce9f8;
+    }
+    .quiz-card[hidden]{ display:none !important; }
+    .quiz-prompt{
+      display:flex;
+      align-items:center;
+      gap:10px;
+      min-height:38px;
+      font-size:15px;
+      line-height:1.55;
+    }
+    .quiz-row{
+      display:grid;
+      grid-template-columns:repeat(3,minmax(0,1fr));
+      gap:10px;
+      margin-top:10px;
+    }
+    .quiz-row:empty{ display:none; }
+    .quiz-row button{
+      min-height:46px;
+      padding:10px 12px;
+      border:1px solid rgba(255,255,255,.14);
+      border-radius:9px;
+      background:rgba(255,255,255,.07);
+      color:#f3f8ff;
+      font-size:14px;
+      line-height:1.45;
+      font-weight:800;
+    }
+    #stage{
+      width:100%;
+      max-width:980px;
+      height:66vh;
+      max-height:660px;
+      min-height:500px;
+      margin-top:10px;
+      position:relative;
+      overflow:hidden;
+      border-radius:12px;
+      background:#0b0f14;
+      box-shadow:0 8px 24px rgba(0,0,0,0.35);
+      border:1px solid rgba(255,255,255,0.08);
+      touch-action:none;
+      background-image:
+        radial-gradient(circle at 70% 25%, rgba(255,255,255,0.05), transparent 38%),
+        radial-gradient(circle at 25% 75%, rgba(0,255,255,0.05), transparent 44%);
+    }
+    .hud{
+      position:absolute;
+      left:10px;
+      top:10px;
+      z-index:20;
+      display:flex;
+      gap:8px;
+      flex-wrap:wrap;
+      align-items:center;
+      padding:6px 8px;
+      border-radius:10px;
+      border:1px solid var(--line);
+      background:var(--panel-bg);
+      font-size:12px;
+    }
+    .tag{
+      border:1px solid rgba(255,255,255,.26);
+      border-radius:999px;
+      padding:3px 9px;
+      font-weight:700;
+      color:#dce9ff;
+      background:rgba(255,255,255,.06);
+    }
+    .mode-strip{
+      border-color:rgba(61,220,151,.58);
+      color:#effff7;
+      box-shadow:0 0 12px rgba(61,220,151,.14);
+    }
+    .lab-area{
+      position:absolute;
+      inset:54px 10px 10px;
+      border-radius:10px;
+      border:1px solid rgba(255,255,255,.08);
+      background:rgba(5,10,16,.82);
+      overflow:hidden;
+    }
+    .playfield{
+      position:absolute;
+      inset:0;
+      z-index:1;
+    }
+    .node{
+      position:absolute;
+      left:0;
+      top:0;
+      width:86px;
+      height:86px;
+      border-radius:50%;
+      border:1px solid rgba(255,255,255,0.28);
+      box-shadow:0 8px 22px rgba(0,0,0,0.35);
+      display:flex;
+      align-items:center;
+      justify-content:center;
+      font-weight:700;
+      color:#071328;
+      user-select:none;
+      touch-action:none;
+      cursor:grab;
+      transform:translate(-9999px,-9999px);
+    }
+    .node.dragging{ cursor:grabbing; box-shadow:0 18px 40px rgba(0,0,0,0.5); }
+    .mobile-tabs,.sheet-close{ display:none; }
+    .drawer{
+      position:absolute;
+      right:12px;
+      z-index:30;
+      width:min(270px, calc(100% - 24px));
+      border:1px solid rgba(255,255,255,.14);
+      border-radius:10px;
+      overflow:hidden;
+      background:rgba(9,21,33,.94);
+      box-shadow:0 14px 36px rgba(0,0,0,.42);
+      transition:width .18s ease, box-shadow .18s ease, border-color .18s ease;
+    }
+    .drawer.control{ top:68px; }
+    .drawer.data{ top:calc(68px + var(--drawer-stack-offset)); }
+    .dock-header{
+      display:flex;
+      align-items:center;
+      justify-content:space-between;
+      gap:10px;
+      min-height:42px;
+      padding:8px 10px;
+      background:rgba(255,255,255,.06);
+      font-size:13px;
+      font-weight:800;
+    }
+    .dock-body{
+      display:grid;
+      gap:8px;
+      padding:10px;
+      background:rgba(3,10,16,.42);
+    }
+    .drawer.collapsed .dock-body{ display:none; }
+    .drawer.collapsed{
+      width:var(--drawer-collapsed-width);
+      background:rgba(15,18,22,.92);
+      border-color:rgba(255,255,255,.16);
+    }
+    .drawer.collapsed .dock-header{
+      min-height:42px;
+      cursor:pointer;
+    }
+    .drawer button{ padding:8px 10px; }
+    .empty{ color:#aebfd0; font-size:12px; line-height:1.5; }
+    .toolbar{
+      width:100%;
+      max-width:980px;
+      margin-top:12px;
+      display:flex;
+      flex-wrap:wrap;
+      align-items:center;
+      gap:9px;
+    }
+    button{
+      border:none;
+      border-radius:8px;
+      padding:10px 16px;
+      color:#fff;
+      background:#444;
+      cursor:pointer;
+      transition:background .2s, transform .05s, opacity .2s;
+    }
+    button:hover{ background:#5a5a5a; }
+    button:active{ transform:scale(.98); }
+    button:disabled{ opacity:.5; cursor:not-allowed; }
+    .primary{ background:#2e7d32; }
+    .toolbar button{
+      border:1px solid rgba(255,255,255,.09);
+      padding:9px 12px;
+      background:var(--shell-tool-bg);
+      color:var(--shell-tool-ink);
+      font-size:var(--shell-tool-size);
+      font-weight:800;
+      box-shadow:inset 0 1px 0 rgba(255,255,255,.035);
+    }
+    .toolbar button:hover{
+      border-color:rgba(155,211,255,.22);
+      background:rgba(255,255,255,.11);
+    }
+    .checkmark{
+      position:absolute;
+      left:50%;
+      top:20%;
+      width:120px;
+      height:120px;
+      border-radius:50%;
+      transform:translate(-50%,-50%) scale(.6);
+      border:3px solid var(--accent);
+      background:rgba(61,220,151,.15);
+      box-shadow:0 0 40px rgba(61,220,151,.45), inset 0 0 20px rgba(61,220,151,.25);
+      z-index:30;
+      display:none;
+      align-items:center;
+      justify-content:center;
+      pointer-events:none;
+      animation:pop .55s ease-out;
+    }
+    .checkmark.active{ display:flex; }
+    .checkmark > div{
+      width:60px;
+      height:30px;
+      border-left:8px solid var(--accent);
+      border-bottom:8px solid var(--accent);
+      transform:rotate(-45deg) translateY(-6px);
+    }
+    @keyframes pop{
+      0%{ transform:translate(-50%,-50%) scale(.4); opacity:.2; }
+      60%{ transform:translate(-50%,-50%) scale(1.08); opacity:1; }
+      100%{ transform:translate(-50%,-50%) scale(1); }
+    }
+    .toast{
+      position:fixed;
+      left:50%;
+      bottom:24px;
+      transform:translateX(-50%) translateY(20px);
+      background:rgba(0,0,0,0.8);
+      color:#fff;
+      padding:10px 14px;
+      border-radius:10px;
+      font-size:14px;
+      opacity:0;
+      pointer-events:none;
+      transition:opacity .25s, transform .25s;
+      z-index:90;
+    }
+    .toast.show{ opacity:1; transform:translateX(-50%) translateY(0); }
+    .modal-mask{
+      position:fixed;
+      inset:0;
+      display:none;
+      align-items:center;
+      justify-content:center;
+      z-index:100;
+      background:rgba(0,0,0,.5);
+    }
+    .modal{
+      width:min(90vw, 360px);
+      border-radius:14px;
+      border:1px solid rgba(255,255,255,.15);
+      background:#111;
+      color:#fff;
+      padding:18px 16px;
+      text-align:center;
+    }
+    .modal h3{ margin:8px 0 6px; font-size:20px; }
+    .modal p{ margin-top:0; color:#cfd8dc; }
+    .modal .ok{ margin-top:12px; background:var(--accent); color:#081a12; font-weight:700; }
+    .explanation{
+      width:100%;
+      max-width:980px;
+      margin:14px 0 20px;
+      line-height:1.65;
+      color:var(--shell-copy-ink);
+      font-size:var(--shell-copy-size);
+    }
+    .explanation h2{
+      margin:0 0 8px;
+      color:var(--shell-title-ink);
+      font-size:var(--shell-title-size);
+      line-height:1.35;
+      letter-spacing:.01em;
+    }
+    @media (max-width:720px){
+      #spectrum{ height:20px; margin-bottom:10px; }
+      .task-card{ grid-template-columns:1fr; }
+      .task-step{ position:absolute; width:1px; min-width:1px; max-width:1px; height:1px; padding:0; margin:-1px; overflow:hidden; clip:rect(0 0 0 0); clip-path:inset(50%); white-space:nowrap; border:0; }
+      .quiz-card{ padding:12px; }
+      .quiz-row{ grid-template-columns:1fr; }
+      .quiz-row button{ min-height:48px; font-size:15px; }
+      #stage{ height:58vh; min-height:500px; max-height:560px; }
+      .lab-area{ inset:96px 8px 10px; }
+      .node{ width:74px; height:74px; }
+      .mobile-tabs{
+        position:absolute;
+        left:12px;
+        right:12px;
+        bottom:8px;
+        z-index:44;
+        display:grid;
+        grid-template-columns:1fr 1fr;
+        gap:6px;
+        padding:5px;
+        border:1px solid rgba(91,188,255,.24);
+        border-radius:11px;
+        background:rgba(9,12,16,.9);
+        box-shadow:0 12px 30px rgba(0,0,0,.42);
+      }
+      .mobile-tabs.attached{
+        border-top:0;
+        border-radius:0 0 12px 12px;
+        background:linear-gradient(180deg,rgba(9,21,33,.96),rgba(6,14,23,.96));
+      }
+      .mobile-tab{
+        border:0;
+        border-radius:8px;
+        padding:9px 10px;
+        background:rgba(255,255,255,.04);
+        color:#cfe4ff;
+        font-weight:900;
+      }
+      .mobile-tab.active{
+        background:rgba(61,220,151,.16);
+        color:#effff7;
+        box-shadow:inset 0 0 0 1px rgba(61,220,151,.56);
+      }
+      .drawer{
+        top:auto;
+        left:12px;
+        right:12px;
+        bottom:56px;
+        width:auto;
+        border-radius:12px 12px 0 0;
+      }
+      .drawer.control,.drawer.data{ top:auto; }
+      .drawer .dock-header{ display:none; }
+      .drawer.collapsed{ display:none; }
+      .drawer .dock-body{
+        grid-template-columns:minmax(0,1fr) 36px;
+        align-items:center;
+        max-height:188px;
+        overflow:auto;
+        padding:8px;
+      }
+      .drawer .sheet-close{
+        display:inline-grid;
+        grid-column:2;
+        grid-row:1;
+        place-items:center;
+        width:36px;
+        height:36px;
+        padding:0;
+        border-radius:50%;
+        background:rgba(255,255,255,.055);
+        color:#e3f0ff;
+      }
+      .drawer .primary,.drawer .empty{ grid-column:1; grid-row:1; }
+      .toolbar{
+        display:grid;
+        grid-template-columns:repeat(3, minmax(0,1fr));
+        gap:7px;
+      }
+      .toolbar button{ min-width:0; padding:8px 6px; font-size:12px; font-weight:800; }
+    }
+  </style>
+  <style>
+    #hintLamp{border:1px solid rgba(150,170,190,.38);border-radius:8px;background:rgba(100,120,140,.13);color:#ffd54f;cursor:pointer}
+    #hintPop{display:none;padding:10px 12px;border:1px solid rgba(255,209,102,.36);border-radius:10px;background:rgba(16,18,20,.94);color:#f4efe2;font-size:13px;line-height:1.55}
+    #hintPop.open{display:block}
+  </style>
+<style id="experiment-style">
+
+body #app #stage{height:auto;min-height:430px;max-height:none}
+body #app #stage #labArea{position:relative;inset:auto;margin:66px 10px 14px}
+body #app #stage #playfield{position:relative;inset:auto}
+@media(max-width:720px){body #app #stage #labArea{margin:74px 8px 63px}}
+#labBench{max-width:760px;margin:0 auto;padding:8px;color:#edf6ff;--lab-panel:#14293a;--lab-line:#44647d;--lab-label:#bcd5e5}
+#labBench [hidden]{display:none!important}
+#labBench .instrument{display:block;width:100%;height:auto;aspect-ratio:var(--ratio,3);border-radius:10px;background:#0e2030}
+#labBench .touch-instrument{touch-action:none}
+#labBench .bench-card{padding:9px 10px;border:1px solid var(--lab-line);border-radius:9px;background:var(--lab-panel);margin-block:7px}
+#labBench .bench-row{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
+#labBench .bench-row>*{min-width:0}
+#labBench .bench-pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+#labBench p{margin:5px 0;font-size:13px;line-height:1.5}
+#labBench .bench-label,#labBench label{color:var(--lab-label);font-size:13px;font-weight:600}
+#labBench output{font:700 14px ui-monospace,monospace;color:#bbf0dc}
+#labBench :is(button,select,input[type=number]){min-height:44px;padding:5px 10px;background:#1d394f;border:1px solid #62849f;border-radius:8px;color:#eff7ff;font-size:14px;font-weight:650}
+#labBench :is(select,input[type=number]){max-width:100%;font-size:16px}
+#labBench button:disabled{opacity:.54;cursor:default}
+#labBench :is(button,select,input):focus-visible{outline:2px solid #9ae9d1;outline-offset:2px}
+#labBench input[type=range]{display:block;width:100%;height:33px;accent-color:#83d9c6}
+#labBench .readiness{color:#ffc984}
+#labBench .bench-live{display:flex;flex-wrap:wrap;gap:4px 14px;align-items:center}
+#labBench .bench-live b{color:var(--lab-label);font-weight:600}
+#labBench .bench-live span{white-space:nowrap}
+#labBench .control-with-fine{display:grid;grid-template-columns:44px minmax(0,1fr) 44px;align-items:end;gap:5px}
+#labBench .control-with-fine button{padding:2px}
+#autoCursor{position:fixed;z-index:1000;width:20px;height:20px;pointer-events:none;transform:translate(-50%,-50%);border:2px solid #fff3ba;border-radius:50%;box-shadow:0 0 12px #ffd37a}
+#autoCursor.press{background:#ffd37a88}
+#dataDock #resultNote{padding:8px;border-radius:7px;background:#163b43;color:#def8ef;line-height:1.5}
+#dataDock #recordsTable th,#dataDock #recordsTable td{font-variant-numeric:tabular-nums;text-align:start}
+#dataDock #recordChart{display:block;width:100%;aspect-ratio:1.7}
+#dataDock [hidden]{display:none!important}
+:root[data-theme=light] #labBench{--lab-panel:#e5eef3;--lab-line:#aac0cb;--lab-label:#20435a;color:#152c3b}
+:root[data-theme=light] #labBench :is(button,select,input[type=number]){background:#eff8fb;color:#17354d;border-color:#7fa4b6}
+:root[data-theme=light] #labBench output{color:#17594d}
+:root[data-theme=light] #labBench .readiness{color:#744317}
+@media(max-width:440px){
+  #labBench{padding:4px}
+  #labBench .bench-card{padding:6px}
+  #labBench :is(button,select){padding-inline:6px;font-size:13px}
+  #dataDock #recordsTable thead{display:none}
+  #dataDock #recordsTable :is(tbody,tr,td){display:block}
+  #dataDock #recordsTable tr{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:3px;border-bottom:1px solid #7d9aad72;padding:6px 0}
+  #dataDock #recordsTable td{border:0!important}
+  #dataDock #recordsTable td::before{content:attr(data-label);display:block;opacity:.7;font-size:11px}
+}
+
+#labBench #syringe{--ratio:2.5;cursor:ew-resize}
+#labBench .gas-meter{display:grid;grid-template-columns:clamp(130px,34%,218px) minmax(0,1fr);gap:7px;align-items:center}
+#labBench #dial{--ratio:1.36}
+#labBench .gas-readouts{display:grid;gap:7px}
+#labBench .gas-readouts div{min-width:0}
+#labBench #settle{color:var(--lab-label);font-size:13px}
+#labBench .fit-hint{margin:4px 0}
+
+</style>
+  <style id="codex-theme-pilot-style">
+    :root[data-theme="dark"]{color-scheme:dark}
+    .theme-app-contents{display:contents}
+    @property --codex-mode-ring-angle{syntax:"<angle>";inherits:false;initial-value:0deg}
+    body #app #stage :is(#modeTag,#modeChip){
+      position:relative!important;isolation:isolate!important;min-width:158px!important;width:auto!important;max-width:none!important;
+      box-sizing:border-box!important;border:2px solid transparent!important;border-radius:999px!important;padding:4px 12px!important;
+      font-weight:900!important;color:#fff!important;white-space:nowrap!important;text-align:center!important;overflow:hidden!important;text-overflow:clip!important;
+      background:linear-gradient(rgba(6,10,14,.94),rgba(6,10,14,.94)) padding-box,
+        conic-gradient(from var(--codex-mode-ring-angle),#ff4c4c 0deg 45deg,#ff9a3d 45deg 90deg,#f7e94c 90deg 135deg,#54e86d 135deg 180deg,#40e0d0 180deg 225deg,#4aa3ff 225deg 270deg,#8757ff 270deg 315deg,#ec5cff 315deg 360deg) border-box!important;
+      box-shadow:0 0 13px rgba(75,216,255,.20)!important;
+      animation:codexModeRingTurn 8s linear infinite!important;
+    }
+    body #app #stage :is(#modeTag,#modeChip)::before,
+    body #app #stage :is(#modeTag,#modeChip)::after{content:none!important;display:none!important}
+    @keyframes codexModeRingTurn{to{--codex-mode-ring-angle:1turn}}
+    :root[data-theme="light"]{
+      color-scheme:light;
+      --theme-page:#f6f7fb;
+      --theme-surface:#fff;
+      --theme-surface-soft:#eef1f6;
+      --theme-text:#20242c;
+      --theme-muted:#667085;
+      --theme-border:#d7dce5;
+      --theme-accent:#155e75;
+    }
+    .theme-spectrum-row{
+      width:100%;max-width:980px;display:grid;grid-template-columns:minmax(0,1fr) 44px;
+      align-items:center;gap:8px;margin:0 0 12px;
+    }
+    .theme-spectrum-row #spectrum{grid-column:1;grid-row:1;width:100%!important;max-width:none!important;margin:0!important}
+    .theme-toolbar{
+      grid-column:2;grid-row:1;width:44px;max-width:none;min-height:44px;margin:0;
+      display:flex;align-items:center;justify-content:flex-end;
+    }
+    .theme-toggle{
+      width:44px;height:44px;padding:0;display:grid;place-items:center;
+      border:1px solid transparent;border-radius:999px;background:transparent;
+      color:#cbd5e1;cursor:pointer;touch-action:manipulation;
+      transition:color .18s ease,background .18s ease,border-color .18s ease,transform .08s ease;
+    }
+    .theme-toggle:hover{background:rgba(255,255,255,.08);border-color:rgba(255,255,255,.12)}
+    .theme-toggle:active{transform:scale(.96)}
+    .theme-toggle:focus-visible{outline:3px solid #5bbcff;outline-offset:3px}
+    .theme-icon{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
+    :root[data-theme="dark"] .theme-icon-moon,
+    :root[data-theme="light"] .theme-icon-sun{display:none}
+    :root[data-theme="light"] .theme-toggle{color:#5f6170}
+    :root[data-theme="light"] .theme-toggle:hover{background:#eef1f6;border-color:#d7dce5}
+    :root[data-theme="light"] body{background:var(--theme-page)!important;color:var(--theme-text)!important}
+    :root[data-theme="light"] body #app .task-card{
+      background:rgba(255,255,255,.94)!important;border-color:var(--theme-border)!important;
+      color:var(--theme-text)!important;box-shadow:0 10px 28px rgba(31,41,55,.08)!important;
+    }
+    :root[data-theme="light"] body #app .task-card .task-step{
+      background:var(--theme-surface-soft)!important;border-color:#cbd3de!important;color:var(--theme-text)!important;
+    }
+    :root[data-theme="light"] body #app .task-card .task-text{color:var(--theme-text)!important}
+    :root[data-theme="light"] body #app .task-card .task-hint,
+    :root[data-theme="light"] body #app .task-card #taskHint{color:#7a4d00!important}
+    :root[data-theme="light"] body #app .task-card .dot:not(.active):not(.done):not(.warn){
+      background:#98a2b3!important;outline-color:#667085!important;
+    }
+    :root[data-theme="light"] body #app .task-card .dot{position:relative}
+    :root[data-theme="light"] body #app .task-card .dot::after{
+      content:"";position:absolute;inset:-4px;border:1px solid #475467;border-radius:inherit;pointer-events:none;
+    }
+    :root[data-theme="light"] body #app #stage{color:var(--theme-stage-ink,var(--ink,var(--fg,#eaf2ff)))!important}
+    :root[data-theme="light"] body #app .toolbar{
+      background:rgba(255,255,255,.78)!important;border-color:var(--theme-border)!important;
+      box-shadow:0 8px 24px rgba(31,41,55,.06)!important;
+    }
+    :root[data-theme="light"] body #app .toolbar button{
+      background:#e5eaf1!important;color:#253041!important;border:1px solid #cbd3de!important;
+    }
+    :root[data-theme="light"] body #app .toolbar button:hover{background:#d9e1eb!important}
+    :root[data-theme="light"] body #app .explanation{
+      background:var(--theme-surface)!important;border-color:var(--theme-border)!important;
+      color:var(--theme-text)!important;box-shadow:0 10px 28px rgba(31,41,55,.07)!important;
+    }
+    :root[data-theme="light"] body #app .explanation :where(p,ul,ol,li,dl,dt,dd){color:var(--theme-text)!important}
+    :root[data-theme="light"] body #app .explanation .formula,
+    :root[data-theme="light"] body #app .explanation .formula *{color:var(--theme-text)!important}
+    :root[data-theme="light"] body #app .explanation h2{color:var(--theme-accent)!important}
+    :root[data-theme="light"] body #app #stage #controlDock,
+    :root[data-theme="light"] body #app #stage #dataDock{
+      background:rgba(255,255,255,.94)!important;border-color:#cbd3de!important;
+      color:var(--theme-text)!important;box-shadow:0 16px 38px rgba(31,41,55,.18)!important;
+    }
+    :root[data-theme="light"] body #app #stage #controlDock .dockHead,
+    :root[data-theme="light"] body #app #stage #dataDock .dockHead,
+    :root[data-theme="light"] body #app #stage #controlDock .dock-header,
+    :root[data-theme="light"] body #app #stage #dataDock .dock-header,
+    :root[data-theme="light"] body #app #stage #controlDock .drawer-header,
+    :root[data-theme="light"] body #app #stage #dataDock .drawer-header,
+    :root[data-theme="light"] body #app #stage #controlDock .panelHead,
+    :root[data-theme="light"] body #app #stage #dataDock .resultsHead{
+      background:rgba(238,241,246,.96)!important;border-color:#d7dce5!important;color:#20242c!important;
+    }
+    :root[data-theme="light"] body #app #stage #controlDock .dockTitle,
+    :root[data-theme="light"] body #app #stage #dataDock .dockTitle,
+    :root[data-theme="light"] body #app #stage #controlDock .dock-title,
+    :root[data-theme="light"] body #app #stage #dataDock .dock-title,
+    :root[data-theme="light"] body #app #stage #controlDock .drawer-title,
+    :root[data-theme="light"] body #app #stage #dataDock .drawer-title,
+    :root[data-theme="light"] body #app #stage #controlDock .panelHead .title,
+    :root[data-theme="light"] body #app #stage #dataDock .resultsHead .title{
+      color:#20242c!important;
+    }
+    :root[data-theme="light"] body #app #stage #controlDock .dockBody,
+    :root[data-theme="light"] body #app #stage #dataDock .dockBody,
+    :root[data-theme="light"] body #app #stage #controlDock .dock-body,
+    :root[data-theme="light"] body #app #stage #dataDock .dock-body,
+    :root[data-theme="light"] body #app #stage #controlDock .drawer-body,
+    :root[data-theme="light"] body #app #stage #dataDock .drawer-body,
+    :root[data-theme="light"] body #app #stage #controlDock .panelBody,
+    :root[data-theme="light"] body #app #stage #dataDock .resultsBody{
+      background:rgba(255,255,255,.92)!important;color:#20242c!important;
+    }
+    :root[data-theme="light"] body #app #stage #controlDock label,
+    :root[data-theme="light"] body #app #stage #dataDock label,
+    :root[data-theme="light"] body #app #stage #controlDock h3,
+    :root[data-theme="light"] body #app #stage #dataDock h3,
+    :root[data-theme="light"] body #app #stage #controlDock h4,
+    :root[data-theme="light"] body #app #stage #dataDock h4,
+    :root[data-theme="light"] body #app #stage #controlDock .source-line,
+    :root[data-theme="light"] body #app #stage #dataDock .source-line,
+    :root[data-theme="light"] body #app #stage #controlDock .mini,
+    :root[data-theme="light"] body #app #stage #dataDock .mini{color:#475467!important}
+    :root[data-theme="light"] body #app #stage #controlDock .secTitle,
+    :root[data-theme="light"] body #app #stage #dataDock .secTitle{color:#475467!important}
+    :root[data-theme="light"] body #app #stage #controlDock .status-grid .pill,
+    :root[data-theme="light"] body #app #stage #dataDock .status-grid .pill{background:#e5eaf1!important;border-color:#cbd3de!important;color:#344054!important}
+    :root[data-theme="light"] body #app #stage #controlDock .pill,
+    :root[data-theme="light"] body #app #stage #dataDock .pill,
+    :root[data-theme="light"] body #app #stage #controlDock .pill-box,
+    :root[data-theme="light"] body #app #stage #dataDock .pill-box{background:#e5eaf1!important;border-color:#cbd3de!important;color:#344054!important}
+    :root[data-theme="light"] body #app #stage #controlDock .pill *,
+    :root[data-theme="light"] body #app #stage #dataDock .pill *,
+    :root[data-theme="light"] body #app #stage #controlDock .pill-box *,
+    :root[data-theme="light"] body #app #stage #dataDock .pill-box *{color:inherit!important}
+    :root[data-theme="light"] body #app #stage #controlDock span:not([class]),
+    :root[data-theme="light"] body #app #stage #dataDock span:not([class]),
+    :root[data-theme="light"] body #app #stage #controlDock .lab-hint,
+    :root[data-theme="light"] body #app #stage #dataDock .lab-hint,
+    :root[data-theme="light"] body #app #stage #controlDock .cardTitle,
+    :root[data-theme="light"] body #app #stage #dataDock .cardTitle,
+    :root[data-theme="light"] body #app #stage #controlDock small,
+    :root[data-theme="light"] body #app #stage #dataDock small,
+    :root[data-theme="light"] body #app #stage #controlDock .val,
+    :root[data-theme="light"] body #app #stage #dataDock .val{color:#344054!important}
+    :root[data-theme="light"] body #app #stage #controlDock b,
+    :root[data-theme="light"] body #app #stage #dataDock b{color:inherit!important}
+    :root[data-theme="light"] body #app #stage #controlDock .codex-panel-note,
+    :root[data-theme="light"] body #app #stage #dataDock .codex-panel-note{background:#eef1f6!important;border-color:#cbd3de!important;color:#344054!important}
+    :root[data-theme="light"] body #app #stage #controlDock button:not(.main):not(.sub):not(.danger):not(.warn):not(.good),
+    :root[data-theme="light"] body #app #stage #dataDock button:not(.main):not(.sub):not(.danger):not(.warn):not(.good){
+      background:#e5eaf1!important;border-color:#cbd3de!important;color:#253041!important;
+    }
+    :root[data-theme="light"] body #app #stage #controlDock button.active:not(.main):not(.sub):not(.danger):not(.warn):not(.good),
+    :root[data-theme="light"] body #app #stage #dataDock button.active:not(.main):not(.sub):not(.danger):not(.warn):not(.good){
+      background:#d9f5e8!important;border-color:#6fcf9f!important;color:#14532d!important;
+    }
+    :root[data-theme="light"] body #app #stage #controlDock button.main,
+    :root[data-theme="light"] body #app #stage #dataDock button.main{background:#2e7d32!important;color:#fff!important}
+    :root[data-theme="light"] body #app #stage #controlDock button.sub,
+    :root[data-theme="light"] body #app #stage #dataDock button.sub{background:#475467!important;border-color:#475467!important;color:#fff!important}
+    :root[data-theme="light"] body #app #stage #controlDock .analysisBox,
+    :root[data-theme="light"] body #app #stage #dataDock .analysisBox{background:#f5f7fa!important;color:#344054!important}
+    :root[data-theme="light"] body #app #stage .analysis.ok{background:#f5f7fa!important;border-color:#6fcf9f!important;color:#344054!important}
+    :root[data-theme="light"] body #app #stage .record-cue.ready,
+    :root[data-theme="light"] body #app #stage .record-cue.done{background:#d9f5e8!important;border-color:#6fcf9f!important;color:#14532d!important}
+    :root[data-theme="light"] body #app #stage .record-cue.warn{background:#fff4d6!important;border-color:#e0a44c!important;color:#7a4d00!important}
+    :root[data-theme="light"] body #app #stage #dataNotice,
+    :root[data-theme="light"] body #app #stage .dataNotice,
+    :root[data-theme="light"] body #app #stage .dockNotice,
+    :root[data-theme="light"] body #app #stage .notice-badge,
+    :root[data-theme="light"] body #app #stage .dock-badge,
+    :root[data-theme="light"] body #app #stage #dataDock .badge,
+    :root[data-theme="light"] body #app #stage .mobile-badge{background:#b42318!important;color:#fff!important}
+    :root[data-theme="light"] body #app #stage #controlDock input,
+    :root[data-theme="light"] body #app #stage #controlDock select,
+    :root[data-theme="light"] body #app #stage #dataDock input,
+    :root[data-theme="light"] body #app #stage #dataDock select{
+      background:#fff!important;border-color:#cbd3de!important;color:#20242c!important;
+    }
+    :root[data-theme="light"] body #app #stage .record-cue:not(.ready):not(.warn):not(.done),
+    :root[data-theme="light"] body #app #stage .empty,
+    :root[data-theme="light"] body #app #stage .analysis:not(.ok){
+      background:#f5f7fa!important;border-color:#d7dce5!important;color:#344054!important;
+    }
+    :root[data-theme="light"] body #app #stage #controlDock .iconBtn,
+    :root[data-theme="light"] body #app #stage #dataDock .iconBtn,
+    :root[data-theme="light"] body #app #stage #controlDock .mini:not(div),
+    :root[data-theme="light"] body #app #stage #dataDock .mini:not(div),
+    :root[data-theme="light"] body #app #stage #controlDock .sheet-close,
+    :root[data-theme="light"] body #app #stage #dataDock .sheet-close{
+      background:#e5eaf1!important;border-color:#cbd3de!important;color:#253041!important;
+    }
+    :root[data-theme="light"] body #app #stage #dataDock table,
+    :root[data-theme="light"] body #app #stage #dataDock table th,
+    :root[data-theme="light"] body #app #stage #dataDock table td,
+    :root[data-theme="light"] body #app #stage #dataDock table.record,
+    :root[data-theme="light"] body #app #stage #dataDock table.record th,
+    :root[data-theme="light"] body #app #stage #dataDock table.record td,
+    :root[data-theme="light"] body #app #stage #dataDock table.table,
+    :root[data-theme="light"] body #app #stage #dataDock table.table th,
+    :root[data-theme="light"] body #app #stage #dataDock table.table td{
+      border-color:#d7dce5!important;color:#344054!important;
+    }
+    :root[data-theme="light"] body #app #stage #dataDock table th,
+    :root[data-theme="light"] body #app #stage #dataDock table.record th,
+    :root[data-theme="light"] body #app #stage #dataDock table.table th{
+      background:#eef1f6!important;color:#20242c!important;
+    }
+    :root[data-theme="light"] body #app #stage .chartWrap{
+      background:#101722!important;border-color:#334155!important;color:#eaf2ff!important;
+    }
+    :root[data-theme="light"] body #app #stage .mobile-tabs{
+      background:rgba(255,255,255,.94)!important;border-color:#cbd3de!important;
+    }
+    :root[data-theme="light"] body #app #stage .mobile-tab{background:#eef1f6!important;color:#344054!important}
+    :root[data-theme="light"] body #app #stage .mobile-tab.active{
+      background:#d9f5e8!important;color:#14532d!important;box-shadow:inset 0 0 0 1px #6fcf9f!important;
+    }
+    :root[data-theme="light"] body #app .modal{
+      background:#fff!important;border-color:#d7dce5!important;color:#20242c!important;
+    }
+    :root[data-theme="light"] body #app .modal h3{color:#155e75!important}
+    :root[data-theme="light"] body #app .modal p{color:#475467!important}
+    :root[data-theme="light"] body #app .toast{
+      background:#fff!important;border-color:#cbd3de!important;color:#20242c!important;
+    }
+    :root[data-theme="light"] body #app #stage .hint-pop,
+    :root[data-theme="light"] body #app #stage .helpCard{
+      background:#fff!important;border-color:#d7dce5!important;color:#20242c!important;
+    }
+    :root[data-theme="light"] body #app #stage .hint-pop b,
+    :root[data-theme="light"] body #app #stage .helpCard b{color:#155e75!important}
+    @media(min-width:721px){
+      body #app #stage:is(#stage) [data-codex-desktop-panel="1"]{
+        width:164px!important;min-width:164px!important;max-width:164px!important;
+        left:var(--codex-panel-left)!important;top:var(--codex-panel-top)!important;
+        right:auto!important;bottom:auto!important;z-index:var(--codex-panel-z)!important;
+        overflow:visible!important;background:transparent!important;box-shadow:none!important;transition:none!important;
+      }
+      body #app #stage:is(#stage) [data-codex-desktop-panel="1"] [data-codex-panel-header="1"]{
+        width:164px!important;min-width:164px!important;max-width:164px!important;
+        height:44px!important;min-height:44px!important;max-height:44px!important;box-sizing:border-box!important;
+        display:flex!important;align-items:center!important;flex-flow:row nowrap!important;gap:8px!important;
+        padding-top:0!important;padding-bottom:0!important;padding-left:10px!important;padding-right:10px!important;overflow:hidden!important;
+        position:relative!important;z-index:2!important;
+        touch-action:none!important;border:1px solid rgba(148,163,184,.32)!important;border-radius:12px!important;
+        background:rgba(15,23,42,.90)!important;box-shadow:0 8px 22px rgba(0,0,0,.28)!important;
+      }
+      body #app #stage:is(#stage) [data-codex-desktop-panel="1"] [data-codex-panel-header="1"]>*{min-height:0!important;max-height:40px!important;box-sizing:border-box!important}
+      body #app #stage:is(#stage) [data-codex-desktop-panel="1"] [data-codex-panel-header="1"]>*:first-child{flex:1 1 auto!important;min-width:0!important;white-space:nowrap!important;overflow:hidden!important;text-overflow:ellipsis!important}
+      body #app #stage:is(#stage) [data-codex-desktop-panel="1"] [data-codex-panel-header="1"]>*:last-child{flex:0 0 auto!important}
+      body #app #stage:is(#stage) [data-codex-desktop-panel="1"] [data-codex-panel-header="1"] button{max-height:40px!important}
+      body #app #stage:is(#stage) [data-codex-desktop-panel="1"] [data-codex-panel-header="1"]:has(#dataNotice):has(> :last-child > button:nth-of-type(2)){
+        gap:4px!important;
+        padding-left:6px!important;padding-right:6px!important;
+      }
+      body #app #stage:is(#stage) [data-codex-desktop-panel="1"] [data-codex-panel-header="1"]:has(#dataNotice):has(> :last-child > button:nth-of-type(2)) > :first-child{
+        gap:2px!important;overflow:visible!important;text-overflow:clip!important;font-size:12px!important;
+      }
+      body #app #stage:is(#stage) [data-codex-desktop-panel="1"] [data-codex-panel-header="1"]:has(#dataNotice):has(> :last-child > button:nth-of-type(2)) #dataNotice{
+        position:relative!important;z-index:3!important;flex:0 0 auto!important;
+        min-width:14px!important;height:16px!important;padding:0 2px!important;
+        font-size:10px!important;line-height:16px!important;box-sizing:border-box!important;pointer-events:auto!important;
+      }
+      body #app #stage:is(#stage) [data-codex-desktop-panel="1"] [data-codex-panel-header="1"]:has(#dataNotice):has(> :last-child > button:nth-of-type(2)) > :last-child{
+        gap:3px!important;min-width:0!important;
+      }
+      body #app #stage:is(#stage) [data-codex-desktop-panel="1"] [data-codex-panel-header="1"]:has(#dataNotice):has(> :last-child > button:nth-of-type(2)) > :last-child > button{
+        min-width:0!important;padding-left:4px!important;padding-right:4px!important;font-size:10px!important;
+      }
+      body #app #stage:is(#stage) [data-codex-desktop-panel="1"] [data-codex-panel-body="1"]{
+        position:absolute!important;z-index:1!important;display:none!important;box-sizing:border-box!important;
+        width:var(--codex-panel-body-width)!important;max-width:var(--codex-panel-body-width)!important;
+        max-height:var(--codex-panel-body-height)!important;overflow:auto!important;
+        border:1px solid rgba(148,163,184,.32)!important;border-radius:12px!important;
+        background:rgba(15,23,42,.88)!important;box-shadow:0 16px 38px rgba(0,0,0,.34)!important;
+      }
+      body #app #stage:is(#stage) [data-codex-desktop-panel="1"][data-codex-panel-open="1"] [data-codex-panel-body="1"]{display:block!important}
+      body #app #stage:is(#stage) [data-codex-desktop-panel="1"][data-codex-panel-x="right"] [data-codex-panel-body="1"]{left:0!important;right:auto!important}
+      body #app #stage:is(#stage) [data-codex-desktop-panel="1"][data-codex-panel-x="left"] [data-codex-panel-body="1"]{left:auto!important;right:0!important}
+      body #app #stage:is(#stage) [data-codex-desktop-panel="1"][data-codex-panel-y="down"] [data-codex-panel-body="1"]{top:100%!important;bottom:auto!important}
+      body #app #stage:is(#stage) [data-codex-desktop-panel="1"][data-codex-panel-y="up"] [data-codex-panel-body="1"]{top:auto!important;bottom:100%!important}
+      body #app #stage:is(#stage) [data-codex-desktop-panel="1"][data-codex-panel-dragging="1"] [data-codex-panel-body="1"]{pointer-events:none!important}
+      body #app #stage:is(#stage) #controlDock[data-codex-desktop-panel="1"]~#dataDock[data-codex-desktop-panel="1"]{opacity:1!important;pointer-events:auto!important;transform:none!important}
+      body #app #stage:is(#stage) #controlDrawer.open~#dataDrawer{opacity:1!important;pointer-events:auto!important;transform:none!important}
+      :root[data-theme="light"] body #app #stage:is(#stage) [data-codex-desktop-panel="1"]{background:transparent!important;box-shadow:none!important}
+      :root[data-theme="light"] body #app #stage:is(#stage) [data-codex-desktop-panel="1"] [data-codex-panel-header="1"]{background:rgba(255,255,255,.92)!important;color:#20242c!important;border-color:#cbd3de!important}
+      :root[data-theme="light"] body #app #stage:is(#stage) [data-codex-desktop-panel="1"] [data-codex-panel-body="1"]{background:rgba(255,255,255,.90)!important;color:#20242c!important;border-color:#cbd3de!important}
+      :root[data-theme="light"] body #app #stage:is(#stage) [data-codex-desktop-panel="1"] button:not(.main):not(.sub):not(.danger):not(.warn):not(.good){
+        background:#e5eaf1!important;border-color:#cbd3de!important;color:#253041!important;
+      }
+      :root[data-theme="light"] body #app #stage:is(#stage) [data-codex-desktop-panel="1"] button.active:not(.main):not(.sub):not(.danger):not(.warn):not(.good){
+        background:#d9f5e8!important;border-color:#6fcf9f!important;color:#14532d!important;
+      }
+      :root[data-theme="light"] body #app #stage:is(#stage) [data-codex-desktop-panel="1"] button.main{
+        background:#2e7d32!important;color:#fff!important;
+      }
+      :root[data-theme="light"] body #app #stage:is(#stage) [data-codex-desktop-panel="1"] button.sub{
+        background:#475467!important;border-color:#475467!important;color:#fff!important;
+      }
+    }
+    @media(max-width:720px){
+      .theme-spectrum-row{gap:6px;margin-bottom:10px}
+      .theme-toolbar{min-height:44px;margin:0}
+      .theme-toggle{width:44px;height:44px}
+      :root[data-theme="light"] body #app #stage #controlDock.mobile-sheet,
+      :root[data-theme="light"] body #app #stage #dataDock.mobile-sheet{
+        background:rgba(255,255,255,.94)!important;border-color:#cbd3de!important;
+      }
+      :root[data-theme="light"] body #app #stage #controlDock.mobile-sheet .dock-body,
+      :root[data-theme="light"] body #app #stage #dataDock.mobile-sheet .dock-body,
+      :root[data-theme="light"] body #app #stage #controlDock.mobile-sheet .drawer-body,
+      :root[data-theme="light"] body #app #stage #dataDock.mobile-sheet .drawer-body,
+      :root[data-theme="light"] body #app #stage #controlDock.mobile-sheet .panelBody,
+      :root[data-theme="light"] body #app #stage #dataDock.mobile-sheet .resultsBody{
+        background:rgba(255,255,255,.92)!important;color:#20242c!important;
+      }
+    }
+    @media(prefers-reduced-motion:reduce){
+      .theme-toggle,
+      body,.task-card,.toolbar,.explanation,#controlDock,#dataDock{transition:none!important}
+      body #app #stage :is(#modeTag,#modeChip){animation:none!important;--codex-mode-ring-angle:0deg}
+    }
+  </style>
+<style id="codex-mobile-panel-chevron-v3">
+@media (max-width:720px){
+  #stage .mobile-tab{display:flex!important;align-items:center!important;justify-content:center!important;gap:9px!important}
+  #stage .mobile-tab::after{content:""!important;width:7px!important;height:7px!important;flex:0 0 auto!important;border-right:2px solid currentColor!important;border-bottom:2px solid currentColor!important;transform:translateY(2px) rotate(225deg)!important;transition:transform .18s ease!important}
+  #stage .mobile-tab:is(.active,[aria-expanded="true"])::after{transform:translateY(-2px) rotate(45deg)!important}
+  body #app #stage#stage :is(#controlDock,#dataDock,#controlDrawer,#dataDrawer) .sheet-close{display:none!important}
+  body #app #stage#stage :is(#controlDock,#dataDock,#controlDrawer,#dataDrawer) :is(#controlBody,#panelBody,#dataBody,#resultsBody,.panelBody,.resultsBody,.dockBody,.dock-body,.drawer-body){grid-template-columns:minmax(0,1fr)!important}
+  body #app #stage#stage :is(#controlDrawer,#dataDrawer).mobile-open .drawer-body{padding-top:10px!important}
+}
+</style>
+<style id="codex-mobile-observation-clearance">
+  @media (max-width:720px){
+
+    body #app #stage#stage .hud{
+      left:10px !important; right:10px !important; top:10px !important;
+      width:auto !important; max-width:none !important; min-width:0 !important;
+      display:flex !important; flex-wrap:wrap !important; gap:4px 6px !important;
+    }
+    body #app #stage#stage :is(#modeTag,#modeChip){
+      min-width:0 !important; max-width:100% !important;
+      padding:4px 8px !important; white-space:normal !important; font-size:11px !important;
+    }
+    body #app #stage#stage :is(#statusTag,#stateChip){
+      min-width:0 !important; max-width:100% !important; white-space:normal !important;
+      overflow:visible !important; text-overflow:clip !important; overflow-wrap:anywhere;
+      line-height:1.35 !important; font-size:11px !important;
+    }
+    #stage > #hintLamp{ left:10px !important; right:auto !important; }
+    #stage .hint-lamp-wrap{ left:14px !important; right:auto !important; }
+    #stage #audioToggle{ left:52px !important; right:auto !important; }
+    #stage .hint-lamp-wrap .hint-pop{ left:0 !important; right:auto !important; }
+  }
+</style>
+<style id="codex-mobile-global-toolbar-row-v1">
+  @media (max-width:720px){
+    body #app > .toolbar{
+      display:grid !important;
+      grid-template-columns:repeat(3,minmax(0,1fr)) !important;
+      flex-wrap:nowrap !important;
+    }
+    body #app > .toolbar > button{
+      flex:none !important;
+      width:100% !important;
+      min-width:0 !important;
+      max-width:100% !important;
+      min-height:44px !important;
+      padding:8px 4px !important;
+      font-size:12px !important;
+      white-space:nowrap !important;
+    }
+  }
+</style>
+<style id="high-middle-page-adapter">.lab-area{padding:10px 0 0}.playfield{min-height:0}#labArea{min-width:0}#dataDock table{width:100%;font-size:12px}#dataDock :is(th,td){padding:5px 4px}</style>
+<style id="data-unread-notice-style">
+  #stage :is(#dataNotice, #mobileNotice) {
+    display: inline-grid;
+    place-items: center;
+    position: relative;
+    top: -3px;
+    box-sizing: border-box;
+    min-width: 18px;
+    height: 18px;
+    padding: 0 4px;
+    border-radius: 999px;
+    background: #ff3040;
+    color: #fff;
+    font: 800 11px/1 system-ui, sans-serif;
+    font-style: normal;
+    white-space: nowrap;
+    vertical-align: middle;
+    flex: none;
+    box-shadow: 0 0 0 2px rgba(255,48,64,.26);
+    animation: dataNoticeBlink .9s ease-in-out infinite;
+  }
+  #stage :is(#dataNotice, #mobileNotice):is([hidden], :empty) { display: none; }
+  :root[data-theme="light"] #stage :is(#dataNotice, #mobileNotice) { background: #b42318; }
+  @keyframes dataNoticeBlink {
+    0%, 100% { transform: scale(1); opacity: 1; }
+    50% { transform: scale(1.18); opacity: .56; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    #stage :is(#dataNotice, #mobileNotice) { animation: none; }
+  }
+</style>
+
+<style id="lab-stage-typography">
+  #stage {
+    --lab-stage-font: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif;
+  }
+  #stage :is(.lab-area, #labArea, #playfield, #labBench) {
+    font-family: var(--lab-stage-font);
+  }
+  #stage :is(.lab-area, #labArea, #playfield, #labBench) :is(button, select, input, label) {
+    font-family: inherit;
+  }
+  #stage :is(.lab-area, #labArea, #playfield, #labBench) output {
+    font-family: var(--lab-stage-font);
+    font-variant-numeric: tabular-nums;
+  }
+  #stage :is(.lab-area, #labArea, #playfield, #labBench) svg text {
+    font-family: var(--lab-stage-font);
+    font-variant-numeric: tabular-nums;
+  }
+</style>
+</head>
+<body>
+<script id="codex-lab-sound-bus" data-native-audio="false">
+(() => {
+  'use strict';
+  if (window.labSoundBus) return;
+  const nativeAudio = document.currentScript.dataset.nativeAudio === 'true';
+  let ctx = null, master = null, muted = false, held = false, unlocked = false, outputTarget = null;
+  let button = null, warned = false;
+  const voices = new Map();
+  const lastSounds = new Map();
+  const patterns = {
+    tap: { peak:.018, duration:.055, notes:[[440,0,.045]] },
+    hint: { peak:.035, duration:.18, notes:[[783.99,0,.08],[987.77,.09,.07]] },
+    record: { peak:.04, duration:.13, notes:[[554.37,0,.09]] },
+    warn: { peak:.045, duration:.22, notes:[[220,0,.09],[164.81,.1,.09]] },
+    step: { peak:.055, duration:.24, notes:[[523.25,0,.11],[659.25,.085,.13]] },
+    finish: { peak:.07, duration:.65, notes:[[392,0,.12],[523.25,.14,.14],[659.25,.3,.24]] },
+  };
+  function report(error) {
+    if (!warned) { warned = true; console.warn('[lab-audio] 无法播放音效', error); }
+  }
+  function syncButton() {
+    if (!button || nativeAudio) return;
+    button.textContent = muted ? '🔇' : '🔊';
+    button.setAttribute('aria-pressed', String(!muted));
+    button.setAttribute('aria-label', muted ? '开启音效' : '关闭音效');
+    button.title = muted ? '开启音效' : '关闭音效';
+    button.classList.toggle('muted', muted);
+  }
+  function paused() {
+    const mode = document.querySelector('#modeTag,#modeChip')?.textContent || '';
+    return (mode.includes('演示模式') && mode.includes('已暂停')) || document.querySelector('#resetBtn')?.textContent.trim() === '继续演示';
+  }
+  function applyGate() {
+    if (!master) return;
+    const target = muted || held || document.hidden || paused() ? 0 : 1;
+    if (target === outputTarget) return;
+    outputTarget = target;
+    const now = ctx.currentTime;
+    master.gain.cancelScheduledValues(now);
+    master.gain.setTargetAtTime(target, now, .008);
+  }
+  function stopVoices() {
+    for (const [voice, stop] of voices) {
+      try { stop(ctx.currentTime); } catch (error) { report(error); }
+      voices.delete(voice);
+    }
+  }
+  function hush() {
+    held = true; stopVoices(); applyGate();
+    window.dispatchEvent(new Event('lab-audio-silence'));
+  }
+  function unlock(event) {
+    if (!event?.isTrusted || document.hidden) return null;
+    if (event.type === 'keydown' && !['Enter',' ','Spacebar'].includes(event.key)) return ctx;
+    if (held) stopVoices();
+    held = false;
+    const Audio = window.AudioContext || window.webkitAudioContext;
+    if (!Audio) {
+      if (button) { button.disabled = true; button.title = '当前浏览器不支持声音'; }
+      return null;
+    }
+    try {
+      if (!ctx) {
+        ctx = new Audio();
+        master = ctx.createGain(); master.gain.value = 0; master.connect(ctx.destination);
+        // Track scheduled one-shot voices so mute cannot revive their old tails.
+        // Continuous apparatus oscillators stay alive behind the output gate.
+        const createOscillator = ctx.createOscillator.bind(ctx);
+        ctx.createOscillator = () => {
+          const voice = createOscillator(); const stop = voice.stop.bind(voice);
+          voice.stop = when => { voices.set(voice, stop); return stop(when); };
+          voice.addEventListener('ended', () => voices.delete(voice), { once:true });
+          return voice;
+        };
+      }
+      unlocked = ctx.state === 'running';
+      if (ctx.state === 'suspended') ctx.resume().then(() => {
+        unlocked = ctx.state === 'running';
+      }).catch(error => { unlocked = false; report(error); });
+      applyGate(); return ctx;
+    } catch (error) { report(error); return null; }
+  }
+  function setMuted(value) {
+    const next = Boolean(value);
+    if (next === muted) return;
+    muted = next;
+    if (muted) { stopVoices(); window.dispatchEvent(new Event('lab-audio-silence')); }
+    applyGate(); syncButton();
+  }
+  function play(kind) {
+    if (!unlocked || !ctx || muted || held || document.hidden || paused() || ctx.state !== 'running') return false;
+    const nowMs = performance.now();
+    if (nowMs - (lastSounds.get(kind) ?? -Infinity) < (kind === 'finish' ? 650 : 100)) return false;
+    const pattern = patterns[kind] || patterns.hint;
+    lastSounds.set(kind, nowMs);
+    const start = ctx.currentTime + .005;
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(.0001, start);
+    gain.gain.linearRampToValueAtTime(pattern.peak, start + .008);
+    gain.gain.exponentialRampToValueAtTime(.0001, start + pattern.duration);
+    gain.connect(master);
+    let remaining = pattern.notes.length;
+    for (const [frequency, offset, duration] of pattern.notes) {
+      const voice = ctx.createOscillator(); voice.type = 'sine';
+      voice.frequency.value = frequency; voice.connect(gain);
+      voice.addEventListener('ended', () => { voice.disconnect(); if (--remaining === 0) gain.disconnect(); }, { once:true });
+      voice.start(start + offset); voice.stop(start + offset + duration);
+    }
+    window.dispatchEvent(new CustomEvent('lab-ui-sound', { detail:{kind} }));
+    return true;
+  }
+  window.labSoundBus = {
+    unlock, play, setMuted, hush, mountControls: mount,
+    getContext: () => unlocked && ctx?.state === 'running' ? ctx : null,
+    getInput: () => master,
+    get muted() { return muted; },
+    get unlocked() { return unlocked && ctx?.state === 'running'; },
+    get held() { return held; },
+  };
+  document.addEventListener('pointerdown', unlock, { capture:true, passive:true });
+  document.addEventListener('keydown', unlock, { capture:true });
+  document.addEventListener('visibilitychange', () => { if (document.hidden) hush(); });
+  window.addEventListener('pagehide', hush);
+  function mount() {
+    if (button) return;
+    const stage = document.querySelector('#stage'); if (!stage) return;
+    button = stage.querySelector('#audioToggle');
+    if (!button) {
+      button = document.createElement('button'); button.id = 'audioToggle';
+      button.type = 'button'; button.className = 'audio-toggle'; stage.appendChild(button);
+    }
+    if (nativeAudio) {
+      const syncNativeMute = () => setMuted(button.getAttribute('aria-pressed') === 'false' || button.classList.contains('muted'));
+      new MutationObserver(syncNativeMute).observe(button, { attributes:true, attributeFilter:['aria-pressed','class'] });
+      syncNativeMute();
+    } else {
+      window.labAudio = window.labSoundBus;
+      syncButton();
+      button.addEventListener('click', event => {
+        event.stopPropagation(); if (!event.isTrusted) return;
+        setMuted(!muted); if (!muted) { held = false; applyGate(); play('hint'); }
+      });
+    }
+    const lamp = stage.querySelector('#hintLamp,.hint-lamp');
+    const mode = stage.querySelector('#modeTag,#modeChip');
+    if (mode) new MutationObserver(applyGate).observe(mode, { childList:true, characterData:true, subtree:true });
+    let quietUntil = 0;
+    let beginRound = () => {};
+    let acceptRecordClear = () => {};
+    document.addEventListener('click', event => {
+      const clicked = event.target.closest?.('button');
+      if (!clicked || clicked.disabled || clicked === button) return;
+      if (event.isTrusted && ((clicked.id === 'resetBtn' && /重置/.test(clicked.textContent)) || clicked.id === 'autoDemoBtn')) beginRound();
+      if (event.isTrusted && clicked.id === 'clearBtn') setTimeout(acceptRecordClear, 0);
+      if (/reset|autoDemo|freeBtn/i.test(clicked.id) && /暂停|退出|重置|自由/.test(clicked.textContent)) {
+        hush(); quietUntil = performance.now() + 300; return;
+      }
+      if (!nativeAudio) play(clicked === lamp ? 'hint' : 'tap');
+    }, { capture:true });
+    if (nativeAudio) return;
+    // Observe accepted state, never infer success from a button's name.
+    const snapshot = () => {
+      const body = document.querySelector('#recordBody,#dataBody,#dataDock tbody,#dataDrawer tbody');
+      const records = [...(body?.querySelectorAll('tr') || [])].filter(row =>
+        row.querySelectorAll('td').length > 1 && !row.querySelector('td[colspan]'))
+        .map(row => row.dataset.recordId || row.textContent.trim());
+      const dots = document.querySelector('#dots,#progress,.progress-dots');
+      const done = dots?.querySelectorAll('.done').length || 0;
+      const warning = Boolean(dots?.querySelector('.warning,.warn,.error') || lamp?.classList.contains('flash'));
+      const mode = stage.querySelector('#modeTag,#modeChip')?.textContent || '';
+      const modal = document.querySelector('#doneMask,#doneModal,.modal-mask');
+      const finished = Boolean(modal && getComputedStyle(modal).display !== 'none' && getComputedStyle(modal).visibility !== 'hidden');
+      return { records, done, warning, finished, free:mode.includes('自由'), mode };
+    };
+    let previous = snapshot();
+    const seenRecords = new Set(previous.records);
+    let maxDone = previous.done;
+    let finishAnnounced = previous.finished;
+    acceptRecordClear = () => {
+      // Clear only after the experiment accepted the action; completion stays announced.
+      if (snapshot().records.length === 0) seenRecords.clear();
+    };
+    beginRound = () => {
+      seenRecords.clear(); maxDone = 0; finishAnnounced = false;
+      quietUntil = performance.now() + 300;
+    };
+    const feedbackChanges = new MutationObserver(() => {
+      const current = snapshot();
+      if (performance.now() >= quietUntil && current.free === previous.free) {
+        if (!current.free && current.finished && !finishAnnounced) play('finish');
+        else if (!current.free && current.done > maxDone) play('step');
+        else if (!current.free && current.warning && !previous.warning) play('warn');
+        else if (current.records.some(record => !seenRecords.has(record))) play('record');
+      }
+      current.records.forEach(record => seenRecords.add(record));
+      maxDone = Math.max(maxDone, current.done);
+      finishAnnounced ||= current.finished;
+      previous = current;
+    });
+    // Observe only feedback surfaces; apparatus animation updates every frame.
+    for (const node of [document.querySelector('#recordBody,#dataBody,#dataDock tbody,#dataDrawer tbody'), document.querySelector('#dots,#progress,.progress-dots'), lamp, stage.querySelector('#modeTag,#modeChip'), document.querySelector('#doneMask,#doneModal,.modal-mask')].filter(Boolean)) {
+      feedbackChanges.observe(node, { subtree:true, childList:true, characterData:true, attributes:true, attributeFilter:['class','style'] });
+    }
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', mount, { once:true });
+  else mount();
+})();
+</script>
+  <div id="app">
+  <div class="theme-spectrum-row">
+  <div class="theme-toolbar">
+    <button class="theme-toggle" id="themeToggle" type="button" data-theme-module="pilot-v1" aria-label="切换到白天模式" aria-pressed="false" title="切换到白天模式">
+      <svg class="theme-icon theme-icon-sun" viewBox="0 0 24 24" aria-hidden="true">
+        <circle cx="12" cy="12" r="4"></circle>
+        <path d="M12 2v2M12 20v2M4.93 4.93l1.42 1.42M17.65 17.65l1.42 1.42M2 12h2M20 12h2M4.93 19.07l1.42-1.42M17.65 6.35l1.42-1.42"></path>
+      </svg>
+      <svg class="theme-icon theme-icon-moon" viewBox="0 0 24 24" aria-hidden="true">
+        <path d="M21 12.8A9 9 0 1 1 11.2 3 7 7 0 0 0 21 12.8Z"></path>
+      </svg>
+    </button>
+  </div>
+  <div id="spectrum"></div>
+  </div>
+
+  <div class="task-card" id="taskCard">
+    <div class="task-step" id="taskStep">关卡 1 / 5</div>
+    <div class="task-text">
+      <div id="taskText">先充电，再观察电流波形</div>
+      <div class="task-hint" id="taskHint">先扳到充电端，再切入振荡回路。采满波形后保存观察。</div>
+    </div>
+    <div class="progress-dots" id="dots"></div>
+  </div>
+
+  <main id="stage" aria-label="物理实验台">
+    <div class="hud" id="hud">
+      <span class="tag mode-strip" id="modeTag">模式：闯关模式 · 关卡 1/5</span>
+      <span class="tag" id="statusTag">状态：待操作</span>
+    </div>
+    <button class="hint-lamp" id="hintLamp" type="button" data-stage-hint="managed" aria-label="查看提示" aria-controls="hintPop" aria-expanded="false">💡</button>
+    <div class="hint-pop" id="hintPop" role="status"></div>
+    <div class="lab-area" id="labArea"><div class="playfield" id="playfield">
+      <div id="labBench">
+<style id="oscillator-apparatus-style">
+#labBench .osc-layout{display:grid;grid-template-columns:minmax(0,1.26fr) minmax(0,1fr);gap:8px;align-items:start}
+#labBench .osc-apparatus,#labBench .osc-scope{min-width:0;border:1px solid #66848f;border-radius:10px;overflow:hidden;background:#142d39;color:#e1f0f2}
+#labBench .osc-board{position:relative;aspect-ratio:550/310}
+#labBench #oscCircuit{display:block;width:100%;height:100%}
+#labBench .osc-circuit-key{display:flex;flex-wrap:wrap;justify-content:space-between;gap:2px 8px;margin:0;padding:4px 7px;font-size:15px}
+#labBench .osc-reference{flex-basis:100%}
+#labBench .osc-board button{
+  position:absolute;display:grid;place-items:center;transform:translate(-50%,-50%);height:44px;min-height:44px;
+  padding:0;border:1px solid transparent;border-radius:7px;background:transparent;color:#f8ece0;touch-action:none;
+  font-size:15px;transition:none;
+}
+#labBench .osc-board :is(#oscChargeContact,#oscRunContact){width:56px;padding-bottom:15px}
+#labBench .osc-board :is(#oscChargeContact,#oscRunContact) span{border-radius:4px;padding:0 3px;background:#182f39;color:#edf8f9}
+#labBench .osc-board :is(#oscChargeContact,#oscRunContact)[aria-pressed=true] span{background:#4c6147;color:#f7ffee}
+#labBench #oscLever{width:46px;cursor:ew-resize;z-index:1;pointer-events:auto}
+#labBench #oscLever span{font-size:16px;padding:0 2px;border:1px solid #a58b70;border-radius:4px;background:#39322e;color:#fff2d4;line-height:1}
+#labBench .osc-board button:focus-visible{outline:2px solid #ffd58d;outline-offset:-2px}
+#labBench .osc-scope{padding:6px}
+#labBench .osc-options{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px}
+#labBench .osc-options button{min-height:40px;padding:4px 2px;line-height:1.15;font-size:15px;color:#edfafa;background:#263e4a;border-color:#7b9ba5;transition:transform .05s ease}
+#labBench .osc-options button[aria-pressed=true]{color:#f4fff8;background:#2f5a50;border-color:#92b6a4}
+#labBench #oscReadout{display:flex;justify-content:space-between;gap:4px;align-items:baseline;margin:3px 0;font-size:15px}
+#labBench #oscReadout output{font-size:17px;font-weight:750;color:#a8ffe2;white-space:nowrap}
+#labBench .osc-plot{height:clamp(101px,26vw,148px);display:grid;grid-template-columns:4ch minmax(0,1fr);gap:4px}
+#labBench .osc-y{display:flex;flex-direction:column;justify-content:space-between;text-align:right;font-size:15px;line-height:1}
+#labBench #oscTrace{display:block;width:100%;height:100%;min-height:0;border-radius:5px}
+#labBench .osc-x{margin:1px 0 2px 5ch;display:flex;justify-content:space-between;font-size:15px;white-space:nowrap}
+#labBench .osc-energy{display:grid;gap:5px;grid-template-columns:repeat(2,minmax(0,1fr))}
+#labBench .osc-energy div{display:flex;align-items:center;gap:4px;min-width:0;font-size:15px;white-space:nowrap}
+#labBench .osc-energy meter{width:100%;height:10px;min-width:18px}
+#labBench .osc-energy meter::-webkit-meter-optimum-value{background:#64bfad}
+#labBench #oscMagnetic::-webkit-meter-optimum-value{background:#c59560}
+#labBench .osc-settings{display:grid;gap:5px;grid-template-columns:repeat(2,minmax(0,1fr));grid-column:1/-1}
+#labBench #benchFeedback{grid-column:1/-1;font-size:15px;color:#ffdb9c;background:#282d2b;border-radius:6px;padding:3px 6px;margin:0}
+:root[data-theme=light] #labBench .osc-apparatus,:root[data-theme=light] #labBench .osc-scope{background:#e1eff2;color:#1c3f50;border-color:#779ca3}
+:root[data-theme=light] #labBench #oscReadout output{color:#1c5750}
+:root[data-theme=light] #labBench #benchFeedback{color:#613d17;background:#f3e5c9}
+:root[data-theme=light] body #app #stage #labBench .osc-board button{background:transparent;border-color:transparent;box-shadow:none}
+:root[data-theme=light] body #app #stage #labBench .osc-options button{color:#174050;background:#edf7fa;border-color:#7596a1}
+:root[data-theme=light] body #app #stage #labBench .osc-options button[aria-pressed=true]{color:#113f36;background:#c7e8de;border-color:#679085}
+@media(max-width:720px){
+  #labBench .osc-layout{grid-template-columns:minmax(0,1fr);gap:6px}
+  #labBench .osc-settings{gap:4px;grid-template-columns:minmax(0,1fr)}
+  #labBench .osc-settings .osc-options button{min-height:36px}
+  #labBench .osc-circuit-key{gap:2px 6px}
+  body #app #stage #dataTab{font-size:15px!important}
+  body #app #stage .data-content #resultNote{font-size:15px;line-height:1.45}
+  body #app>.toolbar>:is(#resetBtn,#autoDemoBtn,#freeBtn){font-size:15px!important;padding-inline:2px!important}
+}
+@media(max-width:440px){
+  #stage #dataDock #recordsTable:not([hidden]){display:block}
+  #stage #dataDock #recordsTable thead{display:none}
+  #stage #dataDock #recordsTable :is(tbody,td){display:block}
+  #stage #dataDock #recordBody tr{
+    display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:3px;
+    border-bottom:1px solid #76939777;padding:6px 0;
+  }
+  #stage #dataDock #recordBody td{min-width:0;padding:3px 5px;overflow-wrap:anywhere;white-space:normal;text-align:start;border:0;line-height:1.32}
+  #stage #dataDock #recordBody td:nth-child(n+3){grid-column:1/-1}
+  #stage #dataDock #recordBody :is(td,.remove-reading),#stage #dataDock #recordBody td::before{font-size:15px}
+  #stage #dataDock #recordBody td::before{content:attr(data-label);display:block;opacity:.82}
+  #stage #dataDock #recordBody td:last-child{display:flex;align-items:center;gap:8px}
+}
+</style>
+<div class="osc-layout">
+  <div class="osc-apparatus">
+    <div class="osc-board">
+      <canvas id="oscCircuit" aria-label="单刀双掷开关，左接电源，右接线圈和电流探头，电容两极跨接电压探头"></canvas>
+      <button type="button" id="oscChargeContact" aria-label="扳至充电掷位" aria-pressed="false"><span>充电</span></button>
+      <button type="button" id="oscRunContact" aria-label="扳至振荡掷位" aria-pressed="false"><span>振荡</span></button>
+      <button type="button" id="oscLever" aria-label="拖动双掷刀柄；左键充电，右键振荡"><span aria-hidden="true">↔</span></button>
+    </div>
+    <p class="osc-circuit-key"><span>电压探头跨电容</span><span>电流探头串在线圈</span><span class="osc-reference">i 正向流入电容的原正极板</span></p>
+  </div>
+  <div class="osc-scope">
+    <div class="osc-options osc-channel" role="group" aria-label="示波通道">
+      <button type="button" id="oscCurrent" aria-pressed="true">电流 i</button>
+      <button type="button" id="oscVoltage" aria-pressed="false">电压 U<sub>C</sub></button>
+    </div>
+    <div id="oscReadout">
+      <output id="oscValue"></output><span id="oscElapsed"></span>
+    </div>
+    <div class="osc-plot">
+      <div class="osc-y" aria-hidden="true"><span id="oscYHigh"></span><span>0</span><span id="oscYLow"></span></div>
+      <canvas id="oscTrace" aria-label="振荡波形"></canvas>
+    </div>
+    <div class="osc-x" aria-hidden="true"><span>0</span><span>30</span><span>60</span><span>90</span><span>120 ms</span></div>
+    <div class="osc-energy">
+      <div><span>电场能</span><meter id="oscElectric" min="0" max="1" value="0"></meter></div>
+      <div><span>磁场能</span><meter id="oscMagnetic" min="0" max="1" value="0"></meter></div>
+    </div>
+  </div>
+  <div id="lessonInputs" class="osc-settings">
+    <div class="osc-options" role="group" aria-label="线圈的等效内阻">
+      <button type="button" id="oscWeak" aria-pressed="true">弱阻尼 4 Ω</button>
+      <button type="button" id="oscStrong" aria-pressed="false">较强 18 Ω</button>
+    </div>
+    <div class="osc-options" role="group" aria-label="电容">
+      <button type="button" id="oscSmallC" aria-pressed="true">100 μF</button>
+      <button type="button" id="oscLargeC" aria-pressed="false">220 μF</button>
+    </div>
+  </div>
+  <p id="benchFeedback" role="status" hidden></p>
+</div>
+
+</div>
+
+    </div></div>
+    <div class="mobile-tabs" id="mobileTabs" role="group" aria-label="实验数据面板切换">
+      <button class="mobile-tab" id="experimentTab" type="button" aria-controls="controlDock" aria-expanded="false">实验面板</button>
+      <button class="mobile-tab" id="dataTab" type="button" aria-controls="dataDock" aria-expanded="false">数据面板 <b id="mobileNotice" hidden></b></button>
+    </div>
+
+    <section class="dock drawer control collapsed" id="controlDock" aria-label="实验面板">
+  <div class="dock-header"><span>实验面板</span><button id="controlToggleBtn" type="button">展开</button></div>
+  <div class="dock-body"><button class="sheet-close" id="controlSheetCloseBtn" type="button" aria-label="收起实验面板" title="收起">⌄</button>
+<div class="control-content">
+  <button id="recordBtn" class="primary" type="button">保存本次观察</button>
+  <button id="analysisBtn" class="primary" type="button" hidden>比较观察记录</button>
+</div></div></section>
+
+    <section class="dock drawer data collapsed" id="dataDock" aria-label="数据面板">
+  <div class="dock-header"><span>数据面板 <b id="dataNotice" class="data-notice"></b></span><button id="dataToggleBtn" type="button" aria-controls="dataDock" aria-expanded="false">展开</button></div>
+  <div class="dock-body"><button class="sheet-close" id="dataSheetCloseBtn" type="button" aria-label="收起数据面板" title="收起">⌄</button><div class="data-content">
+      <p id="resultNote" hidden></p>
+      <p id="emptyRecords" class="empty">等待有效的实验记录。</p>
+      <div id="recordChart" hidden></div>
+      <table id="recordsTable" hidden><thead><tr></tr></thead><tbody id="recordBody"></tbody></table>
+    </div></div></section>
+
+    <div class="checkmark" id="checkmark"><div></div></div>
+  </main>
+
+  <div class="toolbar">
+    <button id="resetBtn">重置关卡</button>
+    <button id="autoDemoBtn">演示模式</button>
+    <button id="freeBtn">自由模式</button>
+  </div>
+
+  <div id="autoCursor" hidden aria-hidden="true"></div><div class="toast" id="toast">提示</div>
+
+  <div class="modal-mask" id="doneMask">
+    <div class="modal">
+      <h3>实验完成</h3>
+      <p>你已完成全部实验步骤。</p>
+      <button id="okBtn" class="ok">OK</button>
+    </div>
+  </div>
+
+  <div class="explanation"><h2>实验名：观察电磁振荡电路中电流的波形</h2>
+<p>刀闸在左侧时，3.00 V 电源给电容充电，线圈支路断开。扳到右侧后，正极供电端脱开，同一电容和线圈闭合成独立回路。电流 <var>i</var> 以流入原正极板为正，切换瞬间电压连续，线圈电流从零开始，第一段电流为负。</p>
+<p><var>U</var><sub>C</sub> 通道的探头跨接电容两极。<var>i</var> 通道在 100 mH 线圈支路串联虚拟电流传感器。两条波形共用 250 μs 的采样间隔，样点时间以 ms 显示。动画比模型时间慢 30 倍。能量条和极板符号与此刻样点同步。</p>
+<p>模型取 <var>i</var> = d<var>q</var>/d<var>t</var>，<var>L</var>·d<var>i</var>/d<var>t</var> = −<var>q</var>/<var>C</var> − <var>Ri</var>。<var>R</var> 表示等效损耗。电场能与磁场能反复转移，储能总量随等效电阻耗散而下降。选择相邻两次同向过零测周期。电容越大，在相同电源、线圈和弱阻尼档下，测得周期越长。页面数值为模拟观测。</p>
+</div>
+  </div>
+
+  <!-- Runtime bundle slot: inline files selected from assets/runtime/manifest.js here. -->
+  <script id="physicsRuntimeBundle"></script>
+
+  <script id="experiment-model">
+const OscillatorModel=(()=>{
+  const timing=Object.freeze({sampleStep:.00025,window:.115,slowdown:30,chargeResistance:25});
+  const base=Object.freeze({L:.1,C:.0001,R:4,source:3});
+  const sample=(time,q,i,{L,C})=>{
+    const electric=q*q/(2*C),magnetic=L*i*i/2;
+    return {time,q,i,voltage:q/C,electric,magnetic,energy:electric+magnetic};
+  };
+  const initial=()=>({position:'open',channel:'current',params:{...base},trialId:0,voltageAtThrow:0,chargeStart:0,
+    sample:sample(0,0,0,base),elapsed:0,done:false,trace:[]});
+  function configure(state,C,R){
+    if(![.0001,.00022].includes(C)||![4,18].includes(R))return false;
+    const {trialId,channel}=state;
+    Object.assign(state,initial(),{trialId,channel,params:{...base,C,R}});
+    return true;
+  }
+  function branch(state){
+    return {source:state.position==='charge',oscillator:state.position==='osc'};
+  }
+  function throwSwitch(state,position){
+    if(!['charge','osc'].includes(position)||state.position===position)return false;
+    const voltage=state.sample.voltage,p=state.params;
+    state.position=position;
+    state.elapsed=0;
+    state.done=false;
+    state.sample=sample(0,p.C*voltage,0,p);
+    state.trace=[];
+    if(position==='charge')state.chargeStart=voltage;
+    else{
+      state.trialId++;
+      state.voltageAtThrow=voltage;
+      state.trace.push(state.sample);
+      state.done=Math.abs(voltage)<.03;
+    }
+    return true;
+  }
+  function analytic(time,initialVoltage,p){
+    const q0=p.C*initialVoltage;
+    const alpha=p.R/(2*p.L),omega0Squared=1/(p.L*p.C);
+    const omega=Math.sqrt(omega0Squared-alpha*alpha),phase=omega*time;
+    const decay=Math.exp(-alpha*time),sine=Math.sin(phase);
+    const q=q0*decay*(Math.cos(phase)+alpha/omega*sine);
+    const i=-q0*decay*omega0Squared/omega*sine;
+    return sample(time,q,i,p);
+  }
+  function advance(state,seconds){
+    if(state.position==='open'||state.done||!(seconds>0))return;
+    const p=state.params;
+    if(state.position==='charge'){
+      state.elapsed+=seconds;
+      const tau=timing.chargeResistance*p.C;
+      const voltage=p.source+(state.chargeStart-p.source)*Math.exp(-state.elapsed/tau);
+      state.done=Math.abs(p.source-voltage)<=.003;
+      state.sample=sample(state.elapsed,p.C*(state.done?p.source:voltage),0,p);
+      return;
+    }
+    state.elapsed=Math.min(timing.window,state.elapsed+seconds);
+    const end=Math.floor((state.elapsed+1e-9)/timing.sampleStep);
+    while(state.trace.length<=end){
+      const time=state.trace.length*timing.sampleStep;
+      state.trace.push(analytic(time,state.voltageAtThrow,p));
+    }
+    state.sample=state.trace.at(-1);
+    state.done=state.elapsed>=timing.window;
+  }
+  function summarize(trace){
+    const starts=[],negativePeaks=[];
+    for(let i=1;i<trace.length;i++){
+      const before=trace[i-1],after=trace[i];
+      if(before.i<0&&after.i>=0)
+        starts.push(before.time+(after.time-before.time)*-before.i/(after.i-before.i));
+      if(i+1<trace.length&&after.i<0&&after.i<=before.i&&after.i<trace[i+1].i)
+        negativePeaks.push(Math.abs(after.i));
+    }
+    if(starts.length<2||negativePeaks.length<2)return null;
+    return {periodObserved:starts[1]-starts[0],
+      peakCurrent:Math.max(...trace.map(point=>Math.abs(point.i))),retention:negativePeaks[1]/negativePeaks[0]};
+  }
+  function takeReading(state){
+    if(state.position!=='osc'||!state.done||state.trace.length<=100)return null;
+    const measured=summarize(state.trace);
+    if(!measured)return null;
+    const voltage=state.voltageAtThrow;
+    return {trialId:state.trialId,...state.params,initialVoltage:voltage,
+      initialCharge:voltage*state.params.C, ...measured,sampledTrace:state.trace.map(point=>({...point}))};
+  }
+  return {initial,configure,branch,throwSwitch,advance,summarize,takeReading,timing,base};
+})();
+</script>
+<script id="physicsLabShellTemplate">
+(()=>{
+"use strict";
+const $ = id => document.getElementById(id);
+const visible = (id, enabled) => { $(id).hidden = !enabled; };
+const clamp = (n, min, max) => Math.min(max, Math.max(min, n));
+const fixed = (n, digits = 1) => Number(n).toFixed(digits);
+const colors = {ink:'#e6f1fa',muted:'#a9c7d9',line:'#728ea6',metal:'#42617a',brass:'#cf9e62',mint:'#a6ecd4'};
+function frame(id, width, height){
+  const canvas=$(id), r=canvas.getBoundingClientRect(), dpr=Math.min(devicePixelRatio||1,2);
+  if(!r.width||!r.height)return null;
+  const w=Math.round(r.width*dpr), h=Math.round(r.height*dpr);
+  if(canvas.width!==w||canvas.height!==h){canvas.width=w;canvas.height=h;}
+  const ctx=canvas.getContext('2d');
+  ctx.setTransform(w/width,0,0,h/height,0,0);
+  ctx.clearRect(0,0,width,height);
+  return ctx;
+}
+function rect(c,x,y,w,h,color,r=0){
+  c.fillStyle=color;
+  if(!r){c.fillRect(x,y,w,h);return;}
+  c.beginPath();c.roundRect(x,y,w,h,r);c.fill();
+}
+function line(c,x,y,u,v,color,width=1){
+  c.strokeStyle=color;c.lineWidth=width;c.beginPath();c.moveTo(x,y);c.lineTo(u,v);c.stroke();
+}
+function circle(c,x,y,r,fill,stroke,sw=1){
+  c.beginPath();c.arc(x,y,r,0,Math.PI*2);
+  if(fill){c.fillStyle=fill;c.fill();}
+  if(stroke){c.strokeStyle=stroke;c.lineWidth=sw;c.stroke();}
+}
+const stageTextFamily = 'system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif';
+function label(c,text,x,y,color=colors.ink,size=16,align='left'){
+  c.fillStyle = color;
+  if (c.canvas.closest('#labBench')) {
+    const scale = Math.abs(c.getTransform().a) / Math.min(devicePixelRatio || 1, 2);
+    const role = size >= 30 ? 'reading' : size >= 20 ? 'heading' : size >= 15 ? 'label' : 'scale';
+    const weights = {reading:700, heading:650, label:550, scale:450};
+    const limits = {reading:42, heading:24, label:20, scale:17};
+    const compact = scale > 0 && scale <= 0.8;
+    const length = String(text).length;
+    const shortLimits = {heading:12, label:6, scale:5};
+    const mobileMinimums = {heading:10, label:8.6, scale:7};
+    let displaySize = size;
+    if (scale > 0.8) {
+      displaySize = Math.min(size, limits[role] / scale);
+    } else if (compact && length <= shortLimits[role]) {
+      displaySize = Math.min(size * 1.13, Math.max(size, mobileMinimums[role] / scale));
+    }
+    const weight = compact && role === 'scale' ? 500 : weights[role];
+    c.font = weight + ' ' + displaySize + 'px ' + stageTextFamily;
+  } else {
+    c.font = '650 ' + size + 'px system-ui';
+  }
+  c.textAlign = align;
+  c.fillText(text,x,y);
+}
+const lab={
+  auto:false,pause:false,free:false,freeFresh:false,unread:new Set(),nextId:1,token:0,result:null,done:false,
+  state:null,records:[],manual:null
+};
+let specification;
+function note(message='',warning=false){
+  $('benchFeedback').textContent=message;
+  visible('benchFeedback',Boolean(message));
+  $('hintPop').textContent=message||$('taskHint').textContent;
+  if(warning){$('hintLamp').classList.add('flash');globalThis.labSoundBus?.play?.(lab.free?'ui':'error');}
+  return !warning;
+}
+function action(id,fn,event='click'){
+  $(id).addEventListener(event,e=>{if(!lab.auto)fn(e);});
+}
+function dataPanel(open){
+  const panel=$('dataDock');
+  panel.classList.toggle('collapsed',!open);
+  if(open){lab.unread.clear();renderRecords();}
+  for(const id of ['dataToggleBtn','dataTab'])$(id).setAttribute('aria-expanded',String(open));
+  $('dataToggleBtn').textContent=open?'收起':'展开';
+  $('dataTab').classList.toggle('active',open);
+  $('mobileTabs').classList.toggle('attached',open);
+  if(open)requestAnimationFrame(()=>specification.chart?.(lab.result));
+}
+function invalidateResult(){lab.result=null;lab.done=false;}
+function renderRecords(){
+  const body=$('recordBody');
+  body.replaceChildren();
+  lab.records.forEach((record,index)=>{
+    const row=body.insertRow();
+    row.dataset.recordId=String(record.id);
+    const cells=specification.row(record,index);
+    for(let i=0;i<cells.length;i++){
+      const cell=row.insertCell();
+      cell.dataset.label=specification.columns[i];
+      cell.textContent=cells[i];
+    }
+    const removeCell = row.insertCell();
+    removeCell.dataset.label = '操作';
+    const remove = document.createElement('button');
+    remove.type = 'button';
+    remove.className = 'remove-reading';
+    remove.textContent = '删除';
+    remove.setAttribute('aria-label', '删除第 ' + (index + 1) + ' 条记录');
+    const locked=lab.auto||lab.free&&lab.manual.records.some(saved=>saved.id===record.id);
+    remove.disabled=locked;
+    remove.onclick = () => {
+      if(locked)return;
+      lab.records = lab.records.filter(saved => saved.id !== record.id);
+      lab.unread.delete(record.id);
+      invalidateResult();
+      note();renderRecords();sync();
+    };
+    removeCell.append(remove);
+  });
+  visible('recordsTable',lab.records.length>0);visible('emptyRecords',!lab.records.length);
+  for(const id of ['dataNotice','mobileNotice']){
+    $(id).textContent=lab.unread.size > 99 ? '99+' : String(lab.unread.size||'');visible(id,lab.unread.size>0);
+    $(id).classList.toggle('show',lab.unread.size>0);
+  }
+  $('resultNote').textContent=lab.result?.text||'';
+  visible('resultNote',Boolean(lab.result));
+  visible('recordChart', Boolean(specification.chart && lab.result));
+}
+function storeRecord(record){
+  if(!record)return false;
+  invalidateResult();
+  const id = lab.nextId++;
+  lab.records.push(Object.freeze({...record, id}));
+  if($('dataDock').classList.contains('collapsed'))lab.unread.add(id);
+  note();renderRecords();sync();globalThis.labSoundBus?.play?.('success');return true;
+}
+function analysis(){
+  const result=specification.analyze();
+  if(!result)return note(specification.analysisHint||'请先完成当前条件的有效测量。',true);
+  lab.result=typeof result==='string'?{text:result}:result;
+  lab.done=!lab.free;
+  renderRecords();sync();dataPanel(true);
+  if(lab.done){
+    $('doneMask').style.display='flex';
+    globalThis.labSoundBus?.play?.('complete');
+  }
+  return true;
+}
+function sync(){
+  if(!specification)return;
+  const step=specification.progress(), steps=specification.steps, n=steps.length;
+  $('taskCard').classList.toggle('free-mode',lab.free);
+  $('taskCard').dataset.mode=lab.free?'free':'challenge';
+  $('taskStep').textContent=lab.free?'自由实验':'关卡 '+(step+1)+' / '+n;
+  $('taskText').textContent=lab.free?specification.freeTitle:steps[step][0];
+  $('taskHint').textContent=lab.free?specification.freeHint:steps[step][1];
+  if($('benchFeedback').hidden)$('hintPop').textContent=$('taskHint').textContent;
+  $('modeTag').textContent=lab.auto?(lab.pause?'演示模式 · 已暂停':'演示模式 · 自动运行'):
+    lab.free?'自由模式 · 自主探索':lab.done?'闯关模式 · 已通关':'闯关模式 · 关卡 '+(step+1)+'/'+n;
+  $('statusTag').textContent='状态：'+(lab.auto&&lab.pause?'演示已暂停':lab.free&&lab.freeFresh?'自由探索':lab.done?'已完成':specification.status());
+  $('autoDemoBtn').textContent=lab.auto?'退出演示':'演示模式';
+  $('autoDemoBtn').disabled=lab.free;
+  $('freeBtn').disabled=lab.auto;
+  $('freeBtn').textContent=lab.free?'退出自由模式':'自由模式';
+  $('resetBtn').textContent=lab.auto?(lab.pause?'继续演示':'暂停演示'):lab.free?'重置操作':'重置关卡';
+  for(const [i,dot] of Array.from($('dots').children).entries()){
+    dot.classList.toggle('done',i<step||lab.done);
+    dot.classList.toggle('active',i===step&&!lab.done);
+  }
+  $('labBench').inert=lab.auto;
+  $('recordBtn').disabled=lab.auto;$('analysisBtn').disabled=lab.auto;
+  visible('recordBtn',specification.showRecord());
+  const fields = $('lessonInputs');
+  if (fields) fields.inert = lab.auto;
+  if (lab.auto) for (const button of $('recordBody').querySelectorAll('button')) button.disabled = true;
+  visible('analysisBtn',specification.showAnalysis());
+  specification.render();
+}
+function snapshot(){
+  return structuredClone({state:lab.state,records:lab.records,free:lab.free,unread:lab.unread,nextId:lab.nextId,result:lab.result,done:lab.done,panelOpen:!$('dataDock').classList.contains('collapsed')});
+}
+function restore(saved){
+  const {panelOpen,...state}=saved;
+  Object.assign(lab,state);note();renderRecords();dataPanel(panelOpen);sync();specification.resume?.();
+}
+function reset(){
+  lab.token++;lab.auto=false;lab.pause=false;lab.freeFresh=false;lab.state=specification.create();
+  globalThis.labSoundBus?.hush?.();
+  lab.records=[];lab.unread=new Set();lab.nextId=1;lab.result=null;lab.done=false;
+  $('doneMask').style.display='none';
+  $('autoCursor').hidden=true;$('autoCursor').classList.remove('press');
+  specification.reset?.();note();renderRecords();dataPanel(false);sync();
+}
+function resetExploration(){
+  const entry=structuredClone(lab.manual);
+  reset();
+  restore({...entry,free:true,freeFresh:true,done:false});
+}
+function toggleFree(){
+  if(lab.auto)return;
+  if(!lab.free){
+    lab.manual=snapshot();
+    lab.free=true;lab.freeFresh=true;lab.done=false;
+    $('doneMask').style.display='none';
+    note();renderRecords();sync();
+    return;
+  }
+  const entry=structuredClone(lab.manual);
+  const observations=lab.records.filter(row=>row.exploratory&&row.id>=entry.nextId);
+  const unread=new Set([...entry.unread,...observations.filter(row=>lab.unread.has(row.id)).map(row=>row.id)]);
+  const nextId=Math.max(entry.nextId,lab.nextId);
+  lab.manual=null;
+  reset();
+  restore({...entry,records:[...entry.records,...observations],unread,nextId});
+}
+const AUTO_DEMO_TIMING={aim:400,press:220,drag:820,reading:1500,record:780,transition:780,analysis:1100};
+async function sleep(ms,token){
+  let elapsed=0;
+  while(elapsed<ms){
+    await new Promise(resolve=>setTimeout(resolve,30));
+    if(token!==lab.token)throw new Error('DEMO_CANCELLED');
+    if(!lab.pause&&!document.hidden)elapsed+=30;
+  }
+}
+function cursorAt(el,fraction=.5){
+  const target=el.getBoundingClientRect(),cursor=$('autoCursor');
+  cursor.hidden=false;cursor.style.left=target.left+target.width*fraction+'px';
+  cursor.style.top=target.top+target.height/2+'px';
+}
+function demonstrator(token){
+  return {
+    async press(id,fn){
+      const el=$(id);el.scrollIntoView({block:'nearest'});
+      cursorAt(el);await sleep(AUTO_DEMO_TIMING.aim,token);
+      $('autoCursor').classList.add('press');await sleep(AUTO_DEMO_TIMING.press,token);
+      const ok=fn();$('autoCursor').classList.remove('press');$('autoCursor').hidden=true;
+      if(ok===false)throw new Error('DEMO_OPERATION_REJECTED '+id);
+    },
+    async move(id,start,end,setter){
+      const el=$(id),min=Number(el.min),max=Number(el.max);
+      const point=value=>cursorAt(el,(value-min)/(max-min));
+      el.scrollIntoView({block:'nearest'});
+      point(start);await sleep(AUTO_DEMO_TIMING.aim,token);
+      const cursor=$('autoCursor');
+      cursor.classList.add('press');await sleep(AUTO_DEMO_TIMING.press,token);
+      for(let i=1;i<=12;i++){
+        const value=start+(end-start)*i/12;
+        setter(value);point(value);
+        await sleep(AUTO_DEMO_TIMING.drag/12,token);
+      }
+      cursor.classList.remove('press');cursor.hidden=true;
+    },
+    async wait(ms){await sleep(ms,token);},
+    async fill(id, value) {
+      const el = $(id);
+      el.scrollIntoView({block:'nearest'});
+      cursorAt(el);
+      await sleep(AUTO_DEMO_TIMING.aim, token);
+      el.value = value;
+      await sleep(AUTO_DEMO_TIMING.press, token);
+      $('autoCursor').hidden = true;
+    },
+    async record(){
+      const counts=lab.records.length;
+      await this.press('recordBtn',specification.record);
+      if(lab.records.length!==counts+1)throw new Error('AUTO_RECORD_NOT_PERSISTED');
+      await sleep(AUTO_DEMO_TIMING.record,token);
+    },
+    async analyze(){await sleep(AUTO_DEMO_TIMING.analysis,token);await this.press('analysisBtn',analysis);}
+  };
+}
+async function autoDemo(){
+  if(lab.auto){reset();return;}
+  if(lab.free)return;
+  reset();lab.auto=true;sync();
+  const token=lab.token;
+  try{
+    await specification.demo(demonstrator(token));
+    if(!lab.done)throw new Error('DEMO_COMPLETION_MISSING');
+  }catch(error){
+    if(error.message!=='DEMO_CANCELLED'&&token===lab.token){
+      console.error(error);reset();note('演示已停止并回到关卡 1。',true);
+    }
+  }finally{
+    if(token===lab.token){lab.auto=false;lab.pause=false;renderRecords();
+      $('autoCursor').hidden=true;$('autoCursor').classList.remove('press');sync();}
+  }
+}
+function launch(spec){
+  specification=spec;
+  for(const _ of spec.steps){const dot=document.createElement('span');dot.className='dot';$('dots').append(dot);}
+  action('recordBtn',spec.record);action('analysisBtn',analysis);
+  $('freeBtn').onclick=toggleFree;$('autoDemoBtn').onclick=autoDemo;
+  $('resetBtn').onclick=()=>{if(lab.auto){lab.pause=!lab.pause;if(lab.pause)globalThis.labSoundBus?.hush?.();sync();}else if(lab.free)resetExploration();else reset();};
+  $('okBtn').onclick=()=>{$('doneMask').style.display='none';};
+  for(const id of ['dataTab','dataToggleBtn'])$(id).onclick=()=>dataPanel($('dataDock').classList.contains('collapsed'));
+  $('dataSheetCloseBtn').onclick=()=>dataPanel(false);
+  document.addEventListener('visibilitychange',()=>{if(document.hidden&&lab.auto){lab.pause=true;sync();}});
+  globalThis.labSnapshot=()=>structuredClone({
+    state:lab.state, records:lab.records, free:lab.free, auto:lab.auto, pause:lab.pause,
+    step:spec.progress(), unread:lab.unread.size, dataOpen:!$('dataDock').classList.contains('collapsed'),
+    result:lab.result, done:lab.done
+  });
+  const headings=$('recordsTable').tHead.rows[0];
+  for(const column of [...spec.columns, '操作']){
+    const heading=document.createElement('th');
+    heading.scope='col';
+    heading.textContent=column;
+    headings.append(heading);
+  }
+  spec.bind();reset();
+  const observer=new ResizeObserver(()=>{spec.render();if(lab.result)spec.chart?.(lab.result);});
+  observer.observe($('labBench'));observer.observe($('dataDock'));
+  observer.observe($('recordChart'));
+}
+
+
+const board={width:550,height:310,common:[275,68],idle:[275,43],charge:[162,84],osc:[386,84],
+  sourceTop:[89,143],sourceBottom:[89,238],capTop:[275,142],capBottom:[275,235],
+  coilTop:[457,147],coilBottom:[457,234],sensorTop:[457,107],sensorBottom:[457,139],
+  probeHigh:[180,164],probeLow:[180,213]};
+
+function canvasPixels(canvas,width,height){
+  const ratio=Math.min(2,window.devicePixelRatio||1);
+  const w=Math.round(width*ratio),h=Math.round(height*ratio);
+  if(canvas.width!==w||canvas.height!==h){canvas.width=w;canvas.height=h;}
+  const c=canvas.getContext('2d');
+  c.setTransform(w/width,0,0,h/height,0,0);
+  return c;
+}
+function circuit(){
+  const canvas=$('oscCircuit'),{width:W,height:H}=board,c=canvasPixels(canvas,W,H);
+  const light=document.documentElement.dataset.theme==='light';
+  const state=lab.state,p=state.sample;
+  const branches=M.branch(state),end=board[state.position]||board.idle;
+  const ink={
+    outer:light?'#a1b6b9':'#122333',board:light?'#dde5de':'#263b42',pin:light?'#6c4630':'#f1c27e',
+    wire:light?'#394f55':'#93acaf',hot:light?'#8c5127':'#ffce8a',loop:light?'#165859':'#71ddd2',
+    trim:light?'#769695':'#536f77',label:light?'#20434c':'#c7e5e7',body:light?'#e7f0ed':'#19333b',
+    gold:'#aa764d',dark:'#26323a',silver:'#c3d2cb',head:light?'#f6fcf6':'#96afad'
+  };
+  const fill=(x,y,w,h,rad,style,stroke)=>{
+    c.beginPath();c.roundRect(x,y,w,h,rad);c.fillStyle=style;c.fill();
+    if(stroke){c.strokeStyle=stroke;c.lineWidth=1.5;c.stroke();}
+  };
+  const trace=(points,style,weight)=>{
+    c.beginPath();c.moveTo(...points[0]);for(const pt of points.slice(1))c.lineTo(...pt);
+    c.strokeStyle=style;c.lineWidth=weight;c.lineCap='round';c.lineJoin='round';c.stroke();
+  };
+  const dot=(point,r,color,line)=>{
+    c.beginPath();c.arc(...point,r,0,Math.PI*2);c.fillStyle=color;c.fill();
+    if(line){c.strokeStyle=line;c.lineWidth=1.7;c.stroke();}
+  };
+  const gradient=(x1,y1,x2,y2,stops)=>{
+    const g=c.createLinearGradient(x1,y1,x2,y2);
+    for(const [level,color] of stops)g.addColorStop(level,color);
+    return g;
+  };
+  const text=(s,x,y,color=ink.label,size=21)=>{
+    c.font='700 '+size+'px sans-serif';c.textAlign='center';c.textBaseline='middle';c.fillStyle=color;c.fillText(s,x,y);
+  };
+  const cabinet=gradient(0,0,0,H,[[0,ink.outer],[1,light?'#849a99':'#081820']]);
+  fill(0,0,W,H,0,cabinet);
+  c.shadowColor='#10232d73';c.shadowBlur=13;
+  fill(16,9,W-32,H-22,10,gradient(0,9,0,H-10,[[0,ink.board],[1,light?'#c3cebd':'#203238']]),ink.trim);
+  c.shadowBlur=0;
+  for(const [x,y] of [[28,21],[522,21],[28,284],[522,284]]){
+    dot([x,y],5,ink.head,ink.trim);
+    trace([[x-2,y+1],[x+2,y-1]],ink.dark,1);
+  }
+
+  fill(143,62,264,46,8,'#20313ae0',ink.trim);
+
+  const sourceWire=branches.source?ink.hot:ink.wire;
+  const loopWire=branches.oscillator?ink.loop:ink.wire;
+  const capWire=branches.source?ink.hot:branches.oscillator?ink.loop:ink.wire;
+  const wires=[
+    [[board.charge,[89,84],board.sourceTop],sourceWire],
+    [[board.sourceBottom,[89,270],[275,270]],sourceWire],
+    [[board.common,board.capTop],capWire],
+    [[board.capBottom,[275,270]],capWire],
+    [[board.osc,[457,84],board.sensorTop],loopWire],
+    [[board.sensorBottom,board.coilTop],loopWire],
+    [[board.coilBottom,[457,270],[275,270]],loopWire]
+  ];
+  for(const [points,color] of wires){
+    trace(points,ink.dark,9);
+    trace(points,color,5);
+    c.globalAlpha=.34;trace(points,ink.head,1.1);c.globalAlpha=1;
+  }
+
+  const source=gradient(52,0,126,0,[[0,'#304352'],[.18,'#687e85'],[.43,'#3b5158'],[1,'#202f3b']]);
+  fill(52,131,74,116,9,source,ink.trim);
+  fill(61,155,56,62,5,'#172a37','#758b8d');
+  text('3.00',89,173,'#cbf2d8',22);
+  text('V',89,201,'#dbe8e9',18);
+  dot(board.sourceTop,7,branches.source?'#e89168':'#b48172',ink.dark);
+  dot(board.sourceBottom,7,'#d1c5a7',ink.dark);
+  dot([107,228],4,branches.source?'#b7eb83':'#536966',ink.dark);
+
+  fill(232,128,86,117,8,gradient(0,128,0,245,[[0,ink.head],[.2,ink.body],[1,light?'#aebfbd':'#21434a']]),ink.trim);
+  fill(241,151,68,74,5,ink.body,ink.trim);
+  const sign=Math.sign(p.voltage),showCharge=Math.abs(p.voltage)>.05;
+  const topColor=showCharge?(sign>0?'#d58d58':'#72adc0'):ink.silver;
+  const bottomColor=showCharge?(sign<0?'#d58d58':'#72adc0'):ink.silver;
+  trace([[275,144],[275,172]],ink.wire,5);
+  trace([[275,207],[275,234]],ink.wire,5);
+  fill(247,169,56,10,3,gradient(247,0,303,0,[[0,ink.dark],[.2,topColor],[.88,topColor],[1,ink.dark]]),ink.trim);
+  fill(247,201,56,10,3,gradient(247,0,303,0,[[0,ink.dark],[.2,bottomColor],[.88,bottomColor],[1,ink.dark]]),ink.trim);
+  if(showCharge){
+    text(sign>0?'+':'−',327,173,ink.label,27);
+    text(sign>0?'−':'+',327,205,ink.label,27);
+  }else text('C',275,190,ink.label,22);
+  dot(board.capTop,6.5,ink.pin,ink.dark);
+  dot(board.capBottom,6.5,ink.pin,ink.dark);
+
+  fill(420,145,74,96,9,ink.body,ink.trim);
+  fill(437,154,40,74,7,gradient(437,0,477,0,[[0,'#424d49'],[.46,'#a1937e'],[1,'#4d5148']]),'#90958a');
+  fill(429,151,56,9,4,ink.dark,ink.trim);
+  fill(429,222,56,9,4,ink.dark,ink.trim);
+  for(let i=0;i<8;i++){
+    const y=162+8*i;
+    c.beginPath();
+    c.ellipse(457,y,24,5.7,0,0,Math.PI);
+    c.strokeStyle='#673b2b';c.lineWidth=7;c.stroke();
+    c.beginPath();c.ellipse(457,y-1,24,5.7,0,0,Math.PI);
+    c.strokeStyle=gradient(431,0,483,0,[[0,'#8e5033'],[.38,'#cf8b59'],[.52,'#fad19a'],[.78,'#b77353'],[1,'#7e4d3b']]);
+    c.lineWidth=4;c.stroke();
+  }
+  dot(board.coilTop,6,ink.pin,ink.dark);
+  dot(board.coilBottom,6,ink.pin,ink.dark);
+  if(branches.oscillator&&Math.abs(p.i)>.006){
+    c.globalAlpha=Math.min(.8,Math.abs(p.i)*11);
+    trace([[423,169],[414,182],[414,208],[425,219]],ink.loop,1.5);
+    trace([[491,166],[502,182],[502,207],[490,219]],ink.loop,1.5);
+    c.globalAlpha=1;
+  }
+
+  const activeProbe=state.channel==='voltage';
+  fill(150,151,60,76,8,ink.body,ink.trim);
+  const pos=[board.capTop,[218,142],[218,164],board.probeHigh],neg=[board.capBottom,[218,235],[218,213],board.probeLow];
+  trace(pos,ink.dark,6);trace(neg,ink.dark,6);
+  trace(pos,activeProbe?'#d0a479':'#a58165',3.2);trace(neg,activeProbe?'#75c3d8':'#638d9c',3.2);
+  dot(board.probeHigh,5.4,'#d3a383',ink.dark);
+  dot(board.probeLow,5.4,'#71bed0',ink.dark);
+  dot(board.capTop,4.4,'#c99d74',ink.dark);
+  dot(board.capBottom,4.4,'#73aeb9',ink.dark);
+  text('U꜀',180,189,ink.label,23);
+
+  const sensorLive=state.channel==='current'&&branches.oscillator;
+  fill(439,104,36,37,5,sensorLive?(light?'#b9dfd3':'#32625d'):ink.body,sensorLive?ink.loop:ink.trim);
+  dot(board.sensorTop,3.6,ink.pin,ink.dark);
+  dot(board.sensorBottom,3.6,ink.pin,ink.dark);
+  text('i',457,124,ink.label,23);
+  if(branches.oscillator&&Math.abs(p.i)>.002){
+    const d=p.i>0?-1:1,mid=421;
+    trace([[mid-d*10,84],[mid+d*10,84]],ink.head,2.5);
+    trace([[mid+d*4,78],[mid+d*10,84],[mid+d*4,90]],ink.head,2.5);
+  }
+  dot([275,270],7,ink.pin,ink.dark);
+
+  for(const point of [board.charge,board.osc]){
+    dot(point,13,'#504342',ink.trim);
+    dot(point,8,ink.pin,ink.dark);
+    trace([[point[0]-3,point[1]+2],[point[0]+3,point[1]-2]],ink.dark,1.8);
+  }
+  const skinned=gradient(board.common[0],board.common[1]-10,end[0],end[1]+7,
+    [[0,'#c4aa7f'],[.3,'#bf9d68'],[.61,'#ead3a5'],[1,'#9d764b']]);
+  trace([board.common,end],ink.dark,16);
+  trace([board.common,end],skinned,10);
+  dot(board.common,12,'#667478',ink.dark);
+  dot(board.common,7,ink.pin,ink.dark);
+  if(state.position!=='open')dot(end,4.7,branches.source?ink.hot:ink.loop,ink.dark);
+  const mid=[board.common[0]+(end[0]-board.common[0])*.28,board.common[1]+(end[1]-board.common[1])*.28];
+  fill(mid[0]-15,mid[1]-8,30,16,5,'#685342','#bc9f79');
+
+  place('oscChargeContact',[board.charge[0],55]);
+  place('oscRunContact',[board.osc[0],55]);
+  place('oscLever',mid);
+  canvas.dataset.connection=state.position;
+  canvas.dataset.armX=String(end[0]);canvas.dataset.armY=String(end[1]);
+}
+function place(id,point){
+  const node=$(id);
+  node.style.left=point[0]/board.width*100+'%';
+  node.style.top=point[1]/board.height*100+'%';
+}
+function wave(){
+  const canvas=$('oscTrace');
+  const {width,height}=canvas.getBoundingClientRect();
+  if(width<4||height<4)return;
+  const c=canvasPixels(canvas,width,height),light=document.documentElement.dataset.theme==='light';
+  const state=lab.state,trace=state.trace,shunt=state.channel==='current',peak=shunt?.14:3.2;
+  const maxTime=.12,margin=5,y=value=>height/2-(height/2-margin)*value/peak;
+  const x=t=>margin+(width-2*margin)*t/maxTime;
+  c.fillStyle=light?'#d3e6e9':'#112731';c.fillRect(0,0,width,height);
+  c.strokeStyle=light?'#8caeb5':'#31515d';c.lineWidth=1;
+  c.beginPath();
+  for(let i=0;i<=8;i++){const pos=x(.015*i);c.moveTo(pos,0);c.lineTo(pos,height);}
+  for(let i=1;i<6;i++){const pos=height*i/6;c.moveTo(0,pos);c.lineTo(width,pos);}
+  c.stroke();
+  c.strokeStyle=light?'#4a6570':'#7098a4';c.beginPath();c.moveTo(0,height/2);c.lineTo(width,height/2);c.stroke();
+  if(!trace.length)return;
+  const point=s=>[x(s.time),y(shunt?s.i:s.voltage)];
+  c.beginPath();c.moveTo(...point(trace[0]));
+  for(let n=1;n<trace.length;n++)c.lineTo(...point(trace[n]));
+  c.strokeStyle=shunt?(light?'#08685f':'#9cf6d9'):(light?'#80502b':'#ffca87');
+  c.lineWidth=2;c.stroke();
+  const last=point(trace.at(-1));
+  c.beginPath();c.arc(...last,2.8,0,Math.PI*2);c.fillStyle=c.strokeStyle;c.fill();
+}
+
+const M=OscillatorModel;
+const takes=[{C:.0001,R:4},{C:.0001,R:18},{C:.00022,R:4}];
+const steps=[
+  ['先充电，再观察电流波形','点或拖刀闸到充电端。电容充足后扳向振荡端，观察电流先负后正，等波形采满再保存。'],
+  ['增大等效内阻，比较衰减','选 18 Ω，保留 100 μF。重复充电和振荡，观察相邻同向电流波峰的变化。'],
+  ['只改电容，再测振荡周期','恢复 4 Ω。把电容换成 220 μF，使用同一电源和线圈，充电再振荡，保存测得周期。'],
+  ['比较三次振荡观察','比较阻尼对幅度衰减的影响，再用两组 4 Ω 记录检查电容对周期的影响。']
+];
+let motion=0,drag=null;
+
+const same=(row,target)=>row.C===target.C&&row.R===target.R;
+const guided=()=>lab.records.filter(row=>!row.exploratory);
+const compareRows=rows=>takes.map(take=>rows.find(row=>same(row,take)));
+const millis=time=>(time*1e3).toFixed(2)+' ms';
+const signed=(value,digits)=>{
+  const magnitude=Math.abs(value).toFixed(digits);
+  return (Number(magnitude)===0?'':value<0?'−':'+')+magnitude;
+};
+function progress(){
+  const first=compareRows(guided()).findIndex(row=>!row);
+  return first<0?takes.length:first;
+}
+function alreadySaved(){
+  const trialId=lab.state.trialId;
+  return lab.records.some(row=>row.trialId===trialId&&(lab.free
+    ?row.exploratory&&row.id>=lab.manual.nextId:!row.exploratory));
+}
+function cancelMotion(){cancelAnimationFrame(motion);motion=0;}
+function resetSpec(){
+  cancelMotion();
+  const active=drag;
+  drag=null;
+  const lever=$('oscLever');
+  if(active&&lever.hasPointerCapture(active.id))lever.releasePointerCapture(active.id);
+}
+function wake(){
+  const state=lab.state;
+  if(motion||state.done||state.position==='open')return;
+  let previous=performance.now();
+  const frame=now=>{
+    if(state!==lab.state||state.done||state.position==='open'){motion=0;return;}
+    const elapsed=Math.min(.075,Math.max(0,(now-previous)/1e3));
+    previous=now;
+    if(!lab.pause&&!document.hidden){
+      M.advance(state,elapsed/M.timing.slowdown);
+      if(state.done){motion=0;sync();return;}
+      render();
+    }
+    motion=requestAnimationFrame(frame);
+  };
+  motion=requestAnimationFrame(frame);
+}
+function changeSetting(C,R){
+  const p=lab.state.params;
+  if(C===p.C&&R===p.R)return true;
+  if(!M.configure(lab.state,C,R))return false;
+  cancelMotion();
+  note('已换档，先扳到充电端再开始新一轮。');
+  sync();
+  return true;
+}
+function throwTo(position){
+  if(!M.throwSwitch(lab.state,position))return true;
+  cancelMotion();
+  if(position==='osc')lab.freeFresh=false;
+  const empty=position==='osc'&&Math.abs(lab.state.voltageAtThrow)<.03;
+  if(empty)note('电容尚未储能，请扳回充电端。',true);else note();
+  globalThis.labSoundBus?.play?.('tap');
+  sync();wake();
+  return true;
+}
+function selectChannel(channel){lab.state.channel=channel;render();return true;}
+function save(){
+  const state=lab.state;
+  if(lab.freeFresh)return note('自由探索先重新充电，再扳向振荡。',true);
+  if(state.position!=='osc'||Math.abs(state.voltageAtThrow)<.03)
+    return note('先给电容充电，再把刀闸扳到振荡端。',true);
+  if(!state.done)return note('观察窗还在采样。等到采样结束再保存。',true);
+  if(alreadySaved())return note('这轮已保存。扳回充电端，可做另一轮。',true);
+  const next=takes[progress()];
+  if(!lab.free&&(!next||!same(state.params,next)))return note('本轮参数与关卡不同，请按任务卡选参数，重新充电和振荡。',true);
+  if(!lab.free&&state.voltageAtThrow<2.985)return note('导学对照需同样充分充电。请扳回，等电容充电完成。',true);
+  const row=M.takeReading(state);
+  if(!row)return note('需要两个同向过零点后才能读出周期，请重新采样。',true);
+  return storeRecord({...row,exploratory:lab.free,mode:lab.free?'free':lab.auto?'demo':'guided'});
+}
+function comparison(){
+  const rows=compareRows(lab.free?lab.records:guided());
+  if(rows.some(row=>!row))return null;
+  const [weak,strong,large]=rows;
+  const percent=value=>(value*100).toFixed(1)+'%';
+  if(lab.free){
+    if(rows.some(row=>Math.abs(row.initialVoltage-weak.initialVoltage)>.015))
+      return '当前三组初始电压不同。用同一充分充电条件重做，才能公平比较阻尼和周期。';
+  }
+  return '保持 100 μF，4 Ω 与 18 Ω 的第二个负峰分别约为首个负峰的 '+percent(weak.retention)+' 和 '+percent(strong.retention)
+    +'。较强阻尼下衰减更快。\n'
+    +'保持 4 Ω、同一线圈和初始电压，100 μF 与 220 μF 的周期分别为 '+millis(weak.periodObserved)+' 和 '+millis(large.periodObserved)+'。电容增大，振荡周期变长。';
+}
+function status(){
+  const state=lab.state;
+  if(state.position==='open')return '刀闸未接通';
+  if(state.position==='charge')return state.done?'充电完成':'电容充电中';
+  if(Math.abs(state.voltageAtThrow)<.03)return '电容未储能';
+  if(!state.done)return '振荡采样中';
+  return alreadySaved()?'本轮已保存':'可读周期';
+}
+function render(){
+  const state=lab.state,p=state.sample,params=state.params;
+  const current=state.channel==='current';
+  $('oscValue').textContent=current?signed(1e3*p.i,1)+' mA':signed(p.voltage,2)+' V';
+  $('oscElapsed').textContent='慢放 30 倍 · '+(state.position==='osc'?(p.time*1000).toFixed(1):'0.0')+' ms';
+  $('oscYHigh').textContent=current?'+140':'+3.2';
+  $('oscYLow').textContent=current?'−140':'−3.2';
+  $('oscTrace').setAttribute('aria-label',current?'有符号电流 i 随模型时间变化，纵轴毫安':'跨电容电压 U C 随模型时间变化，纵轴伏特');
+  const capInitial=.5*params.C*params.source**2;
+  for(const [id,value] of [['oscElectric',p.electric],['oscMagnetic',p.magnetic]]){
+    const node=$(id);node.value=value/capInitial;
+    node.setAttribute('aria-label',(id==='oscElectric'?'电场能 ':'磁场能 ')+(1e3*value).toFixed(3)+' 毫焦');
+    node.title=(1e3*value).toFixed(3)+' mJ';
+  }
+  for(const [id,pressed] of [
+    ['oscChargeContact',state.position==='charge'],['oscRunContact',state.position==='osc'],
+    ['oscWeak',params.R===4],['oscStrong',params.R===18],['oscSmallC',params.C===.0001],['oscLargeC',params.C===.00022],
+    ['oscCurrent',current],['oscVoltage',!current]
+  ])$(id).setAttribute('aria-pressed',String(pressed));
+  if(!$('benchFeedback').textContent){
+    $('hintPop').textContent=state.position==='open'?'按左边触点，或把刀柄拖向充电端。':
+      state.position==='charge'?state.done?'电容已充足。将刀闸扳到右边振荡端。':'等电容充满，再掷向振荡端。':
+      !state.done?'观察电流先负后正。采样完成后保存本轮。':
+      Math.abs(state.voltageAtThrow)<.03?'电容未储能。请先扳回充电端。':
+      alreadySaved()?'这轮已保存。按任务卡对照下一组。':'可切换跨电容电压查看同一时间记录，再保存。';
+  }
+  circuit();wave();
+}
+function bind(){
+  const lever=$('oscLever'),canvas=$('oscCircuit');
+  action('oscChargeContact',()=>throwTo('charge'));
+  action('oscRunContact',()=>throwTo('osc'));
+  action('oscWeak',()=>changeSetting(lab.state.params.C,4));
+  action('oscStrong',()=>changeSetting(lab.state.params.C,18));
+  action('oscSmallC',()=>changeSetting(.0001,lab.state.params.R));
+  action('oscLargeC',()=>changeSetting(.00022,lab.state.params.R));
+  action('oscCurrent',()=>selectChannel('current'));
+  action('oscVoltage',()=>selectChannel('voltage'));
+  const toggle=()=>throwTo(lab.state.position==='charge'?'osc':'charge');
+  action('oscLever',event=>{if(event.detail===0)toggle();});
+  lever.addEventListener('keydown',event=>{
+    if(lab.auto||!['ArrowLeft','ArrowRight'].includes(event.key))return;
+    event.preventDefault();throwTo(event.key==='ArrowLeft'?'charge':'osc');
+  });
+  lever.addEventListener('pointerdown',event=>{
+    if(lab.auto||event.button!==0||drag)return;
+    drag={id:event.pointerId,start:event.clientX};
+    lever.setPointerCapture(event.pointerId);
+  });
+  lever.addEventListener('pointerup',event=>{
+    if(drag?.id!==event.pointerId)return;
+    const dx=event.clientX-drag.start;
+    resetSpec();
+    if(Math.abs(dx)<7){toggle();wake();return;}
+    const bounds=canvas.getBoundingClientRect();
+    const center=bounds.x+bounds.width/2;
+    throwTo(event.clientX<center?'charge':'osc');wake();
+  });
+  for(const type of ['pointercancel','lostpointercapture'])lever.addEventListener(type,event=>{
+    if(drag?.id!==event.pointerId)return;
+    drag=null;
+  });
+  new MutationObserver(render).observe(document.documentElement,{attributes:true,attributeFilter:['data-theme']});
+}
+
+launch({
+  steps,progress,status,create:M.initial,reset:resetSpec,resume:wake,bind,render,
+  freeTitle:'自己选择阻尼、电容和充电时机',
+  freeHint:'可等待不同充电时长，也可换档后重新观察。两通道使用同一批样点。',
+  analysisHint:'先保存 100 μF 的两个阻尼条件，再保存 220 μF 的弱阻尼条件。',
+  columns:['观察','条件','模拟读数'],
+  row(row){return [row.R===4?'弱阻尼':'较强阻尼',(row.C*1e6).toFixed(0)+' μF · '+row.R+' Ω',
+    '周期 '+millis(row.periodObserved)+' · 峰值 '+(row.peakCurrent*1e3).toFixed(1)+' mA'];},
+  record:save,analyze:comparison,
+  showRecord:()=>lab.free||progress()<takes.length,
+  showAnalysis:()=>progress()===takes.length||lab.free&&Boolean(comparison()),
+  async demo(d){
+    for(const take of takes){
+      if(lab.state.params.R!==take.R)
+        await d.press(take.R===4?'oscWeak':'oscStrong',()=>changeSetting(lab.state.params.C,take.R));
+      if(lab.state.params.C!==take.C)
+        await d.press('oscLargeC',()=>changeSetting(take.C,lab.state.params.R));
+      if(lab.state.channel!=='current')await d.press('oscCurrent',()=>selectChannel('current'));
+      await d.press('oscChargeContact',()=>throwTo('charge'));
+      await d.wait(1400);
+      await d.press('oscRunContact',()=>throwTo('osc'));
+      await d.wait(3750);
+      if(take===takes[0]){
+        await d.press('oscVoltage',()=>selectChannel('voltage'));await d.wait(550);
+        await d.press('oscCurrent',()=>selectChannel('current'));
+      }
+      await d.record();
+    }
+    await d.analyze();
+  }
+});
+
+})();
+</script>
+  <script id="codex-theme-pilot-runtime">
+    (() => {
+      const themeKey = "xingnian.physics.theme";
+      const root = document.documentElement;
+      const button = document.getElementById("themeToggle");
+      if (!button) {
+        console.warn("[theme-pilot] theme toggle button was not found");
+        return;
+      }
+      const normalizeTheme = (value) => value === "light" ? "light" : "dark";
+      const stage = document.getElementById("stage");
+      if (stage) {
+        const activeTheme = normalizeTheme(root.dataset.theme);
+        try {
+          root.dataset.theme = "dark";
+          stage.style.setProperty("--theme-stage-ink", getComputedStyle(stage).color);
+        } finally {
+          root.dataset.theme = activeTheme;
+        }
+      }
+      const syncButton = (theme) => {
+        const lightEnabled = theme === "light";
+        const nextLabel = lightEnabled ? "切换到黑夜模式" : "切换到白天模式";
+        button.setAttribute("aria-pressed", String(lightEnabled));
+        button.setAttribute("aria-label", nextLabel);
+        button.title = nextLabel;
+      };
+      const applyTheme = (value, persist) => {
+        const theme = normalizeTheme(value);
+        root.dataset.theme = theme;
+        syncButton(theme);
+        if (persist) {
+          try {
+            localStorage.setItem(themeKey, theme);
+          } catch (error) {
+            console.warn("[theme-pilot] failed to save theme", error);
+          }
+        }
+      };
+      const panelStandardVersion = "physics-middle-panel-v1";
+      const desktopBreakpoint = 720;
+      const panelWidth = 164;
+      const panelHeaderHeight = 44;
+      const panelSafe = 6;
+      const bodySafe = 8;
+      const panelBodyMinWidth = 280;
+      const panelBodyMaxWidth = 520;
+      const panelBodyMinAvailableWidth = 120;
+      const panelBodyMinHeight = 80;
+      const panelBodyMaxHeight = 420;
+      const panelBodyMinAvailableHeight = 64;
+      const panelHeaderSelector = "[data-drag-handle],.dock-header,.dockHead,.dock-head,.drawer-header,.drawer-head,.panelHead,.resultsHead";
+      const panelBodySelector = ".dock-body,.dockBody,.drawer-body,.panelBody,.resultsBody";
+      const panelVariants = [
+        {
+          kind:"dock",
+          panels:[
+            { id:"controlDock", toggleSelector:"#controlToggleBtn" },
+            { id:"dataDock", toggleSelector:"#dataToggleBtn" },
+          ],
+        },
+        {
+          kind:"drawer63",
+          panels:[
+            { id:"controlDrawer", toggleSelector:"[data-drawer=\"controlDrawer\"]" },
+            { id:"dataDrawer", toggleSelector:"[data-drawer=\"dataDrawer\"]" },
+          ],
+        },
+      ];
+      let desktopPanels = [];
+      let desktopActive = false;
+      let desktopInitialized = false;
+      let panelCoordinatorInstalled = false;
+      let panelMutationFrame = 0;
+      let panelResizeTimer = 0;
+      let panelToggleGeneration = 0;
+      let panelToggleTransaction = null;
+      let panelToggleFrame = 0;
+      let panelToggleTimer = 0;
+      let panelLastTransaction = null;
+      const panelToggleSettleMs = 280;
+      let mutationObserver = null;
+      let positionedParentObserver = null;
+      let resizeObserver = null;
+      let lifecycleObserver = null;
+      const panelCleanupCallbacks = [];
+
+      const clampPanelValue = (value, minimum, maximum) => Math.min(maximum, Math.max(minimum, value));
+      const getStageSize = () => {
+        if (!stage) return { width:0, height:0 };
+        const rect = stage.getBoundingClientRect();
+        return {
+          width:stage.clientWidth || rect.width,
+          height:stage.clientHeight || rect.height,
+        };
+      };
+      const desktopPanelMutationAllowed = () => {
+        if (!desktopActive) return false;
+        const { width } = getStageSize();
+        if (width && width <= desktopBreakpoint) {
+          syncDesktopPanelMode();
+          return false;
+        }
+        return true;
+      };
+      const resolveDesktopPanels = () => {
+        if (!stage) {
+          panelVariants.forEach((variant) => variant.panels.forEach((panel) => {
+            console.warn("[desktop-panels] stage was not found for panel", panel.id);
+          }));
+          return null;
+        }
+        const presentVariants = panelVariants.filter((variant) => variant.panels.some(({ id }) =>
+          document.querySelectorAll(`[id="${id}"]`).length > 0));
+        if (!presentVariants.length) {
+          panelVariants.forEach((variant) => variant.panels.forEach((panel) => {
+            console.warn("[desktop-panels] panel shell was not found", panel.id);
+          }));
+          return null;
+        }
+        if (presentVariants.length > 1) {
+          presentVariants.forEach((variant) => variant.panels.forEach((panel) => {
+            console.warn("[desktop-panels] ambiguous panel variant", panel.id);
+          }));
+          return null;
+        }
+        const variant = presentVariants[0];
+        let valid = true;
+        const panels = variant.panels.map((definition, index) => {
+          const panel = { id:definition.id };
+          const wrappers = Array.from(document.querySelectorAll(`[id="${definition.id}"]`));
+          const toggles = Array.from(document.querySelectorAll(definition.toggleSelector));
+          const wrapper = wrappers.length === 1 ? wrappers[0] : null;
+          const headerMatches = wrapper
+            ? Array.from(wrapper.children).filter((child) => child.matches(panelHeaderSelector))
+            : [];
+          const bodyMatches = wrapper
+            ? Array.from(wrapper.children).filter((child) => child.matches(panelBodySelector))
+            : [];
+          const toggle = toggles.length === 1 ? toggles[0] : null;
+          const issues = [];
+          if (!wrapper) issues.push(`wrapper count ${wrappers.length}`);
+          if (headerMatches.length !== 1) issues.push(`direct header count ${headerMatches.length}`);
+          if (bodyMatches.length !== 1) issues.push(`direct body count ${bodyMatches.length}`);
+          if (headerMatches[0] && headerMatches[0] === bodyMatches[0]) issues.push("header and body are the same element");
+          if (!toggle || !toggle.matches("button") || !wrapper?.contains(toggle)) {
+            issues.push(`contained toggle count ${toggles.length}`);
+          }
+          if (issues.length) {
+            valid = false;
+            console.warn("[desktop-panels] invalid panel", panel.id, issues.join(", "));
+            return null;
+          }
+          return {
+            id:definition.id,
+            kind:variant.kind,
+            index,
+            wrapper,
+            header:headerMatches[0],
+            body:bodyMatches[0],
+            toggle,
+            originalMoved:null,
+            anchor:null,
+            zIndex:index === 0 ? 36 : 30,
+            drag:null,
+            measureFrame:0,
+            measureRetried:false,
+            measureWarned:false,
+          };
+        });
+        return valid ? panels : null;
+      };
+      const panelIsOpen = (panel) => panel.kind === "dock"
+        ? !panel.wrapper.classList.contains("collapsed")
+        : panel.wrapper.classList.contains("open");
+      const setPanelOpen = (panel, open) => {
+        if (panel.kind === "dock") panel.wrapper.classList.toggle("collapsed", !open);
+        else panel.wrapper.classList.toggle("open", open);
+        panel.body.classList.toggle("collapsed", !open);
+      };
+      const setPanelDragging = (panel, dragging) => {
+        panel.wrapper.dataset.codexPanelDragging = dragging ? "1" : "0";
+      };
+      const getDefaultAnchors = () => {
+        const { width } = getStageSize();
+        const control = { x:Math.max(panelSafe, width - panelWidth - 12), y:58 };
+        return [control, document.documentElement.hasAttribute("data-middle-task-layout") ? control : { x:control.x, y:control.y + panelHeaderHeight + 10 }];
+      };
+      const applyAnchor = (panel, nextAnchor) => {
+        if (!desktopPanelMutationAllowed()) return false;
+        const { width, height } = getStageSize();
+        const maximumX = Math.max(panelSafe, width - panelWidth - panelSafe);
+        const maximumY = Math.max(panelSafe, height - panelHeaderHeight - panelSafe);
+        panel.anchor = {
+          x:clampPanelValue(nextAnchor.x, panelSafe, maximumX),
+          y:clampPanelValue(nextAnchor.y, panelSafe, maximumY),
+        };
+        const offsetParent = panel.wrapper.offsetParent;
+        const stageRect = stage.getBoundingClientRect();
+        const offsetParentRect = offsetParent?.getBoundingClientRect?.() || stageRect;
+        const containingBlockOffset = offsetParent && offsetParent !== stage ? {
+          x:offsetParentRect.left + offsetParent.clientLeft - stageRect.left - stage.clientLeft,
+          y:offsetParentRect.top + offsetParent.clientTop - stageRect.top - stage.clientTop,
+        } : { x:0, y:0 };
+        panel.wrapper.style.setProperty("--codex-panel-left", `${panel.anchor.x - containingBlockOffset.x}px`);
+        panel.wrapper.style.setProperty("--codex-panel-top", `${panel.anchor.y - containingBlockOffset.y}px`);
+        return true;
+      };
+      const fitAvailableDimension = (desired, available, minimum, maximum) => {
+        const safeAvailable = Math.max(0, available);
+        if (safeAvailable < minimum) return safeAvailable;
+        return clampPanelValue(Math.min(desired, safeAvailable), minimum, maximum);
+      };
+      const choosePanelPlacement = (panel) => {
+        const { width:stageWidth, height:stageHeight } = getStageSize();
+        const anchor = panel.anchor || { x:panelSafe, y:panelSafe };
+        const bodyRect = panel.body.getBoundingClientRect();
+        const measuredWidth = Math.max(panel.body.scrollWidth || 0, bodyRect.width || 0);
+        const measuredHeight = Math.max(panel.body.scrollHeight || 0, bodyRect.height || 0);
+        const open = panelIsOpen(panel);
+        if (open && (!measuredWidth || !measuredHeight)) return null;
+        const desiredWidth = clampPanelValue(
+          Math.max(measuredWidth, panelBodyMinWidth),
+          panelBodyMinWidth,
+          panelBodyMaxWidth,
+        );
+        const desiredHeight = clampPanelValue(
+          Math.max(measuredHeight, panelBodyMinHeight),
+          panelBodyMinHeight,
+          panelBodyMaxHeight,
+        );
+        const leftSpace = Math.max(0, anchor.x + panelWidth - bodySafe);
+        const rightSpace = Math.max(0, stageWidth - anchor.x - bodySafe);
+        const leftFits = leftSpace >= desiredWidth;
+        const rightFits = rightSpace >= desiredWidth;
+        let x;
+        if (leftFits && rightFits) x = "left";
+        else if (leftFits) x = "left";
+        else if (rightFits) x = "right";
+        else x = leftSpace >= rightSpace ? "left" : "right";
+        const availableWidth = x === "left" ? leftSpace : rightSpace;
+        const downSpace = Math.max(0, stageHeight - anchor.y - panelHeaderHeight - bodySafe);
+        const upSpace = Math.max(0, anchor.y - bodySafe);
+        const y = downSpace < desiredHeight && upSpace > downSpace ? "up" : "down";
+        const availableHeight = y === "up" ? upSpace : downSpace;
+        return {
+          x,
+          y,
+          width:fitAvailableDimension(desiredWidth, availableWidth, panelBodyMinAvailableWidth, panelBodyMaxWidth),
+          height:fitAvailableDimension(desiredHeight, availableHeight, panelBodyMinAvailableHeight, panelBodyMaxHeight),
+        };
+      };
+      const layoutPanel = (panel) => {
+        const placement = choosePanelPlacement(panel);
+        if (!placement) {
+          if (!panel.measureRetried) {
+            if (!panel.measureFrame) {
+              panel.measureFrame = requestAnimationFrame(() => {
+                panel.measureFrame = 0;
+                if (desktopActive && panel.wrapper.isConnected && panelIsOpen(panel)) {
+                  panel.measureRetried = true;
+                  layoutPanel(panel);
+                }
+              });
+            }
+            return;
+          }
+          if (!panel.measureWarned) {
+            panel.measureWarned = true;
+            console.warn("[desktop-panels] panel body measurement failed", panel.id);
+          }
+          return;
+        }
+        if (panel.measureFrame) cancelAnimationFrame(panel.measureFrame);
+        panel.measureFrame = 0;
+        panel.measureRetried = false;
+        panel.measureWarned = false;
+        panel.wrapper.dataset.codexPanelX = placement.x;
+        panel.wrapper.dataset.codexPanelY = placement.y;
+        panel.wrapper.style.setProperty("--codex-panel-body-width", `${Math.round(placement.width)}px`);
+        panel.wrapper.style.setProperty("--codex-panel-body-height", `${Math.round(placement.height)}px`);
+      };
+      const assertPanelManaged = (panel) => {
+        const { wrapper, header, body } = panel;
+        wrapper.dataset.codexDesktopPanel = "1";
+        header.dataset.codexPanelHeader = "1";
+        body.dataset.codexPanelBody = "1";
+        wrapper.dataset.codexPanelDragging = panel.drag?.active ? "1" : "0";
+        if (wrapper.dataset.moved !== "1") wrapper.dataset.moved = "1";
+      };
+      const syncPanel = (panel) => {
+        if (!desktopPanelMutationAllowed()) return;
+        assertPanelManaged(panel);
+        const defaults = getDefaultAnchors();
+        if (!applyAnchor(panel, panel.anchor || defaults[panel.index])) return;
+        applyPanelLayer(panel);
+        const open = panelIsOpen(panel);
+        panel.wrapper.dataset.codexPanelOpen = open ? "1" : "0";
+        panel.toggle.setAttribute("aria-expanded", open ? "true" : "false");
+        panel.toggle.textContent = open ? "收起" : "展开";
+        layoutPanel(panel);
+      };
+      const applyPanelLayer = (panel) => {
+        panel.wrapper.style.setProperty("--codex-panel-z", String(panel.zIndex));
+      };
+      const promotePanel = (panel) => {
+        if (!desktopActive) return;
+        desktopPanels.forEach((candidate) => {
+          candidate.zIndex = candidate === panel ? 36 : 30;
+          applyPanelLayer(candidate);
+        });
+      };
+      const preservePanelAudioUnlock = (panel) => {
+        const panelId = panel.id;
+        try {
+          const labAudio = window.labAudio;
+          if (!labAudio || labAudio.unlocked === true) return;
+          let result;
+          if (typeof labAudio.unlock === "function") result = labAudio.unlock();
+          else if (typeof labAudio.resume === "function") result = labAudio.resume();
+          else if (typeof labAudio.play === "function") result = labAudio.play("tap");
+          if (result && typeof result.catch === "function") {
+            result.catch((error) => {
+              console.warn("[desktop-panels] audio unlock failed for panel", panelId, error);
+            });
+          }
+        } catch (error) {
+          console.warn("[desktop-panels] audio unlock failed for panel", panelId, error);
+        }
+      };
+      const releasePanelPointer = (panel, pointerId) => {
+        try {
+          if (!panel.header.hasPointerCapture || panel.header.hasPointerCapture(pointerId)) {
+            panel.header.releasePointerCapture(pointerId);
+          }
+        } catch (error) {
+          console.warn("[desktop-panels] pointer release failed for panel", panel.id, error);
+        }
+      };
+      const cancelPanelDrag = (panel) => {
+        const drag = panel.drag;
+        if (!drag) {
+          if (desktopActive) setPanelDragging(panel, false);
+          return;
+        }
+        try {
+          releasePanelPointer(panel, drag.pointerId);
+        } finally {
+          panel.drag = null;
+          if (desktopActive) setPanelDragging(panel, false);
+        }
+      };
+      const bindPanelListener = (target, type, listener, options) => {
+        target.addEventListener(type, listener, options);
+        panelCleanupCallbacks.push(() => target.removeEventListener(type, listener, options));
+      };
+      const snapshotPanelToggleTransaction = (transaction, status) => transaction ? {
+        generation:transaction.generation,
+        sourceId:transaction.sourceId,
+        panelWasOpen:transaction.panelWasOpen,
+        peerWasOpen:transaction.peerWasOpen,
+        targets:{ ...transaction.targets },
+        applications:transaction.applications,
+        lastReason:transaction.lastReason,
+        status,
+      } : null;
+      const clearPanelToggleHandles = () => {
+        if (panelToggleFrame) cancelAnimationFrame(panelToggleFrame);
+        if (panelToggleTimer) clearTimeout(panelToggleTimer);
+        panelToggleFrame = 0;
+        panelToggleTimer = 0;
+      };
+      const cancelPanelToggleTransaction = (reason = "cancelled") => {
+        panelToggleGeneration += 1;
+        if (panelToggleTransaction) {
+          panelLastTransaction = snapshotPanelToggleTransaction(panelToggleTransaction, reason);
+        }
+        clearPanelToggleHandles();
+        panelToggleTransaction = null;
+        return panelToggleGeneration;
+      };
+      const applyPanelToggleTransaction = (generation, reason) => {
+        if (!desktopPanelMutationAllowed()) return false;
+        const transaction = panelToggleTransaction;
+        if (!transaction || transaction.generation !== generation || panelToggleGeneration !== generation) return false;
+        desktopPanels.forEach((candidate) => {
+          if (Object.prototype.hasOwnProperty.call(transaction.targets, candidate.id)) {
+            setPanelOpen(candidate, transaction.targets[candidate.id]);
+          }
+        });
+        desktopPanels.forEach(syncPanel);
+        transaction.applications += 1;
+        transaction.lastReason = reason;
+        return true;
+      };
+      const schedulePanelToggleTransaction = (generation, reason) => {
+        if (!desktopActive || !panelToggleTransaction || panelToggleTransaction.generation !== generation || panelToggleGeneration !== generation) return;
+        if (panelToggleFrame) return;
+        panelToggleFrame = requestAnimationFrame(() => {
+          panelToggleFrame = 0;
+          if (panelToggleGeneration !== generation || panelToggleTransaction?.generation !== generation) return;
+          applyPanelToggleTransaction(generation, reason);
+        });
+      };
+      const armPanelToggleTransaction = (generation) => {
+        panelToggleTimer = setTimeout(() => {
+          panelToggleTimer = 0;
+          if (panelToggleGeneration !== generation || panelToggleTransaction?.generation !== generation) return;
+          if (!applyPanelToggleTransaction(generation, "settle-expiry")) return;
+          panelLastTransaction = snapshotPanelToggleTransaction(
+            panelToggleTransaction,
+            panelToggleTransaction.commitStatus || "committed",
+          );
+          panelToggleTransaction = null;
+        }, panelToggleSettleMs);
+      };
+      const beginPanelToggleTransaction = (panel) => {
+        if (!desktopPanelMutationAllowed()) return null;
+        const previousTargets = panelToggleTransaction?.targets || null;
+        if (panelToggleTransaction) {
+          panelLastTransaction = snapshotPanelToggleTransaction(panelToggleTransaction, "superseded");
+        }
+        clearPanelToggleHandles();
+        const generation = ++panelToggleGeneration;
+        const peer = desktopPanels.find((candidate) => candidate !== panel) || null;
+        const panelWasOpen = previousTargets && Object.prototype.hasOwnProperty.call(previousTargets, panel.id)
+          ? previousTargets[panel.id]
+          : panelIsOpen(panel);
+        const peerWasOpen = peer && previousTargets && Object.prototype.hasOwnProperty.call(previousTargets, peer.id)
+          ? previousTargets[peer.id]
+          : peer ? panelIsOpen(peer) : false;
+        panelToggleTransaction = {
+          generation,
+          sourceId:panel.id,
+          panelWasOpen,
+          peerWasOpen,
+          targets:{
+            [panel.id]:!panelWasOpen,
+            ...(peer ? { [peer.id]:peerWasOpen } : {}),
+          },
+          applications:0,
+          lastReason:"captured",
+        };
+        armPanelToggleTransaction(generation);
+        return generation;
+      };
+      const beginPanelResetTransaction = () => {
+        if (!desktopPanelMutationAllowed()) return null;
+        if (panelToggleTransaction) {
+          panelLastTransaction = snapshotPanelToggleTransaction(panelToggleTransaction, "reset-requested");
+        }
+        clearPanelToggleHandles();
+        const generation = ++panelToggleGeneration;
+        const [panel, peer] = desktopPanels;
+        panelToggleTransaction = {
+          generation,
+          sourceId:"resetBtn",
+          panelWasOpen:panel ? panelIsOpen(panel) : false,
+          peerWasOpen:peer ? panelIsOpen(peer) : false,
+          targets:Object.fromEntries(desktopPanels.map((candidate) => [candidate.id, false])),
+          applications:0,
+          lastReason:"captured",
+          commitStatus:"reset-committed",
+        };
+        applyPanelToggleTransaction(generation, "reset-capture");
+        armPanelToggleTransaction(generation);
+        return generation;
+      };
+      const panelToggleDebugSnapshot = () => ({
+        generation:panelToggleGeneration,
+        settleMs:panelToggleSettleMs,
+        pending:Number(Boolean(panelToggleFrame)) + Number(Boolean(panelToggleTimer)),
+        active:desktopActive,
+        current:snapshotPanelToggleTransaction(panelToggleTransaction, "active"),
+        last:panelLastTransaction ? { ...panelLastTransaction, targets:{ ...panelLastTransaction.targets } } : null,
+      });
+      const bindPanelDrag = (panel) => {
+        const { wrapper, header, toggle } = panel;
+        const onWrapperPointerDown = (event) => {
+          if (!desktopActive) return;
+          if (toggle.contains(event.target)) wrapper.dataset.moved = "1";
+          promotePanel(panel);
+        };
+        const onWrapperClick = () => promotePanel(panel);
+        const onToggleClickCapture = () => {
+          if (!desktopActive) return;
+          beginPanelToggleTransaction(panel);
+        };
+        const onToggleClick = () => {
+          const generation = panelToggleTransaction?.generation;
+          if (!desktopActive || !generation || panelToggleTransaction.sourceId !== panel.id) return;
+          schedulePanelToggleTransaction(generation, "click-bubble");
+        };
+        const onHeaderPointerDown = (event) => {
+          if (!desktopActive || event.target.closest?.("button")) return;
+          if (event.button !== undefined && event.button !== 0) return;
+          preservePanelAudioUnlock(panel);
+          event.stopImmediatePropagation();
+          event.preventDefault();
+          const wrapperRect = wrapper.getBoundingClientRect();
+          panel.drag = {
+            pointerId:event.pointerId,
+            startX:event.clientX,
+            startY:event.clientY,
+            offsetX:event.clientX - wrapperRect.left,
+            offsetY:event.clientY - wrapperRect.top,
+            active:false,
+          };
+          promotePanel(panel);
+          try {
+            header.setPointerCapture(event.pointerId);
+          } catch (error) {
+            console.warn("[desktop-panels] pointer capture failed for panel", panel.id, error);
+            panel.drag = null;
+            setPanelDragging(panel, false);
+          }
+        };
+        const onHeaderPointerMove = (event) => {
+          const drag = panel.drag;
+          if (!drag || event.pointerId !== drag.pointerId) return;
+          event.stopImmediatePropagation();
+          if (!drag.active && Math.hypot(event.clientX - drag.startX, event.clientY - drag.startY) < 4) return;
+          drag.active = true;
+          setPanelDragging(panel, true);
+          const stageRect = stage.getBoundingClientRect();
+          if (!applyAnchor(panel, {
+            x:event.clientX - stageRect.left - drag.offsetX,
+            y:event.clientY - stageRect.top - drag.offsetY,
+          })) return;
+          layoutPanel(panel);
+          event.preventDefault();
+        };
+        const finishDrag = (event) => {
+          const drag = panel.drag;
+          if (!drag || event.pointerId !== drag.pointerId) return;
+          event.stopImmediatePropagation();
+          try {
+            releasePanelPointer(panel, event.pointerId);
+          } finally {
+            panel.drag = null;
+            if (desktopActive) {
+              setPanelDragging(panel, false);
+              layoutPanel(panel);
+            }
+          }
+        };
+        const onLostPointerCapture = (event) => {
+          if (!panel.drag || event.pointerId !== panel.drag.pointerId) return;
+          panel.drag = null;
+          if (desktopActive) setPanelDragging(panel, false);
+        };
+        bindPanelListener(wrapper, "pointerdown", onWrapperPointerDown, true);
+        bindPanelListener(wrapper, "click", onWrapperClick, true);
+        bindPanelListener(toggle, "click", onToggleClickCapture, true);
+        bindPanelListener(toggle, "click", onToggleClick);
+        bindPanelListener(header, "pointerdown", onHeaderPointerDown, true);
+        bindPanelListener(header, "pointermove", onHeaderPointerMove, true);
+        bindPanelListener(header, "pointerup", finishDrag, true);
+        bindPanelListener(header, "pointercancel", finishDrag, true);
+        bindPanelListener(header, "lostpointercapture", onLostPointerCapture, true);
+      };
+      const cancelPanelFrames = (panel) => {
+        if (panel.measureFrame) cancelAnimationFrame(panel.measureFrame);
+        panel.measureFrame = 0;
+        panel.measureRetried = false;
+        panel.measureWarned = false;
+      };
+      const resetDesktopPanelLayout = () => {
+        if (!desktopPanelMutationAllowed()) return;
+        const anchors = getDefaultAnchors();
+        desktopPanels.forEach((panel, index) => {
+          cancelPanelDrag(panel);
+          cancelPanelFrames(panel);
+          panel.zIndex = index === 0 ? 36 : 30;
+          if (!applyAnchor(panel, anchors[index])) return;
+          applyPanelLayer(panel);
+        });
+      };
+      const resetDesktopPanels = (cancelTransaction = true) => {
+        if (!desktopActive) return;
+        if (cancelTransaction) cancelPanelToggleTransaction("reset");
+        resetDesktopPanelLayout();
+        desktopPanels.forEach((panel) => {
+          setPanelOpen(panel, false);
+          syncPanel(panel);
+        });
+      };
+      const rememberPanelMoved = (panel) => {
+        panel.originalMoved = {
+          present:panel.wrapper.hasAttribute("data-moved"),
+          value:panel.wrapper.getAttribute("data-moved"),
+        };
+      };
+      const activateDesktopPanels = () => {
+        desktopActive = true;
+        desktopPanels.forEach((panel) => {
+          rememberPanelMoved(panel);
+          const { wrapper, header, body } = panel;
+          wrapper.dataset.codexDesktopPanel = "1";
+          header.dataset.codexPanelHeader = "1";
+          body.dataset.codexPanelBody = "1";
+          wrapper.dataset.codexPanelOpen = panelIsOpen(panel) ? "1" : "0";
+          wrapper.dataset.codexPanelDragging = "0";
+          wrapper.dataset.moved = "1";
+        });
+        if (!desktopInitialized) {
+          desktopInitialized = true;
+          resetDesktopPanels();
+          return;
+        }
+        const defaults = getDefaultAnchors();
+        desktopPanels.forEach((panel, index) => {
+          if (!applyAnchor(panel, panel.anchor || defaults[index])) return;
+          applyPanelLayer(panel);
+          syncPanel(panel);
+        });
+      };
+      const deactivateDesktopPanels = () => {
+        if (!desktopActive) return;
+        cancelPanelToggleTransaction("deactivate");
+        desktopPanels.forEach((panel) => {
+          cancelPanelDrag(panel);
+          cancelPanelFrames(panel);
+          const { wrapper, header, body, originalMoved } = panel;
+          delete wrapper.dataset.codexDesktopPanel;
+          delete header.dataset.codexPanelHeader;
+          delete body.dataset.codexPanelBody;
+          delete wrapper.dataset.codexPanelOpen;
+          delete wrapper.dataset.codexPanelDragging;
+          delete wrapper.dataset.codexPanelX;
+          delete wrapper.dataset.codexPanelY;
+          wrapper.style.removeProperty("--codex-panel-body-width");
+          wrapper.style.removeProperty("--codex-panel-body-height");
+          wrapper.style.removeProperty("--codex-panel-left");
+          wrapper.style.removeProperty("--codex-panel-top");
+          wrapper.style.removeProperty("--codex-panel-z");
+          if (originalMoved.present) wrapper.setAttribute("data-moved", originalMoved.value ?? "");
+          else wrapper.removeAttribute("data-moved");
+        });
+        desktopActive = false;
+      };
+      const syncDesktopPanelMode = () => {
+        const { width } = getStageSize();
+        if (!width) return;
+        if (width <= desktopBreakpoint) {
+          deactivateDesktopPanels();
+          return;
+        }
+        if (!desktopActive) {
+          activateDesktopPanels();
+          return;
+        }
+        desktopPanels.forEach((panel) => {
+          if (!applyAnchor(panel, panel.anchor)) return;
+          applyPanelLayer(panel);
+          syncPanel(panel);
+        });
+      };
+      const queuePanelSync = (records = []) => {
+        if (!desktopPanelMutationAllowed()) return;
+        const transaction = panelToggleTransaction;
+        const panelClassChanged = records.some((record) => record.type === "attributes" && record.attributeName === "class");
+        if (transaction && panelClassChanged) {
+          schedulePanelToggleTransaction(transaction.generation, "class-mutation");
+          return;
+        }
+        if (panelMutationFrame) return;
+        const generation = panelToggleGeneration;
+        panelMutationFrame = requestAnimationFrame(() => {
+          panelMutationFrame = 0;
+          if (!desktopPanelMutationAllowed() || generation !== panelToggleGeneration) return;
+          desktopPanels.forEach(syncPanel);
+        });
+      };
+      const schedulePanelResize = () => {
+        clearTimeout(panelResizeTimer);
+        panelResizeTimer = setTimeout(syncDesktopPanelMode, 120);
+      };
+      const isResetIntent = (button) => button.textContent.includes("重置");
+      const managedPanelNodesConnected = () => stage?.isConnected && desktopPanels.every((panel) =>
+        [panel.wrapper, panel.header, panel.body, panel.toggle].every((node) => node.isConnected));
+      const teardownDesktopPanels = () => {
+        cancelPanelToggleTransaction("disconnect");
+        clearTimeout(panelResizeTimer);
+        panelResizeTimer = 0;
+        if (panelMutationFrame) cancelAnimationFrame(panelMutationFrame);
+        panelMutationFrame = 0;
+        if (desktopActive) deactivateDesktopPanels();
+        else desktopPanels.forEach((panel) => {
+          cancelPanelDrag(panel);
+          cancelPanelFrames(panel);
+        });
+        if (mutationObserver) mutationObserver.disconnect();
+        if (positionedParentObserver) positionedParentObserver.disconnect();
+        if (resizeObserver) resizeObserver.disconnect();
+        if (lifecycleObserver) lifecycleObserver.disconnect();
+        mutationObserver = null;
+        positionedParentObserver = null;
+        resizeObserver = null;
+        lifecycleObserver = null;
+        panelCleanupCallbacks.splice(0).reverse().forEach((cleanup) => cleanup());
+        desktopPanels = [];
+      };
+      const installDesktopPanels = () => {
+        if (panelCoordinatorInstalled) return;
+        panelCoordinatorInstalled = true;
+        const resolved = resolveDesktopPanels();
+        if (!resolved) return;
+        desktopPanels = resolved;
+        desktopPanels.forEach(bindPanelDrag);
+        mutationObserver = new MutationObserver(queuePanelSync);
+        desktopPanels.forEach((panel) => {
+          mutationObserver.observe(panel.wrapper, {
+            attributes:true,
+            attributeFilter:["class", "data-moved"],
+          });
+          mutationObserver.observe(panel.body, {
+            attributes:true,
+            attributeFilter:["class"],
+          });
+        });
+        const positionedParents = [...new Set(desktopPanels.map((panel) => panel.wrapper.offsetParent))]
+          .filter((parent) => parent && parent !== stage);
+        if (positionedParents.length) {
+          positionedParentObserver = new MutationObserver(schedulePanelResize);
+          positionedParents.forEach((parent) => positionedParentObserver.observe(parent, {
+            attributes:true,
+            attributeFilter:["class", "style"],
+          }));
+        }
+        bindPanelListener(window, "resize", schedulePanelResize);
+        if ("ResizeObserver" in window) {
+          resizeObserver = new ResizeObserver(schedulePanelResize);
+          resizeObserver.observe(stage);
+          positionedParents.forEach((parent) => resizeObserver.observe(parent));
+        }
+        lifecycleObserver = new MutationObserver(() => {
+          if (!managedPanelNodesConnected()) teardownDesktopPanels();
+        });
+        lifecycleObserver.observe(document.documentElement, { childList:true, subtree:true });
+        const resetButtons = document.querySelectorAll("#resetBtn");
+        if (resetButtons.length === 1) {
+          const resetButton = document.getElementById("resetBtn");
+          const onResetClick = () => {
+            if (!isResetIntent(resetButton)) return;
+            resetDesktopPanelLayout();
+            beginPanelResetTransaction();
+          };
+          bindPanelListener(resetButton, "click", onResetClick, true);
+        } else {
+          console.warn("[desktop-panels] expected one reset button", "resetBtn");
+        }
+        const panelCoordinatorApi = { version:panelStandardVersion };
+        if (window.__CODEX_PHYSICS_PANEL_TEST__ === true) panelCoordinatorApi.getTransactionState = panelToggleDebugSnapshot;
+        window.__codexDesktopPanels = Object.freeze(panelCoordinatorApi);
+        syncDesktopPanelMode();
+      };
+      const isolateThemePointer = (event) => {
+        if (button.contains(event.target)) event.stopPropagation();
+      };
+      window.addEventListener("pointerdown", isolateThemePointer, true);
+      window.addEventListener("mousedown", isolateThemePointer, true);
+      window.addEventListener("touchstart", isolateThemePointer, { capture:true, passive:true });
+      window.addEventListener("click", (event) => {
+        if (!button.contains(event.target)) return;
+        event.stopPropagation();
+        applyTheme(root.dataset.theme === "light" ? "dark" : "light", true);
+      }, true);
+      window.addEventListener("storage", (event) => {
+        if (event.key === themeKey) applyTheme(event.newValue, false);
+      });
+      applyTheme(root.dataset.theme, false);
+      installDesktopPanels();
+    })();
+  </script>
+<script type="application/json" data-middle-task-config>{"liveHint": true, "recordLabel": "保存本次观察", "analysisLabel": "比较观察记录", "steps": [{"title": "先充电，再观察电流波形", "hint": "点或拖刀闸到充电端。电容充足后扳向振荡端，观察电流先负后正，等波形采满再保存。"}, {"title": "增大等效内阻，比较衰减", "hint": "选 18 Ω，保留 100 μF。重复充电和振荡，观察相邻同向电流波峰的变化。"}, {"title": "只改电容，再测振荡周期", "hint": "恢复 4 Ω。把电容换成 220 μF，使用同一电源和线圈，充电再振荡，保存测得周期。"}, {"title": "比较三次振荡观察", "hint": "比较阻尼对幅度衰减的影响，再用两组 4 Ω 记录检查电容对周期的影响。"}]}</script>
+<style data-middle-task-controls="v1">
+html[data-middle-task-controls] #taskCard #taskEntryActions,
+html[data-middle-task-controls] #taskCard #taskHint,
+html[data-middle-task-controls] #taskCard :is([data-task-source-hidden],[data-task-redundant],[data-task-empty]),
+html[data-middle-task-controls] #stage :is(#experimentTab,#mobileControlTab,[data-sheet="controls"],[data-codex-mobile-tab="control"]),
+html[data-middle-task-controls] [data-task-feedback-hidden],
+html[data-middle-task-controls] :is([data-task-observations],[data-task-evidence]) :is([data-step-hidden],[data-task-empty],[hidden]),
+html[data-middle-task-controls] :is([data-task-observations][hidden],[data-task-evidence][data-task-empty],[data-task-evidence][hidden]),
+html[data-middle-task-controls] #taskCard :is([data-step-hidden],[hidden]) {display:none!important}
+
+[data-task-observations] {
+  display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;
+  box-sizing:border-box;inline-size:100%;max-width:100%;margin-block-start:6px;padding:8px 10px;
+  border:1px solid #435263;border-radius:10px;background:#111c27;color:#eaf2ff;
+}
+[data-theme="light"] [data-task-observations] {background:#f5f8fc;color:#25374d;border-color:#ccd7e4}
+[data-task-observations] > * {min-width:0;max-width:100%;margin:0!important}
+[data-task-observations] :is(button,select,input:not([type="range"])) {
+  min-height:44px;max-width:100%;box-sizing:border-box;
+}
+[data-task-observations] :is(.status-grid,.live-grid,.readout-grid,.read-grid,.meter-row,.measure-card,.readout) {
+  display:flex;flex-wrap:wrap;gap:5px 8px;
+}
+[data-task-observations] :is(.field,.row,.freeControls) {max-width:100%}
+[data-task-observations] #controlFields {display:flex;flex-wrap:wrap;align-items:center;gap:6px 14px}
+[data-task-observations] #controlFields .field {
+  display:flex;flex-wrap:wrap;align-items:center;gap:6px;
+  margin:0;padding:0;border:0;background:none;
+}
+[data-task-observations] #controlFields .field .name {margin:0}
+[data-task-observations] #controlFields .field:has(select) .name > [id^="pill_"] {display:none}
+[data-task-observations] #controlFields .field :is(input,select) {width:auto;max-width:100%}
+[data-task-observations] #controlFields .field input[type="range"] + * {white-space:nowrap}
+[data-task-observations] [data-task-chart] {flex:1 1 100%;min-width:0;max-width:100%}
+[data-task-observations] [data-task-chart] canvas {display:block;width:100%;max-width:100%}
+#stage [data-task-evidence] {min-width:0;max-width:100%;box-sizing:border-box;overflow-wrap:anywhere}
+#stage [data-task-result][data-task-evidence] {grid-column:1 / -1}
+
+html[data-middle-task-controls] body #app#app #taskCard[data-task-layout] {
+  position:relative;
+  grid-template-columns:auto minmax(0,1fr) auto!important;
+  align-items:center;
+  column-gap:clamp(6px,1.5vw,16px)!important;
+  row-gap:6px!important;
+}
+#taskCard[data-task-layout]:has(> [data-task-pop]:not([hidden])) {z-index:80}
+#taskCard[data-task-layout]:has(> [data-task-pop]:not([hidden])) > [data-task-actions] {z-index:0!important}
+html[data-middle-task-controls] #taskCard[data-task-free] {
+  --task-reference-text:#aeb7c4;
+  --task-reference-dot:#737d8b;
+  --task-reference-dot-edge:#54606f;
+  opacity:1!important;filter:none!important;pointer-events:auto!important;
+}
+html[data-theme="light"][data-middle-task-controls] #taskCard[data-task-free] {
+  --task-reference-text:#586374;
+  --task-reference-dot:#818b99;
+  --task-reference-dot-edge:#aab0bb;
+}
+html[data-middle-task-controls] #taskCard[data-task-free]
+  :is(#taskStep,#stepNo,#taskText,#taskTitle,[data-task-summary]),
+html[data-middle-task-controls] #taskCard[data-task-free]
+  :is(#taskText,#taskTitle,[data-task-summary]) :where(*) {
+  color:var(--task-reference-text)!important;
+}
+html[data-middle-task-controls] #taskCard[data-task-free]
+  :is(#dots,#progress,#progressDots,.progress-dots,.dots) > * {
+  background:var(--task-reference-dot)!important;
+  border-color:var(--task-reference-dot-edge)!important;
+  outline-color:var(--task-reference-dot-edge)!important;
+  box-shadow:none!important;animation:none!important;transition:none!important;
+}
+html[data-middle-task-controls] body #app #stage#stage [data-task-chart]:not([data-task-empty],[hidden]) {display:block!important;min-width:0;max-width:100%}
+html[data-middle-task-controls] #stage [data-task-chart] canvas {max-width:100%}
+#taskCard[data-task-layout] > [data-task-heading] {grid-column:2;grid-row:1}
+#taskCard[data-task-layout] > :is(#dots,#progress,#progressDots,.progress-dots) {grid-column:3;grid-row:1;justify-self:end}
+#taskCard [data-task-tools] {grid-column:3;grid-row:2;display:flex;gap:5px;align-items:center;justify-self:end;align-self:start}
+#taskCard [data-task-summary] {font-weight:700}
+#taskCard [data-task-tools] > button {
+  position:static!important;inset:auto!important;transform:none!important;
+  display:grid!important;place-items:center;box-sizing:border-box;
+  width:44px!important;height:44px!important;min-width:44px!important;min-height:44px!important;
+  margin:0!important;padding:0!important;font-size:19px!important;
+  border:1px solid color-mix(in srgb,currentColor 30%,transparent)!important;
+  border-radius:9px!important;background:transparent!important;
+}
+#taskCard [data-task-tools] > [data-hint-attention] {
+  color:#17120a!important;background:#ffd269!important;
+  border-color:#ffd269!important;box-shadow:0 0 0 2px #ad6f1d;
+}
+#taskCard [data-task-tools] > [data-hint-pulse] {animation:middle-task-hint-pulse 620ms ease-out 3!important}
+@keyframes middle-task-hint-pulse {
+  0%,100% {box-shadow:0 0 0 2px #ad6f1d}
+  50% {box-shadow:0 0 0 5px #ffc85a,0 0 15px #ffb02e}
+}
+@media(prefers-reduced-motion:reduce) {
+  #taskCard [data-task-tools] > [data-hint-pulse] {animation:none!important}
+}
+#taskCard [data-task-pop] {
+  position:absolute;grid-area:2 / 1 / 3 / 3;
+  inset-block-start:0;inset-inline-end:0;z-index:80;box-sizing:border-box;
+  inline-size:max-content;max-inline-size:min(100%,36em);
+  max-block-size:min(40vh,18em);overflow:auto;overscroll-behavior:contain;
+  padding:8px 11px;border:1px solid #b68731;border-radius:8px;
+  background:#30281a;color:#fff4db;line-height:1.5;overflow-wrap:anywhere;
+  box-shadow:0 8px 22px rgb(0 0 0 / .28);
+}
+:root[data-theme="light"] #taskCard [data-task-pop] {background:#fff7e2;color:#332511}
+#taskCard [data-task-announcement] {
+  position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap;
+}
+#taskCard [data-task-actions] {
+  grid-area:2 / 1 / 3 / 3;position:static!important;inset:auto!important;transform:none!important;
+  width:100%!important;min-width:0!important;max-width:none!important;height:auto!important;
+  opacity:1!important;pointer-events:auto!important;display:block!important;
+  margin:0!important;padding:0!important;overflow:visible!important;
+  background:transparent!important;border:0!important;box-shadow:none!important;backdrop-filter:none!important;
+}
+#taskCard [data-task-actions] [data-task-panel-header],
+#taskCard [data-task-actions] .sheet-close {display:none!important}
+#taskCard [data-task-actions] [data-task-panel-body] {
+  position:static!important;inset:auto!important;transform:none!important;
+  width:100%!important;min-width:0!important;max-width:none!important;
+  height:auto!important;max-height:none!important;overflow:visible!important;
+  opacity:1!important;pointer-events:auto!important;display:flex!important;
+  flex-wrap:wrap;align-items:flex-start;justify-content:flex-start;gap:6px 10px;
+  margin:0!important;padding:0!important;
+  background:transparent!important;border:0!important;box-shadow:none!important;backdrop-filter:none!important;
+}
+#taskCard [data-task-panel-body] > * {min-width:0;max-width:100%}
+#taskCard [data-task-panel-body] > :is([data-task-group],button) {order:-1}
+#taskCard [data-task-panel-body] > [data-task-group]:not([data-task-empty],[data-step-hidden],[hidden]) {
+  display:flex!important;align-items:center;justify-content:flex-start;flex-wrap:wrap;gap:6px;
+  flex:0 1 auto;width:auto!important;margin:0!important;padding:0!important;
+}
+#taskCard [data-task-panel-body] :is(button,select,input:not([type="range"])) {
+  min-height:44px;max-width:100%;box-sizing:border-box;
+}
+#taskCard [data-task-panel-body] button {
+  width:auto!important;flex:0 1 auto!important;white-space:normal;line-height:1.25;
+}
+#taskCard [data-task-panel-body] > [data-task-result] {
+  flex:0 0 100%;max-width:100%;box-sizing:border-box;margin:0!important;
+  padding:5px 0 5px 10px!important;line-height:1.5;overflow-wrap:anywhere;
+  background:transparent!important;border:0!important;border-radius:0!important;
+  border-inline-start:2px solid color-mix(in srgb,currentColor 36%,transparent)!important;
+}
+[data-task-demo-pointer]:not([hidden]) {
+  position:fixed;z-index:90;pointer-events:none;transform:translate(-50%,-50%);
+  width:18px;height:18px;border:2px solid #7bf8f1;border-radius:50%;
+  background:#11303a80;box-shadow:0 0 0 3px #091c2bb0,0 0 8px #64e8de;
+}
+@media(max-width:720px) {
+  html[data-middle-task-controls] body #app #stage#stage:has(:is(#dataTab,#mobileDataTab,[data-sheet="data"]))
+    :is(#dataToggleBtn,[data-drawer="dataDrawer"]) {display:none!important}
+  html[data-middle-task-controls] body #app #stage#stage .mobile-tabs {grid-template-columns:minmax(0,1fr)!important}
+  html[data-middle-task-controls] body #app#app #taskCard[data-task-layout] {
+    grid-template-columns:minmax(0,1fr) auto!important;row-gap:4px!important;
+  }
+  html[data-middle-task-controls] #app#app #taskCard[data-task-layout] > [data-task-heading] {
+    grid-column:1!important;grid-row:1!important;align-self:end;
+  }
+  html[data-middle-task-controls] #app#app #taskCard[data-task-layout] > :is(#dots,#progress,#progressDots,.progress-dots,.dots) {
+    grid-column:1!important;grid-row:2!important;justify-self:start!important;align-self:start!important;
+    width:max-content;max-width:100%;justify-content:flex-start!important;
+  }
+  #taskCard [data-task-tools] {grid-column:2;grid-row:1/3;align-self:center}
+  #taskCard [data-task-actions] {grid-area:3 / 1 / 4 / -1}
+  #taskCard [data-task-pop] {grid-area:1 / 1 / 3 / 2}
+}
+</style>
+<script data-middle-task-controls="v1">
+(() => {
+  'use strict';
+  const config = JSON.parse(document.querySelector('[data-middle-task-config]').textContent);
+  const find = (selector, root = document) => root.querySelector(selector);
+  const clean = value => (value || '').replace(/\s+/g, ' ').trim();
+
+  function placeObservations(stage, elements, after = false) {
+    if (!elements.length) return null;
+    const strip = document.createElement('section');
+    strip.setAttribute('data-task-observations', '');
+    strip.setAttribute('aria-label', '实验区器材与实时观测');
+    for (const element of elements) {
+      if (element.querySelector('canvas')) element.setAttribute('data-task-chart', '');
+      strip.append(element);
+    }
+    stage[after ? 'after' : 'before'](strip);
+    return strip;
+  }
+
+  function showDataPanel(stage, dataBody) {
+    if (dataBody.getClientRects().length) return;
+    const toggles = stage.querySelectorAll(
+      '#dataTab,#mobileDataTab,[data-sheet="data"],#dataToggleBtn,[data-drawer="dataDrawer"]'
+    );
+    const toggle = [...toggles].find(element => element.getClientRects().length &&
+      getComputedStyle(element).visibility !== 'hidden');
+    toggle?.click();
+  }
+
+  function mount() {
+    const card = find('#taskCard,.task-card');
+    const stage = find('#stage');
+    const panel = find('#controlDock,#controlDrawer');
+    const number = card && find('#taskStep,#stepNo', card);
+    const title = card && find('#taskText,#taskTitle', card);
+    if (!card || !stage || !panel || !number || !title || card.hasAttribute('data-task-layout')) return;
+
+    const nativeHint = find('#taskHint', card);
+    const mode = find('#modeTag,#modeChip');
+    const status = find('#statusTag,#stateTag,#statusChip,#stateChip');
+    const dots = find('#dots,#progress,#progressDots,.progress-dots', card);
+    const toast = find('#toast');
+    const lamp = find('#hintLamp,#hintLampBtn,#helpBtn,.hint-lamp', stage) || document.createElement('button');
+    const data = find('#dataDock,#dataDrawer');
+    const oldPop = find('#hintPop,#hintPopup,.hint-pop', stage);
+    const audio = find('#audioToggle', stage);
+    const body = find('[data-codex-panel-body],.dock-body,.drawer-body,.dockBody,.panelBody,#controlBody,#panelBody', panel);
+    const header = find('[data-codex-panel-header],.dock-header,.dock-head,.drawer-head,.drawer-header,.dockHead,.panelHead', panel);
+    if (!body || !header) return;
+    const dataBody = data && find('[data-codex-panel-body],.dock-body,.drawer-body,.dockBody,.panelBody,.resultsBody,.data-scroll', data);
+    const results = dataBody && config.results?.length ? [...panel.querySelectorAll(config.results.join(','))] : [];
+    const hintSources = (config.hintSources || []).flatMap(source => {
+      const element = find(source.selector);
+      if (!element) return [];
+      if (source.hide !== false) element.setAttribute('data-task-feedback-hidden', '');
+      return [{...source, element}];
+    });
+    const selectPanel = selectors => selectors?.length ? [...panel.querySelectorAll(selectors.join(','))] : [];
+    const observations = [
+      placeObservations(stage, selectPanel(config.stage)),
+      placeObservations(stage, selectPanel(config.stageAfter), true),
+    ].filter(Boolean);
+    const controlRoots = [panel, ...observations];
+    const selectControls = selector => controlRoots.flatMap(root => [...root.querySelectorAll(selector)]);
+    if (dataBody) {
+      for (const selector of config.data || []) {
+        const evidence = find(selector);
+        if (!evidence || dataBody.contains(evidence)) continue;
+        if (evidence.querySelector('canvas')) evidence.setAttribute('data-task-chart', '');
+        dataBody.append(evidence);
+      }
+      for (const result of results) {
+        result.setAttribute('data-task-evidence', '');
+        result.setAttribute('data-task-result', '');
+        dataBody.prepend(result);
+      }
+      const recordCharts = (config.recordCharts || []).map(selector => find(selector, dataBody)).filter(Boolean);
+      for (const chart of recordCharts) chart.setAttribute('data-task-evidence', '');
+      const records = find('#recordBody', dataBody);
+      if (records && recordCharts.length) {
+        const syncCharts = () => {
+          const hasData = [...records.rows].some(row => row.cells.length > 1);
+          for (const chart of recordCharts) chart.toggleAttribute('data-task-empty', !hasData);
+        };
+        new MutationObserver(syncCharts).observe(records, {childList:true, subtree:true});
+        syncCharts();
+      }
+    }
+    if (typeof scheduleChart === 'function') {
+      const charts = [...observations, dataBody].filter(Boolean)
+        .flatMap(container => [...container.querySelectorAll('[data-task-chart]')]);
+      if (charts.length) {
+        const resize = new ResizeObserver(entries => {
+          if (entries.some(entry => entry.contentRect.width > 0)) scheduleChart();
+        });
+        for (const chart of charts) resize.observe(chart);
+      }
+    }
+    const nativeAction = find('#taskActionBtn', card)?.closest('.task-actions');
+    if (nativeAction) body.prepend(nativeAction);
+    const groups = body.querySelectorAll(
+      ':scope > :is(.task-actions,.controls,.buttons,.btn-row,.btnRow,.matRow,.control-row,.actions,.action-grid,.miniBtns,.quizRow,.load-controls,.panel-actions,.sampleRow,.liquidBtns,.board-tabs)'
+    );
+    const resultSelector = ':scope > :is(.analysis,.analysisBox,.analysis-box,.codex-final-analysis)';
+    const placeholder = /^(?:(?:分析|结论)[：:]\s*)?(?:暂无(?:[。！.]|$)|待完成|完成[^。]*后[，,]?\s*(?:在这里|这里|分析|比较|生成|点击)|请按关卡完成|拉动粗绳，记录筒面温度变化后分析|新增了测量点[。！.])/;
+    const guidance = /^(?:(?:分析|结论)[：:]\s*)?(?:自由模式不推进|自由切换|用画面上方|请|先|至少)/;
+    for (const group of groups) group.setAttribute('data-task-group', '');
+
+    const tools = document.createElement('div');
+    tools.setAttribute('data-task-tools', '');
+    const pop = document.createElement('div');
+    pop.id = 'currentTaskHint';
+    pop.setAttribute('data-task-pop', '');
+    pop.hidden = true;
+    const announcement = document.createElement('span');
+    announcement.setAttribute('data-task-announcement', '');
+    announcement.setAttribute('role', 'status');
+    const summary = document.createElement('div');
+    summary.setAttribute('data-task-summary', '');
+    summary.hidden = true;
+    title.after(summary);
+    if (title.parentElement === card) {
+      title.setAttribute('data-task-heading', '');
+      summary.setAttribute('data-task-heading', '');
+    } else if (title.parentElement.parentElement === card) {
+      title.parentElement.setAttribute('data-task-heading', '');
+    }
+
+    lamp.id ||= 'hintLamp';
+    lamp.type = 'button';
+    if (!clean(lamp.textContent) && !lamp.querySelector('svg')) lamp.textContent = '💡';
+    lamp.setAttribute('aria-controls', pop.id);
+    tools.append(lamp);
+    if (audio) tools.append(audio);
+    card.append(tools, pop, announcement, panel);
+    panel.setAttribute('data-task-actions', '');
+    panel.setAttribute('aria-label', '当前操作');
+    header.setAttribute('data-task-panel-header', '');
+    body.setAttribute('data-task-panel-body', '');
+    oldPop?.setAttribute('data-task-feedback-hidden', '');
+    card.setAttribute('data-task-layout', '');
+    document.documentElement.setAttribute('data-middle-task-controls', 'v1');
+
+    let hint = '';
+    let context = '';
+    let warning = '';
+    let scheduled = false;
+    let warned = false;
+    let toastChanged = false;
+
+    function expand(open) {
+      pop.hidden = !open;
+      lamp.setAttribute('aria-expanded', String(open));
+      lamp.setAttribute('aria-label', open ? '收起操作提示' : '查看操作提示');
+      if (open) lamp.removeAttribute('data-hint-attention');
+    }
+
+    function showHint() {
+      const text = warning || hint;
+      if (pop.textContent !== text) pop.textContent = text;
+    }
+
+    function indicateWarning(text) {
+      warning = text;
+      lamp.setAttribute('data-hint-attention', '');
+      lamp.removeAttribute('data-hint-pulse');
+      void lamp.offsetWidth;
+      lamp.setAttribute('data-hint-pulse', '');
+      announcement.textContent = '';
+      announcement.textContent = warning;
+    }
+
+    function ready(condition) {
+      if (!condition) return false;
+      const live = window.state || window.labState;
+      if (Number.isInteger(condition.test)) return window.__labTaskMatches?.(condition.test) === true;
+      if (condition.state) {
+        const value = condition.state.split('.').reduce((value, key) => value?.[key], live);
+        return value === (condition.value ?? condition.equals ?? true);
+      }
+      if (condition.status) return clean(status?.textContent).includes(condition.status);
+      if (condition.matches) {
+        const element = find(condition.matches);
+        return Boolean(element?.getClientRects().length);
+      }
+      return false;
+    }
+
+    function sync() {
+      scheduled = false;
+      const modeText = clean(mode?.textContent);
+      const step = Number(clean(number.textContent).match(/(\d+)\s*\/\s*\d+/)?.[1]);
+      const free = /自由/.test(modeText) || window.state?.freeMode === true;
+      card.toggleAttribute('data-task-free', free);
+      const completed = clean(status?.textContent).includes('已完成') || /已通关/.test(modeText) || window.state?.completed === true;
+      const matchingStep = config.steps[step - 1];
+      const current = free ? null : matchingStep;
+      const concise = current || (free && clean(title.textContent).length > 26 ? matchingStep : null);
+      summary.hidden = !concise;
+      title.toggleAttribute('data-task-source-hidden', Boolean(concise));
+      if (concise && summary.textContent !== concise.title) summary.textContent = concise.title;
+      const provided = clean(window.__labCurrentTaskHint?.());
+      const phases = free ? config.freeHint : current?.when;
+      const baseHint = phases?.find(item => ready(item))?.hint
+        || provided || (config.liveHint ? clean(oldPop?.textContent) : '')
+        || current?.hint || clean(nativeHint?.textContent) || clean(oldPop?.textContent)
+        || '操作实验台上的器材，观察现象；使用任务卡中的按钮记录。';
+      const extraHints = hintSources
+        .filter(source => source.free == null || source.free === free)
+        .filter(source => !source.when || source.element.matches(source.when))
+        .map(source => clean(source.element.textContent))
+        .filter(text => text && !baseHint.includes(text));
+      const nextHint = [baseHint, ...new Set(extraHints)].join(' ');
+      const nextContext = [step, free, completed, clean(status?.textContent), nextHint].join('|');
+      if (nextContext !== context) {
+        if (context && !warned) {
+          warning = '';
+          lamp.removeAttribute('data-hint-attention');
+        }
+        context = nextContext;
+      }
+      hint = nextHint;
+      for (const control of config.controls || []) {
+        if (control.variants) {
+          for (const button of selectControls(control.selector)) {
+            const steps = control.variants[button.dataset.key];
+            if (steps) button.toggleAttribute('data-step-hidden', !free && step > 0 && !steps.includes(step));
+          }
+        }
+        const elements = control.id ? [document.getElementById(control.id)].filter(Boolean)
+          : selectControls(control.selector);
+        for (const element of elements) {
+          const wrapper = control.wrapper ? element.closest(control.wrapper) : element;
+          const visible = free ? control.free !== false : !step || control.steps.includes(step);
+          wrapper?.toggleAttribute('data-step-hidden', !visible);
+        }
+      }
+      if (config.hide?.length) {
+        const selector = config.hide.join(',');
+        for (const element of panel.querySelectorAll(selector + ',[data-task-redundant]')) {
+          element.toggleAttribute('data-task-redundant', element.matches(selector));
+        }
+      }
+      for (const group of groups) {
+        const hasContent = [...group.querySelectorAll('button,input,select,textarea,[role="status"]:not(:empty)')].some(element =>
+          !element.closest('[hidden],[data-step-hidden],[data-task-redundant]') &&
+          getComputedStyle(element).display !== 'none'
+        );
+        group.toggleAttribute('data-task-empty', !hasContent || group.style.display === 'none');
+      }
+      for (const strip of observations) {
+        strip.toggleAttribute('hidden', ![...strip.children].some(element => {
+          if (element.matches('[hidden],[data-step-hidden]') || getComputedStyle(element).display === 'none') return false;
+          const controls = [...element.querySelectorAll('button,input,select,textarea')];
+          return !controls.length || controls.some(control =>
+            !control.closest('[data-step-hidden],[hidden]:not([data-task-observations])') &&
+            getComputedStyle(control).display !== 'none');
+        }));
+      }
+      for (const result of [...body.querySelectorAll(resultSelector), ...results]) {
+        const text = clean(result.textContent);
+        result.setAttribute('data-task-result', '');
+        const pending = !result.matches('.ok,.danger') &&
+          (placeholder.test(text) || result.matches('.is-empty,.codex-placeholder-hidden') ||
+            (results.includes(result) && guidance.test(text)));
+        result.toggleAttribute('data-task-empty', !text || pending);
+      }
+      if (toastChanged) {
+        toastChanged = false;
+        const message = clean(toast?.textContent);
+        const isWarning = toast?.classList.contains('error') ||
+          /^(?:请|先|还需|需先|必须|再核对一次|不能|未对准|不正确|错误|无效|继续缓慢下拉|这两个接线柱已经连接|该状态已经记录|这组已记录|当前步骤.*(?:缺|先|未|应))/.test(message);
+        if (toast?.classList.contains('show')) warned ||= isWarning;
+        toast?.toggleAttribute('data-task-feedback-hidden', warned || isWarning || /^下一步[：:]/.test(message));
+      }
+      if (warned) {
+        warned = false;
+        const message = clean(toast?.textContent);
+        indicateWarning(phases?.find(item => ready(item))?.hint
+          || (config.liveHint || provided ||
+              /^(先操作实验台|当前步骤证据|当前步骤应记录|先按照当前|请先完成当前|提示$)/.test(message) ? hint : message)
+          || hint);
+      }
+      showHint();
+    }
+
+    const schedule = () => {
+      if (!scheduled) {
+        scheduled = true;
+        queueMicrotask(sync);
+      }
+    };
+    const observer = new MutationObserver(records => {
+      toastChanged ||= records.some(record => toast && (toast.contains(record.target)) &&
+        (record.type !== 'attributes' || toast.classList.contains('show')));
+      if (records.some(record => (
+        (record.target === lamp && lamp.classList.contains('flash')) ||
+        (dots?.contains(record.target) && record.target.classList?.contains('warn'))
+      ))) warned = true;
+      schedule();
+    });
+    for (const element of [number,title,nativeHint,oldPop,mode,status,dots,panel].filter(Boolean)) {
+      observer.observe(element, {childList:true,characterData:true,subtree:true,
+        attributes:element === dots,attributeFilter:element === dots ? ['class'] : undefined});
+    }
+    observer.observe(panel, {childList:true,characterData:true,subtree:true,attributes:true,
+      attributeFilter:['hidden','disabled','class','style']});
+    for (const element of [...observations, ...results, ...hintSources.map(source => source.element)]) {
+      observer.observe(element, {childList:true,characterData:true,subtree:true,attributes:true,
+        attributeFilter:['hidden','class','style']});
+    }
+    observer.observe(lamp, {attributes:true,attributeFilter:['class'],attributeOldValue:true});
+    if (toast) observer.observe(toast, {childList:true,characterData:true,subtree:true,attributes:true,attributeOldValue:true,attributeFilter:['class']});
+    if (results.length) {
+      card.addEventListener('click', event => {
+        if (!event.isTrusted || !event.target.closest('#analyzeBtn,#fitBtn')) return;
+        queueMicrotask(() => {
+          sync();
+          const ready = results.some(result => !result.matches('[hidden],[data-task-empty]'));
+          if (ready) {
+            if (config.openResults !== false) showDataPanel(stage, dataBody);
+            return;
+          }
+          const detail = results.map(result => clean(result.textContent))
+            .find(text => guidance.test(text) && !placeholder.test(text));
+          if (detail) {
+            indicateWarning(detail);
+            showHint();
+          }
+        });
+      });
+    }
+    document.addEventListener('click', event => {
+      if (!lamp.contains(event.target)) return;
+      event.stopImmediatePropagation();
+      sync();
+      expand(pop.hidden);
+    }, true);
+    document.addEventListener('click', event => {
+      if (!pop.hidden && !tools.contains(event.target) && !pop.contains(event.target)) expand(false);
+    });
+    document.addEventListener('keydown', event => {
+      if (event.key === 'Escape' && !pop.hidden) {
+        expand(false);
+        lamp.focus({preventScroll:true});
+      }
+    });
+    expand(false);
+    sync();
+    keepDemoPointerVisible(stage, card);
+  }
+  function keepDemoPointerVisible(stage, card) {
+    const cursor = find('#demoCursor,.demo-cursor,.demoCursor', stage);
+    if (!cursor) return;
+    const marker = document.createElement('div');
+    marker.setAttribute('data-task-demo-pointer', '');
+    marker.setAttribute('aria-hidden', 'true');
+    marker.hidden = true;
+    document.body.append(marker);
+    let frame = 0;
+    function draw() {
+      frame = 0;
+      if (Number(getComputedStyle(cursor).opacity) < .05) {
+        marker.hidden = true;
+        return;
+      }
+      const point = cursor.getBoundingClientRect();
+      const boundary = stage.getBoundingClientRect();
+      const cardBounds = card.getBoundingClientRect();
+      const x = point.left + point.width / 2;
+      const y = point.top + point.height / 2;
+      marker.hidden = point.bottom >= boundary.top || !point.width || !point.height ||
+        x < cardBounds.left || x > cardBounds.right || y < cardBounds.top || y > cardBounds.bottom;
+      if (!marker.hidden) {
+        marker.style.left = `${x}px`;
+        marker.style.top = `${y}px`;
+      }
+      frame = requestAnimationFrame(draw);
+    }
+    const observer = new MutationObserver(() => {
+      if (!frame) frame = requestAnimationFrame(draw);
+    });
+    observer.observe(cursor, {attributes:true, attributeFilter:['class','style']});
+    window.addEventListener('pagehide', () => {
+      cancelAnimationFrame(frame);
+      frame = 0;
+    });
+  }
+  window.labSoundBus?.mountControls();
+  mount();
+})();
+</script>
+</body>
+</html>
