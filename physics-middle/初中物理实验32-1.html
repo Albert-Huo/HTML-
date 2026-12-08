@@ -1907,6 +1907,20 @@
 
   <script id="physicsLabShellTemplate">
 const settings = {"steps":[{"title":"称空桶并记录","hint":"点击「挂小桶」，待测力计静止，读取空桶的重力。"},{"title":"称物体并记录","hint":"点击「挂物体」，把物体悬挂在空气中，读取重力。"},{"title":"测量物体浸水时的拉力","hint":"把小桶放到溢水口下，再向下拖动测力计，让物体部分入水。"},{"title":"称桶和排出的水","hint":"点击「挂小桶」，读取小桶和收集到的水的总重力。"},{"title":"改变浸入体积，再测一组","hint":"点击「重新备水」，把桶放回溢水口下，拖动测力计让物体完全浸没，等滴水停止后称桶和水。","button":"记录并比较"}],"columns":["测量","空桶 / N","物重 / N","液中拉力 / N","桶与水 / N","浮力 / N","排出水重 / N"],"status":"测力计空载"};
+const AUTO_DEMO_TIMING = Object.freeze({
+  frame:30,
+  aim:360,
+  pressFeedback:220,
+  actionSettle:220,
+  motionSettle:120,
+  partialImmersionMotion:1080,
+  fullImmersionMotion:1380,
+  immersionObservation:1450,
+  scaleObservation:1200,
+  recordConfirmation:450,
+  stepTransition:500,
+  conclusion:700
+});
 const createScene = (function(lab) {
     const {createBuoyancyKit,createOverflowCylinder} = globalThis.PhysicsLabRuntime.components;
     const objectWeight = 3.20;
@@ -2259,22 +2273,26 @@ const createScene = (function(lab) {
     }
 
     async function demo(controls,index) {
-      function dragBy(units) {
-        return controls.drag('#arch-drag',0,units*svg.getBoundingClientRect().height/340);
+      async function immerse(units,duration) {
+        await controls.drag('#arch-drag',0,units*svg.getBoundingClientRect().height/340,duration);
+        // Read the submerged load after the final drops stop, while it is still on the hook.
+        while (state.dripping) await controls.pause(AUTO_DEMO_TIMING.frame);
+        await controls.pause(AUTO_DEMO_TIMING.immersionObservation);
       }
       if (index === 0 || index === 3) await controls.click('#arch-hang-bucket');
       if (index === 1) await controls.click('#arch-hang-stone');
       if (index === 2) {
         await controls.click('#arch-place');
-        await dragBy(35);
+        await immerse(35,AUTO_DEMO_TIMING.partialImmersionMotion);
+        return;
       }
       if (index === 4) {
         await controls.click('#arch-prepare');
         await controls.click('#arch-place');
-        await dragBy(65);
-        await controls.pause(420);
+        await immerse(65,AUTO_DEMO_TIMING.fullImmersionMotion);
         await controls.click('#arch-hang-bucket');
       }
+      await controls.pause(AUTO_DEMO_TIMING.scaleObservation);
     }
 
     function conclusion(rows) {
@@ -2576,12 +2594,14 @@ async function runDemo() {
   state.playing = true;
   resetAll();
   const pause = async milliseconds => {
-    for (let remaining = milliseconds; remaining > 0 || state.paused;) {
-      if (state.run !== run) throw new Error('DEMO_CANCELLED');
-      await new Promise(resolve => setTimeout(resolve, 30));
-      if (!state.paused) remaining -= 30;
+    const deadline = sceneTime() + milliseconds;
+    while (state.run === run) {
+      const remaining = deadline - sceneTime();
+      if (!state.paused && remaining <= 0) return;
+      const delay = state.paused ? AUTO_DEMO_TIMING.frame : Math.min(remaining,AUTO_DEMO_TIMING.frame);
+      await new Promise(resolve => setTimeout(resolve,delay));
     }
-    if (state.run !== run) throw new Error('DEMO_CANCELLED');
+    throw new Error('DEMO_CANCELLED');
   };
   function target(selector) {
     const element = typeof selector === 'string' ? root.querySelector(selector) : selector;
@@ -2594,52 +2614,56 @@ async function runDemo() {
   async function click(selector) {
     const {element,x,y} = target(selector);
     moveCursor(x,y);
-    await pause(240);
+    await pause(AUTO_DEMO_TIMING.aim);
     cursor.classList.add('demo-click');
     element.dispatchEvent(new MouseEvent('click', {bubbles:true, clientX:x, clientY:y}));
-    await pause(360);
+    await pause(AUTO_DEMO_TIMING.pressFeedback);
     cursor.classList.remove('demo-click');
+    await pause(AUTO_DEMO_TIMING.actionSettle);
   }
   async function input(selector,value) {
     const {element,x,y} = target(selector);
     moveCursor(x,y);
-    await pause(280);
+    await pause(AUTO_DEMO_TIMING.aim);
     element.value = String(value);
     element.dispatchEvent(new Event('input',{bubbles:true}));
     element.dispatchEvent(new Event('change',{bubbles:true}));
-    await pause(360);
+    await pause(AUTO_DEMO_TIMING.actionSettle);
   }
-  async function drag(selector,dx,dy) {
+  async function drag(selector,dx,dy,duration) {
     const {element,x,y} = target(selector);
     const pointer = (kind, clientX, clientY) => element.dispatchEvent(new PointerEvent(kind,
       {pointerId:1,pointerType:'mouse',isPrimary:true,bubbles:true,clientX,clientY,buttons:kind === 'pointerup' ? 0 : 1}));
     moveCursor(x,y);
-    await pause(220);
+    await pause(AUTO_DEMO_TIMING.aim);
+    const frames = Math.ceil(duration/AUTO_DEMO_TIMING.frame);
     try {
       pointer('pointerdown',x,y);
-      for (let frame=1; frame<=12; frame+=1) {
-        const nextX = x + dx*frame/12, nextY = y + dy*frame/12;
+      for (let frame=1; frame<=frames; frame+=1) {
+        const nextX = x + dx*frame/frames, nextY = y + dy*frame/frames;
         moveCursor(nextX,nextY);
         pointer('pointermove',nextX,nextY);
-        await pause(30);
+        await pause(duration/frames);
       }
       pointer('pointerup',x+dx,y+dy);
     } catch (error) {
       pointer('pointercancel',x,y);
       throw error;
     }
-    await pause(280);
+    await pause(AUTO_DEMO_TIMING.motionSettle);
   }
   try {
     for (let index=0; index<steps.length; index+=1) {
       await scene.demo({click,input,drag,pause}, index);
-      await pause(450);
       const expected = rows.length + (steps[index].confirmation ? 0 : 1);
       const {x,y} = target(recordBtn);
       moveCursor(x,y);
-      await pause(260);
+      await pause(AUTO_DEMO_TIMING.aim);
+      cursor.classList.add('demo-click');
       if (!record() || rows.length !== expected) throw new Error('AUTO_RECORD_NOT_PERSISTED: ' + (index+1));
-      await pause(400);
+      await pause(AUTO_DEMO_TIMING.recordConfirmation);
+      cursor.classList.remove('demo-click');
+      await pause(index + 1 < steps.length ? AUTO_DEMO_TIMING.stepTransition : AUTO_DEMO_TIMING.conclusion);
     }
   } catch (error) {
     if (state.run !== run) return;
