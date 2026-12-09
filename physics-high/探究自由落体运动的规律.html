@@ -977,8 +977,6 @@
 </style>
 <style id="freefall-learning-ui">
   .observation-controls{display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:8px 14px;margin:12px 0 4px;color:#b8d0e0;font-size:13px;line-height:1.5}
-  .observation-controls label{display:flex;align-items:center;gap:8px}
-  .observation-controls select{min-height:38px;font-size:13px}
   #fallClock{font-variant-numeric:tabular-nums}
   #dataDock #graphSvg{display:block;width:100%;height:220px;max-height:none;border-radius:7px;background:#132634}
   #graphLegend{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}
@@ -991,16 +989,13 @@
   .speed-lesson.compact #speedFormula{display:none}
   @media(max-width:720px){
     .observation-controls{font-size:13px;gap:6px 10px}
-    .observation-controls select{font-size:16px}
     #graphLegend button{min-height:42px}
     .graph-note,.fit-comparison{font-size:13px}
   }
 </style><style id="free-fall-task-adapter">
   #stage .lab-area{margin-top:75px}
-  #apparatusControls{justify-content:center}
-  #apparatusControls .ctrl-line{flex-wrap:wrap;justify-content:flex-start}
-  #apparatusControls .action-grid{display:flex;flex-wrap:wrap}
-  #apparatusControls .secondary-actions{margin-top:0}
+  #taskSetupControls{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px}
+  #taskSetupControls .ctrl-line,#taskCard #rateControl{flex-wrap:wrap;justify-content:flex-start;margin:0}
   #taskCard [data-task-actions] > .panel-grip{display:none}
   #taskActionButtons{display:flex;flex-wrap:wrap;gap:6px}
   #taskCard #readingForm{margin:0;min-width:0;grid-template-columns:minmax(0,1fr) minmax(60px,94px) auto}
@@ -1008,6 +1003,7 @@
   #taskCard #speedLesson :is(.work-head,.reading-progress),#taskCard #readingForm label{color:inherit}
   @media(max-width:720px){
     #stage .lab-area{margin-top:66px}
+    #taskCard #playbackRate{font-size:16px}
     #dataDock.mobile-sheet .dock-body{padding-right:44px}
   }
 </style>
@@ -1273,8 +1269,7 @@
     <div class="lab-area" id="labArea">
       <div class="lab-layout">
         <div class="rig-card"><svg id="rigSvg" viewBox="0 0 700 485" role="img" aria-label="竖直铁架台、打点计时器、纸带和重物"></svg><div id="paperList" aria-label="三种质量重物的纸带记录"></div>
-          <div class="observation-controls"><label for="playbackRate">下落观察<select id="playbackRate"><option value="1">实时 · 1×</option><option value="0.25">教学慢放 · ¼×</option></select></label><span id="fallClock">慢放保持50 Hz物理采样</span></div>
-          <section data-task-observations id="apparatusControls" aria-label="器材操作与设置"></section>
+          <div class="observation-controls"><span id="fallClock">慢放保持50 Hz物理采样</span></div>
         </div>
         <div class="work-grid">
           <section class="work-card" id="measureWork" aria-label="纸带毫米尺测量区">
@@ -1299,6 +1294,8 @@
         <button id="controlToggleBtn" type="button">收起</button>
       </div>
       <div class="panel-grip" aria-label="拖动实验面板"></div><div class="dock-body" id="controlContent">
+            <label class="ctrl-line" id="rateControl" for="playbackRate">下落观察<select id="playbackRate"><option value="1">实时 · 1×</option><option value="0.25">教学慢放 · ¼×</option></select></label>
+            <div id="taskSetupControls" hidden></div>
             <form id="readingForm" class="reading-form" hidden>
               <label id="readingLabel" for="readingInput">点0读数 / mm</label>
               <input id="readingInput" type="number" inputmode="decimal" min="0" max="500" step="0.1" placeholder="估读至0.1" autocomplete="off" required>
@@ -1959,19 +1956,37 @@
     return max;
   }
   function renderControl(s){
-    const run=selected(s),m=run&&measurement(run),phase=s.motion?'moving':s.currentRun?'caught':s.stable?'stable':s.power?'warming':'off';
-    const key=[s.mode,s.step,s.mass,s.height,s.tapeAligned,phase,s.tapeMounted,s.trialDone,s.runs.length,ui.runId,ui.point,s.runs.map(r=>r.version+':'+!!r.fit+':'+!!r.speedCheck).join(','),s.completed,!!resetRecovery].join('|');
+    const run=selected(s),free=s.mode==='free',readyForTape=s.held&&s.position<=.2;
+    const key=[s.mode,s.step,s.mass,s.height,s.tapeAligned,!!s.motion,s.power,s.stable,s.caught,s.currentRun?.invalidReason,!!s.currentRun,s.tapeMounted,readyForTape,s.runs.length,ui.runId,ui.point,s.runs.map(r=>r.version+':'+!!r.fit+':'+!!r.speedCheck).join(','),s.completed,!!resetRecovery].join('|');
     if(key===ui.controlKey)return;ui.controlKey=key;
     let html='',actions='';
     const optionMass=mass=>'<option value="'+mass+'"'+(s.mass===mass?' selected':'')+'>'+Math.round(mass*1000)+' g'+(s.runs.some(r=>r.mass===mass)?' · 已采':'')+'</option>';
 
-    if(s.step<3||s.mode==='free'){
-      html+='<div class="ctrl-line"><label for="massSelect">重物质量</label><select id="massSelect"'+(s.power||s.motion||s.currentRun||s.tapeMounted?' disabled':'')+'>'+[.1,.15,.2].map(optionMass).join('')+'</select></div>';
-      if(s.mode==='free')html+='<div class="ctrl-line"><label for="heightSelect">有效落差</label><select id="heightSelect"'+(s.power||s.motion||s.currentRun||s.tapeMounted?' disabled':'')+'>'+[.8,1.2,1.6].map(h=>'<option value="'+h+'"'+(s.height===h?' selected':'')+'>'+h.toFixed(2)+' m</option>').join('')+'</select></div>';
-      html+='<div class="action-grid"><button data-action="power" id="powerButton">'+(s.power?'断开电源':'接通电源')+'</button><button data-action="release" id="releaseButton" title="上段纸带松手的键盘替代操作">松开上段纸带</button></div>';
-      if(s.step>0||s.mode==='free')actions+='<button data-action="save" id="saveButton">取带并保存</button>';
-      if(s.currentRun?.invalidReason)actions+='<button data-action="discard">取下无效纸带</button>';
-      if(!s.motion&&!s.power&&!s.currentRun)html+='<div class="action-grid secondary-actions"><button data-action="return" title="拖动重物上提的替代操作">上提重物</button><button data-action="mount" title="拖动新纸带的替代操作">穿接新纸带</button><button data-action="straighten" title="上段纸带向上拉直的替代操作">拉直纸带</button></div>';
+    if(s.step<3||free){
+      if(s.power){
+        actions+='<button type="button" data-action="power" id="powerButton">断开电源</button>';
+        if(s.stable&&s.tapeAligned&&s.held&&!s.motion&&!s.currentRun)
+          actions+='<button type="button" data-action="release" id="releaseButton" title="上段纸带松手的键盘替代操作">松开上段纸带</button>';
+      }else if(!s.motion&&s.currentRun){
+        if(s.currentRun.invalidReason)actions+='<button type="button" data-action="discard">取下无效纸带</button>';
+        else if(s.caught){
+          actions+='<button type="button" data-action="save" id="saveButton">取带并保存</button>';
+          if((!free&&s.runs.some(r=>r.mass===s.currentRun.mass))||(free&&s.runs.length>=6))
+            actions+='<button type="button" data-action="discard">取下当前纸带</button>';
+        }
+      }else if(!s.motion){
+        if(!s.tapeMounted){
+          html+='<div class="ctrl-line"><label for="massSelect">重物质量</label><select id="massSelect">'+[.1,.15,.2].map(optionMass).join('')+'</select></div>';
+          if(free)html+='<div class="ctrl-line"><label for="heightSelect">有效落差</label><select id="heightSelect">'+[.8,1.2,1.6].map(h=>'<option value="'+h+'"'+(s.height===h?' selected':'')+'>'+h.toFixed(2)+' m</option>').join('')+'</select></div>';
+          actions+=readyForTape
+            ?'<button type="button" data-action="mount" title="拖动新纸带的替代操作">穿接新纸带</button>'
+            :'<button type="button" data-action="return" title="拖动重物上提的替代操作">上提重物</button>';
+        }else if(s.tapeAligned){
+          actions+='<button type="button" data-action="power" id="powerButton">接通电源</button>';
+        }else{
+          actions+='<button type="button" data-action="straighten" title="上段纸带向上拉直的替代操作">拉直纸带</button>';
+        }
+      }
     }
 
     if(run&&(s.step>=3||s.mode==='free')){
@@ -1982,7 +1997,9 @@
       actions+='<button data-action="fit" id="fitButton" class="primary">描点并拟合本条</button>';
     }
     if(resetRecovery&&s.mode==='guided')actions+='<button data-action="recover" class="recover-button">恢复重置前的实验</button>';
-    $('#apparatusControls').innerHTML=html;
+    $('#rateControl').hidden=s.step>=3&&!free;
+    $('#taskSetupControls').innerHTML=html;
+    $('#taskSetupControls').hidden=!html;
     $('#taskActionButtons').innerHTML=actions;
     $('#taskActionButtons').hidden=!actions;
   }
@@ -2107,7 +2124,8 @@
       if(result.ok){notify(result.suspect?'读数已保留；偏差超出估读容差，请复核':'点'+ui.point+'读数已记录');if(ui.point<6)choosePoint(ui.point+1);else{ui.controlKey='';$('#readingInput').value='';}render();}
     }
   }
-  for(const root of [$('#controlContent'),$('#apparatusControls')]){
+  {
+    const root=$('#controlContent');
     root.addEventListener('click',e=>{const button=e.target.closest('[data-action]');if(button)handler(button.dataset.action);});
     root.addEventListener('change',e=>{
       if(!allowed())return;

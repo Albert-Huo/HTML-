@@ -1288,20 +1288,12 @@ body #app #stage #playfield{position:relative;inset:auto}
 
 @media(min-width:900px){
   #labBench{max-width:920px;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);align-items:start}
-  #labBench > .energy-pair[aria-label="轨道设置"],#labBench > #lessonInputs{grid-column:1 / -1}
-  #labBench > .energy-figure{grid-column:1;grid-row:2}
-  #labBench > .energy-status-pair{grid-column:1;grid-row:3}
-  #labBench > .energy-pair[aria-label="挡光片与复位"]{grid-column:1;grid-row:4}
-  #labBench > .energy-measure{grid-column:2;grid-row:2 / span 3;min-width:0}
-  #labBench > .energy-pair[aria-label="沿轨附加阻力"]{grid-column:1}
+  #labBench > .energy-figure{grid-column:1;grid-row:1}
+  #labBench > .energy-status-pair{grid-column:1;grid-row:2}
+  #labBench > .energy-measure{grid-column:2;grid-row:1 / span 2;min-width:0}
   #labBench > .energy-values,#labBench > #benchStatus,#labBench > #benchFeedback{grid-column:1 / -1}
 }
 </style>
-        <div class="energy-triple" id="lessonInputs" role="group" aria-label="轨道支承与气源">
-          <button id="levelBtn" type="button" aria-pressed="false">调平</button>
-          <button id="liftBtn" type="button">垫高左端</button>
-          <button id="airBtn" type="button" aria-pressed="false">开启气源</button>
-        </div>
         <div class="energy-figure">
           <canvas id="railCanvas" role="img" aria-label="倾斜绿色气垫轨，滑块上安装窄挡光片，两光电门各连一只计时器。"></canvas>
           <output id="timer1" class="gate-time" aria-label="G₁ 挡光时间">—</output>
@@ -1310,10 +1302,6 @@ body #app #stage #playfield{position:relative;inset:auto}
           <button id="cartRelease" class="energy-grip" type="button" aria-label="释放滑块"><span>释放</span></button>
         </div>
         <div class="energy-status-pair"><span>G₁ <b id="gateState1">待测</b></span><span>G₂ <b id="gateState2">待测</b></span><output id="slopeRead">未调平</output></div>
-        <div class="energy-pair" role="group" aria-label="挡光片与复位">
-          <button id="flagBtn" type="button">安装挡片</button>
-          <button id="returnCart" type="button" disabled>复位滑块</button>
-        </div>
         <section class="energy-measure" aria-label="测量滑块和导轨">
           <div class="measure-controls">
             <label class="measure-select">测量
@@ -1337,10 +1325,6 @@ body #app #stage #playfield{position:relative;inset:auto}
             <div><dt>门距 s</dt><dd><output id="value-s">—</output></dd></div>
           </dl>
         </section>
-        <div class="energy-pair" role="group" aria-label="沿轨附加阻力">
-          <button id="normalDrag" type="button" aria-pressed="true">低阻 0 N</button>
-          <button id="addedDrag" type="button" aria-pressed="false">附加 0.060 N</button>
-        </div>
         <dl class="energy-values">
           <div><dt>势能减少</dt><dd><output id="potentialRead">—</output></dd></div>
           <div><dt>动能增加</dt><dd><output id="kineticRead">—</output></dd></div>
@@ -1358,6 +1342,15 @@ body #app #stage #playfield{position:relative;inset:auto}
     <section class="dock drawer control collapsed" id="controlDock" aria-label="实验面板">
   <div class="dock-header"><span>实验面板</span><button id="controlToggleBtn" type="button">展开</button></div>
   <div class="dock-body"><button class="sheet-close" id="controlSheetCloseBtn" type="button" aria-label="收起实验面板" title="收起">⌄</button>
+<div id="lessonInputs" class="control-row">
+  <button id="levelBtn" type="button" aria-pressed="false">调平</button>
+  <button id="liftBtn" type="button">垫高左端</button>
+  <button id="airBtn" type="button" aria-pressed="false">开启气源</button>
+  <button id="flagBtn" type="button">安装挡片</button>
+  <button id="returnCart" type="button" disabled>复位滑块</button>
+  <button id="normalDrag" type="button" aria-pressed="true">低阻 0 N</button>
+  <button id="addedDrag" type="button" aria-pressed="false">附加 0.060 N</button>
+</div>
 <div class="control-content">
   <button id="recordBtn" class="primary" type="button">保存本次观察</button>
   <button id="analysisBtn" class="primary" type="button" hidden>比较机械能</button>
@@ -1683,6 +1676,7 @@ function sync(){
   if (fields) fields.inert = lab.auto;
   if (lab.auto) for (const button of $('recordBody').querySelectorAll('button')) button.disabled = true;
   visible('analysisBtn',specification.showAnalysis());
+  specification.renderControls(step);
   specification.render();
 }
 function snapshot(){
@@ -2163,6 +2157,21 @@ function benchStatus(){
 function locate(id,p,dims){
   const el=$(id);el.style.left=100*p.x/dims.width+'%';el.style.top=100*p.y/dims.height+'%';
 }
+function renderControls(step){
+  const s=lab.state;
+  const prepare=step===0;
+  const comparing=Boolean(slowRow());
+  const motion=Boolean(s.shot&&!s.shot.ended);
+  visible('levelBtn',lab.free || (prepare&&!s.levelled));
+  visible('liftBtn',lab.free || (prepare&&s.levelled));
+  visible('flagBtn',lab.free || (!prepare&&!comparing&&!s.flag));
+  visible('airBtn',lab.free || (!prepare&&!comparing&&!s.air));
+  visible('returnCart',lab.free || (Boolean(s.shot?.ended)&&!comparing&&!candidate()));
+  visible('normalDrag',lab.free || (!prepare&&!comparing&&s.force!==0));
+  visible('addedDrag',lab.free || (step===3&&!comparing&&!motion&&s.force===0));
+  for(const id of ['levelBtn','liftBtn','flagBtn','airBtn','normalDrag','addedDrag'])
+    $(id).disabled=motion;
+}
 function render(){
   const s=lab.state,row=M.result(s);
   locate('cartRelease',knobPoint(s),rig);
@@ -2287,7 +2296,7 @@ async function demo(d){
   await slide();await d.analyze();
 }
 launch({
-  steps,create:M.create,progress,status,bind,render,record,analyze,demo,reset:resetMotion,resume:wake,
+  steps,create:M.create,progress,status,bind,render,renderControls,record,analyze,demo,reset:resetMotion,resume:wake,
   showRecord:()=>Boolean(candidate()),showAnalysis:()=>lab.free?lab.records.some(r=>r.exploratory)&&!lab.result:!lab.done&&Boolean(slowRow()),
   freeTitle:'自由改变垫高与阻力',freeHint:'两门使用同一滑块和同一段轨道。改垫高后需要重读 H。',
   columns:['条件','质量 m','片宽 d','L / H / s','竖直落差','挡光 t₁ / t₂','速度 v₁ / v₂','势能减少','动能增加','差值','记录来源'],

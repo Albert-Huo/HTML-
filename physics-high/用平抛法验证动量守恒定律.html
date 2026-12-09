@@ -1292,10 +1292,6 @@ body #app #stage[data-inline-history] #dataDock.collapsed .dock-body{display:non
 @media(max-width:360px){#labBench{padding:4px}}
 </style>
 <div id="lessonInputs">
-  <div class="mom-tabs" role="group" aria-label="器材与测量视图">
-    <button id="momRig" type="button" aria-pressed="true">斜槽与落点</button>
-    <button id="momPaperTab" type="button" aria-pressed="false">落点纸与米尺</button>
-  </div>
   <div id="momRigPane" class="mom-pane">
     <div class="mom-frame">
       <div class="mom-board">
@@ -1313,20 +1309,6 @@ body #app #stage[data-inline-history] #dataDock.collapsed .dock-body{display:non
         <span>天平 <output id="momMass">—</output></span>
         <span id="momTargetStatus">无靶球</span>
       </div>
-    </div>
-    <div class="mom-buttons mom-two" role="group" aria-label="器材准备">
-      <button id="momWeighA" type="button" aria-pressed="false">称入射球 A</button>
-      <button id="momWeighB" type="button" aria-pressed="false">称靶球 B</button>
-      <button id="momMat" type="button" aria-pressed="false">铺复写纸</button>
-    </div>
-    <div class="mom-buttons mom-two" role="group" aria-label="选择重复投放的释放刻线">
-      <button id="momSettingI" type="button" aria-pressed="true">释放刻线 I</button>
-      <button id="momSettingII" type="button" aria-pressed="false">释放刻线 II</button>
-    </div>
-    <div class="mom-buttons mom-two" role="group" aria-label="投放小球">
-      <button id="momBatch" type="button">逐次投放</button>
-      <button id="momBatchStop" type="button" hidden>停止继续投放</button>
-      <button id="momRedo" type="button" hidden>换纸重做本档</button>
     </div>
     <div class="mom-live mom-counts" aria-label="目前落点数">
       <span id="momCountP">P 0/10</span><span id="momCountM">M 0/10</span><span id="momCountN">N 0/10</span>
@@ -1384,6 +1366,24 @@ body #app #stage[data-inline-history] #dataDock.collapsed .dock-body{display:non
     <section class="dock drawer control collapsed" id="controlDock" aria-label="实验面板">
   <div class="dock-header"><span>实验面板</span><button id="controlToggleBtn" type="button">展开</button></div>
   <div class="dock-body"><button class="sheet-close" id="controlSheetCloseBtn" type="button" aria-label="收起实验面板" title="收起">⌄</button>
+  <div class="control-row" role="group" aria-label="器材与测量视图">
+    <button id="momRig" type="button" aria-pressed="true">斜槽与落点</button>
+    <button id="momPaperTab" type="button" aria-pressed="false">落点纸与米尺</button>
+  </div>
+    <div class="control-row" role="group" aria-label="器材准备">
+      <button id="momWeighA" type="button" aria-pressed="false">称入射球 A</button>
+      <button id="momWeighB" type="button" aria-pressed="false">称靶球 B</button>
+      <button id="momMat" type="button" aria-pressed="false">铺复写纸</button>
+    </div>
+    <div class="control-row" role="group" aria-label="选择重复投放的释放刻线">
+      <button id="momSettingI" type="button" aria-pressed="true">释放刻线 I</button>
+      <button id="momSettingII" type="button" aria-pressed="false">释放刻线 II</button>
+    </div>
+    <div class="control-row" role="group" aria-label="投放小球">
+      <button id="momBatch" type="button">逐次投放</button>
+      <button id="momBatchStop" type="button" hidden>停止继续投放</button>
+      <button id="momRedo" type="button" hidden>换纸重做本档</button>
+    </div>
 <div class="control-content">
   <button id="momRead" type="button" hidden>读取这一段</button>
   <button id="recordBtn" class="primary" type="button">保存本次观察</button>
@@ -2292,6 +2292,22 @@ const check=(id,value)=>$(id).setAttribute('aria-pressed',String(Boolean(value))
 function render(){
   const s=lab.state,isRig=s.view==='rig',group=M.group(s);
   visible('momRigPane',isRig);visible('momPaperPane',!isRig);
+  const step=progress();
+  const allPoints=symbols.every(letter=>group.points[letter].length===M.fixed.count);
+  const finishedCondition=group.points[s.target?'N':'P'].length===M.fixed.count;
+  const busy=Boolean(batch)||M.active(s);
+  visible('momRig',!isRig);
+  visible('momPaperTab',isRig&&!busy&&(lab.free||allPoints));
+  visible('momWeighA',isRig&&(lab.free||step===0&&!s.weighed.A));
+  visible('momWeighB',isRig&&(lab.free||step===0&&!s.weighed.B));
+  visible('momMat',isRig&&(lab.free||step===0&&!s.paper));
+  visible('momSettingI',isRig&&(lab.free||step===4));
+  visible('momSettingII',isRig&&(lab.free||step>=3));
+  visible('momBatch',isRig&&(lab.free||step>0&&step<4)&&(Boolean(batch)||!finishedCondition));
+  visible('momBatchStop',isRig&&Boolean(batch));
+  visible('momRedo',isRig&&lab.free);
+  for(const id of ['momWeighA','momWeighB','momMat','momSettingI','momSettingII','momRedo'])
+    $(id).disabled=busy||lab.auto;
   visible('momRead',!isRig&&Boolean(s.selected));
   $('momRead').disabled=lab.auto;
   check('momRig',isRig);check('momPaperTab',!isRig);
@@ -2308,8 +2324,6 @@ function render(){
     $('momTargetHandle').textContent=s.target?'−':'＋';
     $('momTargetHandle').setAttribute('aria-label',s.target?'撤下靶球 B':'在同轴槽末放靶球 B');
     $('momBatch').textContent=batch?.paused?'继续逐次投放':batch?'暂停逐次投放':'逐次投放';
-    visible('momBatchStop',Boolean(batch));
-    visible('momRedo',lab.free);
     for(const [id,active] of [['momWeighA',s.weighed.A],['momWeighB',s.weighed.B],['momLevelGrip',s.level],
       ['momMat',s.paper],['momOriginGrip',s.origin],['momTargetHandle',s.target],['momSettingI',s.setting==='I'],['momSettingII',s.setting==='II']])check(id,active);
     for(const letter of symbols)$('momCount'+letter).textContent=letter+' '+group.points[letter].length+'/10';

@@ -985,6 +985,11 @@ body #app #stage #playfield{position:relative;inset:auto}
 #stage #labBench .apparatus-readings span{white-space:normal}
 :root[data-theme="light"] #stage #labBench #lessonInputs>label{color:#c7dbe7}
 </style>
+<style id="lesson-control-placement">
+#taskCard [data-task-panel-body] .card-settings label{display:flex;flex-wrap:wrap;align-items:center;gap:5px;font-size:13px}
+#taskCard [data-task-panel-body] .card-settings select{border:1px solid #62849f;border-radius:8px;background:#1d394f;color:#eff7ff;padding:5px 8px;font:inherit}
+:root[data-theme="light"] #taskCard [data-task-panel-body] .card-settings select{background:#eff8fb;color:#17354d;border-color:#7fa4b6}
+</style>
 </head>
 <body>
 <script id="codex-lab-sound-bus" data-native-audio="false">
@@ -1242,21 +1247,6 @@ body #app #stage #playfield{position:relative;inset:auto}
   <span><b>挡光片</b> <output id="flagWidths">A 32 / B 40 mm</output></span>
   <span><b>计时器</b> <output id="gateReadings">G1 0 · G2 0</output></span>
 </div>
-<div id="lessonInputs" class="bench-row" aria-label="调平、通气、称量和释放">
-  <button id="trackLevel" type="button" aria-pressed="false">调平导轨</button>
-  <button id="airSupply" type="button" aria-pressed="false">开启气源</button>
-  <label>滑块 A
-    <select id="trackMass"><option value="150">150 g</option><option value="180">180 g</option><option value="240">240 g</option></select>
-  </label>
-  <label>释放档
-    <select id="trackSpeed"><option value="0.6">低档</option><option value="0.75">中档</option><option value="0.9">高档</option></select>
-  </label>
-  <label id="collisionKindLabel" hidden>接触端
-    <select id="collisionKind"><option value="elastic">弹性碰撞架</option><option value="stick">撞针与橡皮泥</option><option value="partial">有耗弹性架</option></select>
-  </label>
-  <button id="weighCarts" type="button">称量滑块</button>
-  <button id="collisionRun" type="button">释放 A</button>
-</div>
 <div id="livePulses" hidden class="bench-card" aria-label="已完成的光电门遮光记录"></div>
 
 <p id="benchFeedback" class="readiness" role="status" hidden></p>
@@ -1271,6 +1261,21 @@ body #app #stage #playfield{position:relative;inset:auto}
     <section class="dock drawer control collapsed" id="controlDock" aria-label="实验面板">
   <div class="dock-header"><span>实验面板</span><button id="controlToggleBtn" type="button">展开</button></div>
   <div class="dock-body"><button class="sheet-close" id="controlSheetCloseBtn" type="button" aria-label="收起实验面板" title="收起">⌄</button>
+<div id="lessonInputs" class="control-row card-settings" aria-label="调平、通气、称量和释放">
+  <button id="trackLevel" type="button" aria-pressed="false">调平导轨</button>
+  <button id="airSupply" type="button" aria-pressed="false">开启气源</button>
+  <label id="trackMassField">滑块 A
+    <select id="trackMass"><option value="150">150 g</option><option value="180">180 g</option><option value="240">240 g</option></select>
+  </label>
+  <label id="trackSpeedField">释放档
+    <select id="trackSpeed"><option value="0.6">低档</option><option value="0.75">中档</option><option value="0.9">高档</option></select>
+  </label>
+  <label id="collisionKindLabel" hidden>接触端
+    <select id="collisionKind"><option value="elastic">弹性碰撞架</option><option value="stick">撞针与橡皮泥</option><option value="partial">有耗弹性架</option></select>
+  </label>
+  <button id="weighCarts" type="button">称量滑块</button>
+  <button id="collisionRun" type="button">释放 A</button>
+</div>
 <div class="control-content">
   <button id="recordBtn" class="primary" type="button">保存本轮实测</button>
   <button id="analysisBtn" class="primary" type="button" hidden>比较两种碰撞</button>
@@ -1554,6 +1559,7 @@ function sync(){
   if (fields) fields.inert = lab.auto;
   if (lab.auto) for (const button of $('recordBody').querySelectorAll('button')) button.disabled = true;
   visible('analysisBtn',specification.showAnalysis());
+  specification.renderControls(step);
   specification.render();
 }
 function snapshot(){
@@ -1924,6 +1930,21 @@ function visual(c, s) {
   label(c,'向右为正',420,238,'#abd3e2',18);
 }
 
+function renderControls(step) {
+  const s = lab.state;
+  const setup = step === 0;
+  const compare = step === 3;
+  const adjusting = !s.run;
+  visible('trackLevel',lab.free || (adjusting && !compare && !s.level));
+  visible('airSupply',lab.free || (adjusting && !compare && !s.air));
+  visible('trackMassField',lab.free || (adjusting && (setup || (byMass && step === 2))));
+  visible('trackSpeedField',lab.free || (adjusting && setup));
+  visible('collisionKindLabel',!byMass && (lab.free || (adjusting && !compare &&
+    (step === 2 || s.kind !== 'elastic'))));
+  visible('weighCarts',lab.free || (adjusting && !compare && s.level && s.air && !ready(s)));
+  visible('collisionRun',lab.free || (!compare && (s.run || ready(s))));
+}
+
 function render() {
   const s = lab.state;
   $('trackLevel').textContent = s.level ? '导轨已调平' : '调平导轨';
@@ -1933,7 +1954,6 @@ function render() {
   $('trackMass').value = String(s.mass);
   $('trackSpeed').value = String(s.speed);
   $('collisionKind').value = s.kind;
-  visible('collisionKindLabel',!byMass);
   for (const id of ['trackLevel','airSupply','collisionKind','weighCarts']) $(id).disabled = Boolean(s.run);
   $('trackMass').disabled = Boolean(s.run) || (!lab.free && !byMass && lab.records.length>0);
   $('trackSpeed').disabled = Boolean(s.run) || (!lab.free && lab.records.length>0);
@@ -1975,14 +1995,15 @@ function chart(result) {
 const signed = v => (v>0?'+':'') + fixed(v,3);
 launch({
   steps, columns:['条件','速度碰前 / 碰后 (m/s)','挡光时间 (ms)','总动量前 / 后 (kg·m/s)','总动能前 / 后 (J)'],
-  create,render,record,analyze,chart,progress,
+  create,render,renderControls,record,analyze,chart,progress,
   row:r=>[
     'A '+r.mass+' g · '+kindNames[r.kind],
     'A '+signed(r.before.A)+' → '+signed(r.after.A)+'；B '+signed(r.before.B)+' → '+signed(r.after.B),
     r.samples.map(p=>p.cart+'/'+p.sensor+' '+fixed(p.ms,2)).join(' · '),
     fixed(r.pBefore,4)+' / '+fixed(r.pAfter,4),fixed(r.kBefore,4)+' / '+fixed(r.kAfter,4)
   ],
-  showRecord:()=>!lab.done && (lab.free || progress()<3),
+  showRecord:()=>!lab.done && (lab.free || progress()<3) && Boolean(lab.state.run) &&
+    !lab.state.moving && !lab.records.some(row=>row.trial===lab.state.trial),
   showAnalysis:()=>!lab.done && (lab.free || progress()===3),
   status:()=>lab.state.moving?'滑块运动中':lab.state.run?'光电门已采样':ready(lab.state)?'可释放滑块':'准备器材',
   freeTitle:byMass?'改变质量和释放档':'更换接触端并比较动能',

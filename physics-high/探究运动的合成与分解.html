@@ -982,7 +982,16 @@ body #app #stage #playfield{position:relative;inset:auto}
 #stage #labBench .apparatus-readings b{font-size:12px;font-weight:600}
 #stage #labBench .apparatus-readings output{font-size:16px;font-weight:650;font-variant-numeric:tabular-nums}
 #stage #labBench .apparatus-readings span{white-space:normal}
-:root[data-theme="light"] #stage #labBench #lessonInputs>label{color:#c7dbe7}
+#taskCard #waxSpeedField{display:flex;flex-wrap:wrap;align-items:center;gap:5px;font-size:13px}
+#taskCard #waxSpeed{border:1px solid #62849f;border-radius:8px;background:#1d394f;color:#eff7ff;padding:5px 8px;font:inherit}
+:root[data-theme="light"] #taskCard #waxSpeed{background:#eff8fb;color:#17354d;border-color:#7fa4b6}
+@media(min-width:721px){
+  body #app #stage #labArea:has(#waxBoard){margin-top:55px}
+  #stage #labBench:has(#waxBoard){display:grid;grid-template-columns:minmax(0,1fr) 115px;gap:12px}
+  #stage #labBench:has(#waxBoard) .apparatus-readings{display:grid;align-self:center;gap:9px;margin:0}
+  #stage #labBench:has(#waxBoard) .apparatus-readings b{display:block}
+  #stage #labBench:has(#waxBoard) #benchFeedback{grid-column:1 / -1}
+}
 </style>
 </head>
 <body>
@@ -1241,17 +1250,6 @@ body #app #stage #playfield{position:relative;inset:auto}
   <span><b>水平位移</b> <output id="waxDx">—</output></span>
   <span><b>竖直位移</b> <output id="waxDy">—</output></span>
 </div>
-<div id="lessonInputs" class="bench-row" aria-label="玻璃管操作">
-  <button id="waxStart" type="button">倒转水管</button>
-  <label>水管横移
-    <select id="waxSpeed">
-      <option value="0">保持静止</option><option value="4">向右 4 cm/s</option>
-      <option value="8">向右 8 cm/s</option><option value="-4">向左 4 cm/s</option><option value="-8">向左 8 cm/s</option>
-    </select>
-  </label>
-  <button id="waxReference" type="button" aria-pressed="false">切换到管内视角</button>
-</div>
-
 <p id="benchFeedback" class="readiness" role="status" hidden></p>
 </div>
 
@@ -1264,9 +1262,17 @@ body #app #stage #playfield{position:relative;inset:auto}
     <section class="dock drawer control collapsed" id="controlDock" aria-label="实验面板">
   <div class="dock-header"><span>实验面板</span><button id="controlToggleBtn" type="button">展开</button></div>
   <div class="dock-body"><button class="sheet-close" id="controlSheetCloseBtn" type="button" aria-label="收起实验面板" title="收起">⌄</button>
-<div class="control-content">
-  <button id="recordBtn" class="primary" type="button">记录四个同步点</button>
+<div id="lessonInputs" class="control-content control-row">
+  <label id="waxSpeedField" hidden>水管横移
+    <select id="waxSpeed">
+      <option value="0">保持静止</option><option value="4">向右 4 cm/s</option>
+      <option value="8">向右 8 cm/s</option><option value="-4">向左 4 cm/s</option><option value="-8">向左 8 cm/s</option>
+    </select>
+  </label>
+  <button id="waxStart" type="button">倒转水管</button>
+  <button id="recordBtn" class="primary" type="button" hidden>记录四个同步点</button>
   <button id="analysisBtn" class="primary" type="button" hidden>比较三段轨迹</button>
+  <button id="waxReference" type="button" aria-pressed="false" hidden>切换到管内视角</button>
 </div></div></section>
 
     <section class="dock drawer data collapsed" id="dataDock" aria-label="数据面板">
@@ -1498,11 +1504,11 @@ function sync(){
   }
   $('labBench').inert=lab.auto;
   $('recordBtn').disabled=lab.auto;$('analysisBtn').disabled=lab.auto;
-  visible('recordBtn',specification.showRecord());
   const fields = $('lessonInputs');
   if (fields) fields.inert = lab.auto;
   if (lab.auto) for (const button of $('recordBody').querySelectorAll('button')) button.disabled = true;
   visible('analysisBtn',specification.showAnalysis());
+  specification.renderControls(step);
   specification.render();
 }
 function snapshot(){
@@ -1634,7 +1640,7 @@ const steps = [
   ['记录静止水管中的上升','倒转水管，等红蜡块接近匀速。保持水管静止，开始同步取点，等四点齐全再记录。'],
   ['记录向右横移的轨迹','开始新一轮，倒转水管，选择向右横移。等近似匀速后开始同步取点并记录。'],
   ['记录向左横移的轨迹','再操作一次，选择向左横移，比较左右换向对同步点的影响。'],
-  ['比较各轮轨迹','打开轨迹图，比较同一时段的水平和竖直位移。也可以在台面切换到管内视角。']
+  ['比较各轮轨迹','打开轨迹图，比较同一时段的水平和竖直位移。可用关卡卡片的视角按钮比较黑板与管内所见。']
 ];
 const hues = {'-1':'#f2ba86','0':'#d4e4ef','1':'#80e6c9'};
 const directionNames = {'-1':'向左','0':'静止','1':'向右'};
@@ -1767,16 +1773,37 @@ function analyze() {
   };
 }
 
-function render() {
+function renderControls(step) {
   const s = lab.state;
   const ready = s.phase === 'ready';
   const initial = s.phase === 'initial';
-  $('waxStart').disabled = !(ready || initial || s.phase === 'complete') || (!lab.free && progress() === 3);
-  $('waxStart').textContent = initial ? '倒转水管' : ready ? '开始同步取点' : s.phase === 'complete' ? '开始新一轮' : statusNames[s.phase];
-  $('waxSpeed').disabled = !(initial || ready);
-  $('waxSpeed').value = String(s.speed);
+  const complete = s.phase === 'complete';
+  const compare = step === 3;
+  const canChoose = initial || ready;
+  const targetDirection = [0, 1, -1][step];
+  const needsRecord = complete && s.points.length === model.times.length &&
+    Math.sign(s.speed) === targetDirection && !lab.records.some(r => r.run === s.run);
+
+  visible('waxStart', lab.free || (!compare && !needsRecord));
+  $('waxStart').disabled = !(canChoose || complete) || (!lab.free && compare);
+  $('waxStart').textContent = initial ? '倒转水管' : ready ? '开始同步取点' : complete ? '开始新一轮' : statusNames[s.phase];
+  visible('waxSpeedField', lab.free || (!compare && canChoose && (step > 0 || s.speed !== 0)));
+  const speed = $('waxSpeed');
+  speed.disabled = !canChoose;
+  for (const option of speed.options) {
+    const allowed = lab.free || Math.sign(Number(option.value)) === targetDirection;
+    option.disabled = !allowed;
+    option.hidden = !allowed && Number(option.value) !== s.speed;
+  }
+  speed.value = String(s.speed);
+  visible('recordBtn', !lab.done && (lab.free || needsRecord));
+  visible('waxReference', lab.free || compare);
   $('waxReference').textContent = s.tubeView ? '切换到黑板视角' : '切换到管内视角';
   $('waxReference').setAttribute('aria-pressed', String(s.tubeView));
+}
+
+function render() {
+  const s = lab.state;
   const latest = s.points.at(-1);
   $('waxTime').textContent = latest ? fixed(latest.t) + ' s' : '—';
   $('waxDx').textContent = latest ? fixed(latest.dx) + ' cm' : '—';
@@ -1887,9 +1914,8 @@ function chart(result) {
 }
 
 launch({
-  steps, columns:['水管横移','时刻 / s','Δx / cm','Δy / cm'], create, render, record, analyze, chart, progress,
+  steps, columns:['水管横移','时刻 / s','Δx / cm','Δy / cm'], create, render, renderControls, record, analyze, chart, progress,
   row:r=>[(r.vx > 0 ? '+' : '') + r.vx + ' cm/s', ...['t','dx','dy'].map(field => r.points.map(point => fixed(point[field])).join(' / '))],
-  showRecord:()=>!lab.done && (lab.free || progress() < 3),
   showAnalysis:()=>!lab.done && (lab.free || progress() === 3),
   status:()=>statusNames[lab.state.phase],
   freeTitle:'改变水管横移速度',
@@ -2695,7 +2721,7 @@ launch({
       installDesktopPanels();
     })();
   </script>
-<script type="application/json" data-middle-task-config>{"liveHint": true, "recordLabel": "记录四个同步点", "analysisLabel": "比较三段轨迹", "steps": [{"title": "记录静止水管中的上升", "hint": "倒转水管，等红蜡块接近匀速。保持水管静止，开始同步取点，等四点齐全再记录。"}, {"title": "记录向右横移的轨迹", "hint": "开始新一轮，倒转水管，选择向右横移。等近似匀速后开始同步取点并记录。"}, {"title": "记录向左横移的轨迹", "hint": "再操作一次，选择向左横移，比较左右换向对同步点的影响。"}, {"title": "比较各轮轨迹", "hint": "打开轨迹图，比较同一时段的水平和竖直位移。也可以在台面切换到管内视角。"}]}</script>
+<script type="application/json" data-middle-task-config>{"liveHint": true, "recordLabel": "记录四个同步点", "analysisLabel": "比较三段轨迹", "steps": [{"title": "记录静止水管中的上升", "hint": "倒转水管，等红蜡块接近匀速。保持水管静止，开始同步取点，等四点齐全再记录。"}, {"title": "记录向右横移的轨迹", "hint": "开始新一轮，倒转水管，选择向右横移。等近似匀速后开始同步取点并记录。"}, {"title": "记录向左横移的轨迹", "hint": "再操作一次，选择向左横移，比较左右换向对同步点的影响。"}, {"title": "比较各轮轨迹", "hint": "打开轨迹图，比较同一时段的水平和竖直位移。可用关卡卡片的视角按钮比较黑板与管内所见。"}]}</script>
 <style data-middle-task-controls="v1">
 html[data-middle-task-controls] #taskCard #taskEntryActions,
 html[data-middle-task-controls] #taskCard #taskHint,

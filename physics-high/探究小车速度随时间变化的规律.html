@@ -973,10 +973,8 @@
   </style>
 <style id="cart-task-adapter">
   #stage .lab-area{margin-top:75px}
-  #apparatusControls{justify-content:center}
-  #apparatusControls .ctrl-line{flex-wrap:wrap;justify-content:flex-start}
-  #apparatusControls .action-grid{display:flex;flex-wrap:wrap}
-  #apparatusControls .secondary-actions{margin-top:0}
+  #taskSetupControls{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px}
+  #taskSetupControls .ctrl-line{flex-wrap:wrap;justify-content:flex-start;margin:0}
   #taskCard [data-task-actions] > .panel-grip{display:none}
   #taskActionButtons{display:flex;flex-wrap:wrap;gap:6px}
   #taskCard #readingForm{margin:0;min-width:0;grid-template-columns:minmax(0,1fr) minmax(60px,94px) auto}
@@ -990,9 +988,8 @@
   #slopeTools button[aria-pressed="true"]{border-color:#71d5ff;background:#17405c;color:#e5f7ff;font-weight:700}
   html[data-middle-task-controls] #taskCard[data-catalog-task="03"] #taskText[data-task-source-hidden]{display:block!important}
   #taskCard[data-catalog-task="03"] [data-task-summary]{display:none}
-  #stage.paper-only :is(#rigSvg,#paperList){display:none}
-  #stage.paper-only .rig-card:has(#apparatusControls:empty){display:none}
-  #paperSources{margin:0 0 10px;padding:0;border:0;display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+  #stage.paper-only .rig-card{display:none}
+  #paperSources{margin:0;padding:0;border:0;display:flex;flex-wrap:wrap;align-items:center;gap:6px}
   #paperSources legend{padding:0;margin:0 0 4px;font-size:13px}
   #slopeTools{margin-top:7px;color:#cbdfee;font-size:13px}
   #slopeTools .slope-buttons{display:flex;gap:6px;margin-bottom:6px}
@@ -1324,9 +1321,7 @@
     <div class="hint-pop" id="hintPop" role="status"></div>
     <div class="lab-area" id="labArea">
       <div class="lab-layout">
-        <div class="rig-card"><svg id="rigSvg" viewBox="0 0 700 440" role="img" aria-label="小车、计时器与桌沿外的定滑轮和槽码"></svg><div id="paperList" aria-label="三档槽码采样进度"></div>
-          <section data-task-observations id="apparatusControls" aria-label="器材操作与设置"></section>
-        </div>
+        <div class="rig-card"><svg id="rigSvg" viewBox="0 0 700 440" role="img" aria-label="小车、计时器与桌沿外的定滑轮和槽码"></svg><div id="paperList" aria-label="三档槽码采样进度"></div></div>
         <div class="work-grid">
           <section class="work-card" id="measureWork" aria-label="纸带毫米尺测量区">
             <div class="work-head" id="tapeInfo"></div><div id="pointMeta"></div>
@@ -1362,6 +1357,7 @@
         <button id="controlToggleBtn" type="button">收起</button>
       </div>
       <div class="panel-grip" aria-label="拖动实验面板"></div><div class="dock-body" id="controlContent">
+            <div id="taskSetupControls" hidden></div>
             <form id="readingForm" class="reading-form" hidden>
               <label id="readingLabel" for="readingInput">点0读数 / mm</label>
               <input id="readingInput" type="number" inputmode="decimal" min="0" max="300" step="0.1" placeholder="估读至0.1" autocomplete="off" required>
@@ -2173,23 +2169,41 @@
     }
   }
   function renderControl(s){
-    const run=selected(s),m=run&&measurement(run),phase=s.motion?'moving':s.currentRun?'caught':s.stable?'stable':s.power?'warming':'off';
-    const sources=s.task==='03'&&!s.runs.length&&!s.currentRun&&!s.motion&&!s.power?priorRuns():[];
-    const key=[s.task,s.mode,s.step,s.mass,phase,s.tapeMounted,s.trialDone,s.runs.length,run?.source,sources.map(r=>r.id).join(','),ui.runId,ui.point,s.runs.map(r=>r.version+':'+!!r.fit+':'+!!r.speedCheck).join(','),s.completed,!!resetRecovery].join('|');
+    const run=selected(s),free=s.mode==='free',atStart=s.position<=.005;
+    const offerSources=s.task==='03'&&!s.runs.length&&!s.currentRun&&!s.motion&&!s.power;
+    const sources=offerSources?priorRuns():[];
+    const key=[s.task,s.mode,s.step,s.mass,s.motion?.kind,s.power,s.stable,s.caught,s.currentRun?.invalidReason,!!s.currentRun,atStart,s.tapeMounted,s.trialDone,s.runs.length,run?.source,sources.map(r=>r.id).join(','),ui.runId,ui.point,s.runs.map(r=>r.version+':'+!!r.fit+':'+!!r.speedCheck).join(','),s.completed,!!resetRecovery].join('|');
     if(key===ui.controlKey)return;ui.controlKey=key;
     let html='',actions='';
     const optionMass=mass=>'<option value="'+mass+'"'+(s.mass===mass?' selected':'')+'>'+Math.round(mass*1000)+' g'+(s.runs.some(r=>r.mass===mass)?' · 已采':'')+'</option>';
-    if(s.task==='03'&&!s.runs.length&&!s.currentRun&&!s.motion&&!s.power){
+    if(offerSources){
       html+='<fieldset id="paperSources"><legend>纸带来源</legend><button type="button" data-action="textbook">用教材示例</button>'+
         (sources.length?'<label>第2项纸带 <select id="sourceTape">'+sources.map(item=>'<option value="'+esc(item.id)+'">'+esc(tapeLabel(item))+'</option>').join('')+'</select></label><button type="button" data-action="previous">使用</button>':'')+'</fieldset>';
     }
-    if(!run?.source&&(s.step<3||s.mode==='free')){
-      html+='<div class="ctrl-line"><label for="massSelect">悬挂总质量</label><select id="massSelect"'+(s.power||s.motion||s.currentRun?' disabled':'')+'>'+[.02,.01,.03].map(optionMass).join('')+'</select></div>';
-      html+='<div class="action-grid"><button data-action="trial"'+(s.trialDone?' class="secondary"':'')+'>无带试车</button>'+
-        '<button data-action="power" id="powerButton">'+(s.power?'断开电源':'接通电源')+'</button><button data-action="release" id="releaseButton">释放小车</button></div>';
-      if(s.step>0||s.mode==='free')actions+='<button data-action="save" id="saveButton">取带并保存</button>';
-      if(s.currentRun?.invalidReason)actions+='<button data-action="discard">取下无效纸带</button>';
-      if(!s.motion&&!s.power&&!s.currentRun)html+='<div class="action-grid secondary-actions"><button data-action="return" title="拖动小车回起点的替代操作">回拉到起点</button><button data-action="mount" title="拖动纸带到车尾的替代操作">穿接新纸带</button></div>';
+    if(!run?.source&&(s.step<3||free)){
+      if(s.power){
+        actions+='<button type="button" data-action="power" id="powerButton">断开电源</button>';
+        if(s.stable&&atStart&&!s.motion&&!s.currentRun)
+          actions+='<button type="button" data-action="release" id="releaseButton">释放小车</button>';
+      }else if(!s.motion&&s.currentRun){
+        if(s.currentRun.invalidReason)actions+='<button type="button" data-action="discard">取下无效纸带</button>';
+        else{
+          actions+='<button type="button" data-action="save" id="saveButton">取带并保存</button>';
+          if((!free&&s.runs.some(r=>r.mass===s.currentRun.mass))||(free&&s.runs.length>=6))
+            actions+='<button type="button" data-action="discard">取下当前纸带</button>';
+        }
+      }else if(!s.motion){
+        if(s.trialDone||free)
+          html+='<div class="ctrl-line"><label for="massSelect">悬挂总质量</label><select id="massSelect">'+[.02,.01,.03].map(optionMass).join('')+'</select></div>';
+        if(!atStart)
+          actions+='<button type="button" data-action="return" title="拖动小车回起点的替代操作">回拉到起点</button>';
+        if(atStart&&!s.tapeMounted&&!s.runs.length&&(!s.trialDone||free))
+          actions+='<button type="button" data-action="trial">无带试车</button>';
+        if(atStart&&!s.tapeMounted&&(s.trialDone||free))
+          actions+='<button type="button" data-action="mount" title="拖动纸带到车尾的替代操作">穿接新纸带</button>';
+        if(s.tapeMounted)
+          actions+='<button type="button" data-action="power" id="powerButton">接通电源</button>';
+      }
     }
     if(run&&(s.step>=3||s.mode==='free')){
       if(!run.source||s.runs.length>1)
@@ -2200,7 +2214,8 @@
       actions+='<button data-action="fit" id="fitButton" class="primary">描点并拟合本条</button>';
     }
     if(resetRecovery&&s.mode==='guided')actions+='<button data-action="recover" class="recover-button">恢复重置前的实验</button>';
-    $('#apparatusControls').innerHTML=html;
+    $('#taskSetupControls').innerHTML=html;
+    $('#taskSetupControls').hidden=!html;
     $('#taskActionButtons').innerHTML=actions;
     $('#taskActionButtons').hidden=!actions;
   }
@@ -2338,7 +2353,8 @@
       if(result.ok){notify(result.suspect?'读数已保留；偏差超出估读容差，请复核':'点'+ui.point+'读数已记录');if(ui.point<6)choosePoint(ui.point+1);else{ui.controlKey='';$('#readingInput').value='';}render();}
     }
   }
-  for(const root of [$('#controlContent'),$('#apparatusControls')]){
+  {
+    const root=$('#controlContent');
     root.addEventListener('click',e=>{const button=e.target.closest('[data-action]');if(button)handler(button.dataset.action);});
     root.addEventListener('change',e=>{
       if(!allowed())return;
@@ -2682,7 +2698,7 @@
         $('#sourceTape').value=source.sourceId;
         await clickElement($('#paperSources [data-action="previous"]'),token);
       }else{
-        await clickElement($('#apparatusControls [data-action="trial"]'),token);await wait(AUTO_DEMO_TIMING.observe,token);
+        await clickElement($('#taskActionButtons [data-action="trial"]'),token);await wait(AUTO_DEMO_TIMING.observe,token);
       }
       for(const mass of (lab.getState().runs.length?[]:single?[.02]:[.02,.01,.03])){
         checkpoint(token);let s=lab.getState(),g=geometry(s);
