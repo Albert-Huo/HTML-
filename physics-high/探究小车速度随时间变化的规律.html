@@ -510,6 +510,8 @@
   .measuring #rigSvg{height:245px}
   .work-grid{display:none;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:12px}
   .measuring .work-grid{display:grid}
+  .work-grid:has(#graphPanel[hidden]){grid-template-columns:minmax(0,1fr)}
+  #graphPanel[hidden]{display:none!important}
   .work-card{min-width:0;border:1px solid #334c5c;border-radius:12px;background:rgba(14,29,40,.82);padding:10px}
   .work-head{font-size:13px;font-weight:700;color:#cbddea;min-height:22px}
   #pointMeta{font-size:11px;color:#8faebf;min-height:18px}
@@ -982,6 +984,8 @@
   #taskCard #speedLesson :is(.work-head,.reading-progress),#taskCard #readingForm label{color:inherit}
   #historyGraphSvg{display:block;width:100%;height:auto}
   #historyGraphLegend{display:grid;gap:4px}
+  #historyChart[data-range="comparison"] #historyGraphSvg{height:204px;border-radius:7px;background:#132634}
+  #historyChart[data-range="comparison"] #historyGraphLegend{font-size:15px;line-height:1.5}
   #slopeTools button{padding:8px 10px;min-height:44px;border:1px solid #395266;border-radius:8px;background:#152433;color:#d7e9f7;font:inherit;cursor:pointer}
   #slopeTools button[aria-pressed="true"]{border-color:#71d5ff;background:#17405c;color:#e5f7ff;font-weight:700}
   html[data-middle-task-controls] #taskCard[data-catalog-task="03"] #taskText[data-task-source-hidden]{display:block!important}
@@ -1326,7 +1330,7 @@
             <div class="fine-controls"><button id="fineLeft" type="button" aria-label="读数线向左微移0.1毫米">←</button><span>微移读数线</span><button id="fineRight" type="button" aria-label="读数线向右微移0.1毫米">→</button></div>
             <span id="readingProgress" class="reading-progress" aria-live="polite"></span>
           </section>
-          <section class="work-card" id="graphPanel" aria-label="速度时间图像">
+          <section class="work-card" id="graphPanel" aria-label="速度时间图像" hidden>
             <div class="work-head" id="graphTitle">三条纸带分别拟合</div><svg id="graphSvg" viewBox="0 0 420 204" aria-label="v-t图像，横轴时间，纵轴速度"></svg><div id="graphLegend"></div>
             <div id="slopeTools" hidden>
               <div class="slope-buttons" role="group" aria-label="选择要标出的图线点">
@@ -2071,14 +2075,16 @@
       $('#speedFeedback').textContent=checked?'计算正确：这个速度对应点2、t='+(2*T).toFixed(2)+' s。现在可计算本条其余速度并拟合。':'位置先由毫米换成米。先自己算一次，再在任务卡描点拟合。';
     }
   }
-  function drawGraph(s,runs,interval,clipId,interactive=false){
+  function drawGraph(s,runs,interval,clipId,interactive=false,width=420){
     const maxT=5.5*interval;
     const values=runs.flatMap(run=>[...run.fit.velocities,run.fit.intercept,run.fit.intercept+run.fit.slope*run.fit.times.at(-1)]);
     const minV=Math.min(0,...values)*1.15,maxV=Math.max(.5,...values)*1.15;
-    const x=t=>44+t/maxT*330,y=v=>167-(v-minV)/(maxV-minV)*133;
-    let html='<defs><clipPath id="'+clipId+'"><rect x="44" y="22" width="345" height="145"/></clipPath></defs><path d="M44 22V167H389" fill="none" stroke="#94afc2"/><text x="46" y="14" fill="#cbdeee" font-size="12">v / (m/s)</text><text x="343" y="197" fill="#cbdeee" font-size="12">t / s</text>';
-    for(let i=0;i<=5;i++)html+='<path d="M'+x(i*interval)+' 167v4" stroke="#91adbf"/><text x="'+x(i*interval)+'" y="185" text-anchor="middle" fill="#90aabe" font-size="11">'+(i*interval).toFixed(s.task==='03'?2:1)+'</text>';
-    for(let i=0;i<=4;i++){const v=minV+i*(maxV-minV)/4;html+='<path d="M44 '+y(v)+'H385" stroke="#243745"/><text x="36" y="'+(y(v)+4)+'" text-anchor="end" fill="#90aabe" font-size="11">'+v.toFixed(2)+'</text>';}
+    const single=s.task==='03',right=width-31,axisFont=single?12:15,tickFont=single?11:15;
+    const velocityLabelY=single?14:16,timeLabelY=single?197:201;
+    const x=t=>44+t/maxT*(right-59),y=v=>167-(v-minV)/(maxV-minV)*133;
+    let html='<defs><clipPath id="'+clipId+'"><rect x="44" y="22" width="'+(right-44)+'" height="145"/></clipPath></defs><path d="M44 22V167H'+right+'" fill="none" stroke="#94afc2"/><text x="46" y="'+velocityLabelY+'" fill="#cbdeee" font-size="'+axisFont+'">v / (m/s)</text><text x="'+(right-46)+'" y="'+timeLabelY+'" fill="#cbdeee" font-size="'+axisFont+'">t / s</text>';
+    for(let i=0;i<=5;i++)html+='<path d="M'+x(i*interval)+' 167v4" stroke="#91adbf"/><text x="'+x(i*interval)+'" y="185" text-anchor="middle" fill="#90aabe" font-size="'+tickFont+'">'+(i*interval).toFixed(s.task==='03'?2:1)+'</text>';
+    for(let i=0;i<=4;i++){const v=minV+i*(maxV-minV)/4;html+='<path d="M44 '+y(v)+'H'+(right-4)+'" stroke="#243745"/><text x="36" y="'+(y(v)+4)+'" text-anchor="end" fill="#90aabe" font-size="'+tickFont+'">'+v.toFixed(2)+'</text>';}
     if(!runs.length)html+='<text x="216" y="95" text-anchor="middle" fill="#819bac" font-size="14">测量后绘制v—t图像</text>';
     runs.forEach(run=>{
       const color=COLORS[s.runs.indexOf(run)%COLORS.length],fit=run.fit;
@@ -2120,20 +2126,33 @@
   }
   function renderGraph(s,run){
     const single=s.task==='03',runs=s.runs.filter(run=>run.fit);
-    const key=JSON.stringify([s.task,s.mode,run?.id,run?.measurement.q,runs.map(r=>[r.id,r.version,r.slopeMeasurement]),ui.slopeTarget]);
-    if(key===ui.graphKey)return;ui.graphKey=key;
-    const active=single?(run?.fit?[run]:[]):runs;
-    const interval=single&&run?run.measurement.q/run.frequency:.1;
-    graph.innerHTML=drawGraph(s,active,interval,'graphClip',single);
+    const history=$('#historyGraphSvg');
+    $('#graphPanel').hidden=!single;
     $('#historyChart').hidden=!runs.length;
+    const historyWidth=single?420:history.clientWidth;
+    const key=JSON.stringify([s.task,s.mode,run?.id,run?.measurement.q,runs.map(r=>[r.id,r.version,r.slopeMeasurement]),ui.slopeTarget,historyWidth]);
+    if(key===ui.graphKey)return;ui.graphKey=key;
+    const active=single&&run?.fit?[run]:[];
+    const interval=single&&run?run.measurement.q/run.frequency:.1;
+    if(single)graph.innerHTML=drawGraph(s,active,interval,'graphClip',true);
+    else graph.replaceChildren();
     const historyInterval=single&&runs.length?Math.max(...runs.map(r=>r.measurement.q/r.frequency)):.1;
-    $('#historyGraphSvg').innerHTML=runs.length?drawGraph(s,runs,historyInterval,'historyGraphClip'):'';
+    if(runs.length&&historyWidth){
+      history.setAttribute('viewBox',`0 0 ${historyWidth} 204`);
+      history.innerHTML=drawGraph(s,runs,historyInterval,'historyGraphClip',false,historyWidth);
+    }else history.replaceChildren();
     const legend=items=>items.map(r=>'<span style="color:'+COLORS[s.runs.indexOf(r)%COLORS.length]+'">'+
       (single?esc(tapeLabel(r)):Math.round(r.mass*1000)+' g · a='+r.fit.slope.toFixed(3)+' m/s² · b='+r.fit.intercept.toFixed(3)+' m/s')+'</span>').join('');
     $('#graphLegend').innerHTML=legend(active);
     $('#historyGraphLegend').innerHTML=legend(runs);
     renderSlopeTools(single?run:null);
   }
+  new ResizeObserver(entries=>{
+    if(entries.some(entry=>entry.contentRect.width>0)){
+      const state=lab.getState();
+      if(state.task==='02')renderGraph(state,selected(state));
+    }
+  }).observe($('#historyGraphSvg'));
   function openDataPanel(open){
     const mobile=stage.clientWidth<=720;
     data.classList.toggle('collapsed',!open);
@@ -2300,7 +2319,10 @@
     }
     if(action==='fit'&&run){
       const result=act('fitRun',run.id);
-      if(result.ok)notify(run.label+'已计算五个内部点并拟合');
+      if(result.ok){
+        notify(run.label+'已计算五个内部点并拟合');
+        if(s.task==='02'&&s.mode==='guided'&&lab.getState().runs.filter(item=>item.fit).length===3)openDataPanel(true);
+      }
     }
     if(action==='points'&&run){
       const result=act('configureMeasurement',run.id,{j0:Number($('#originInput').value),q:Number($('#intervalSelect').value)});
@@ -2527,6 +2549,7 @@
     $('#taskCard').dataset.catalogTask=task;
     $('#graphTitle').textContent=single?'从 v–t 拟合线取点':'三条纸带分别拟合';
     $('#historyGraphTitle').textContent=single?'纸带的速度图像':'三条纸带的速度图像';
+    $('#historyChart').dataset.range=single?'single':'comparison';
     $('#paperList').setAttribute('aria-label',single?'纸带采样进度':'三档槽码采样进度');
     $('#experimentMethod').innerHTML='<b>关键操作与现象：</b>'+(single?'选用上一项的纸带、教材示例，或自行采带。量出七个计数点的位置，画出速度图像；当散点近似落在直线上时，用直线斜率求加速度。':'先采集三条不同槽码条件的纸带，再用毫米尺读数、计算速度并分别作图。');
     $('#doneMessage').textContent=single?'你已由同一条拟合线上的两点测出加速度。':'你已完成全部实验步骤。';

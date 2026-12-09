@@ -1249,16 +1249,19 @@ body #app #stage #playfield{position:relative;inset:auto}
   .rod-values>div,.rod-means>div{padding:5px 4px;background:#172f3b;border:1px solid #577b83;border-radius:7px}
   .rod-values dt{font-size:15px;color:#d4e8e6}
   .rod-values dd{margin:2px 0 0}
-  #labBench :is(.rod-values output,#cursorRead,.rod-means output),
-  :root[data-theme="light"] body #app #stage #labBench :is(.rod-values output,#cursorRead,.rod-means output){
+  :is(#labBench,#dataDock) :is(.rod-values output,#cursorRead,.rod-means output),
+  :root[data-theme="light"] body #app #stage #labBench :is(.rod-values output,#cursorRead){
     color:#c5f5df;font-size:17px;font-weight:750;white-space:nowrap}
-  #labBench .rod-tip{background:#24453f;color:#e2f4e9;border:1px solid #648f84;border-radius:8px;padding:6px;font-size:15px;margin:0}
+  :is(#labBench,#dataDock) .rod-tip{background:#24453f;color:#e2f4e9;border:1px solid #648f84;border-radius:8px;padding:6px;font-size:15px;margin:0}
   #labBench #benchFeedback,:root[data-theme="light"] #labBench #benchFeedback{color:#ffd09a;font-size:15px;margin:0}
-  #labBench .rod-section{display:grid;gap:7px}
-  #labBench .rod-section :is(h3,p){margin:0;color:#dcefe6;font-size:15px}
-  #labBench .rod-section h3{font-size:17px}
+  :is(#labBench,#dataDock) .rod-section{display:grid;gap:7px}
+  :is(#labBench,#dataDock) .rod-section :is(h3,p){margin:0;color:#dcefe6;font-size:15px}
+  :is(#labBench,#dataDock) .rod-section h3{font-size:17px}
+  #rodHistory[hidden]{display:none}
   .rod-means{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px}
   .rod-means>div{display:flex;flex-wrap:wrap;align-items:center;gap:4px;color:#d4e8e6;font-size:15px}
+  :root[data-theme="light"] #dataDock #rodHistory :is(.rod-tip,.rod-means>div){background:#e6f1ee;color:#254853}
+  :root[data-theme="light"] #dataDock #rodHistory :is(p,.rod-means output){color:#254853}
   #swingStatus{min-height:3.95em;box-sizing:border-box}
   #stage #dataDock #recordsTable{display:block}
   #stage #dataDock #recordsTable thead{display:none}
@@ -1316,13 +1319,6 @@ body #app #stage #playfield{position:relative;inset:auto}
           <button id="timerArm" type="button">准备计时</button>
         </div>
         <p id="benchFeedback" role="status" hidden></p>
-        <section class="rod-section" aria-labelledby="plotTitle">
-          <h3 id="plotTitle">周期与等效重力</h3>
-          <p id="plotHint">保存一次有效计时后，图上出现对应档位的平均点。</p>
-          <canvas id="plotCanvas" role="img" aria-label="横轴是等效重力加速度开方后的倒数，纵轴是实测周期，每档点取该档实测记录平均。"></canvas>
-          <div id="meanRows" class="rod-means" aria-label="各档实测平均周期"></div>
-          <div class="rod-tip" id="fitRead">至少有三档实测点后可计算过原点的拟合斜率。</div>
-        </section>
       </div>
     </div></div>
     <div class="mobile-tabs" id="mobileTabs" role="group" aria-label="实验数据面板切换">
@@ -1344,6 +1340,13 @@ body #app #stage #playfield{position:relative;inset:auto}
       <p id="resultNote" hidden></p>
       <p id="emptyRecords" class="empty">等待有效的实验记录。</p>
       <div id="recordChart" hidden></div>
+      <section class="rod-section" id="rodHistory" aria-labelledby="plotTitle" hidden>
+        <h3 id="plotTitle">周期与等效重力</h3>
+        <p id="plotHint">实心点是各档平均值。</p>
+        <canvas id="plotCanvas" role="img" aria-label="横轴是等效重力加速度开方后的倒数，纵轴是实测周期，每档点取该档实测记录平均。"></canvas>
+        <div id="meanRows" class="rod-means" aria-label="各档实测平均周期"></div>
+        <div class="rod-tip" id="fitRead">至少有三档实测点后可计算过原点的拟合斜率。</div>
+      </section>
       <table id="recordsTable" hidden><thead><tr></tr></thead><tbody id="recordBody"></tbody></table>
     </div></div></section>
 
@@ -2067,19 +2070,20 @@ function paintAngle(){
 }
 function drawSamples(){
   const rows=shownRows(),groups=M.aggregate(rows),k=M.fit(groups);
+  visible('rodHistory',rows.length>0);
   drawGraph(rows,groups,k);
   const signature=rows.map(row=>row.id).join('/');
   if(signature!==plotSignature){
     plotSignature=signature;
     $('meanRows').replaceChildren(...groups.map(item=>{
       const tile=document.createElement('div'),label=document.createElement('span'),value=document.createElement('output');
+      label.className='rod-mean-label';
       label.textContent='垫块 '+item.block+' · '+item.count+' 次';
       value.textContent=fixed(item.T,4)+' s';
       tile.append(label,value);
       return tile;
     }));
   }
-  $('plotHint').textContent=groups.length?'实心点是各档平均。每档三次原读数可在数据面板查阅。':'保存一次有效计时后，图上出现对应档位的平均点。';
   $('fitRead').textContent=k===null?'至少有三档实测点后可计算过原点的拟合斜率。':
     '实测斜率 '+fixed(k,4)+' √m。由固定摆长算得 '+fixed(2*Math.PI*Math.sqrt(M.L),4)+' √m。';
 }
@@ -2129,6 +2133,7 @@ function finish(event){
   else{preview=0;sync();}
 }
 function bind(){
+  new ResizeObserver(drawSamples).observe($('plotCanvas'));
   action('blockSelect',event=>chooseBlock(Number(event.target.value)),'change');
   action('resetSwing',stopSwing);action('readAngle',readAngle);action('timerArm',timer);
   for(const [id,kind] of [['angleGrip','angle'],['bobGrip','bob']]){

@@ -895,6 +895,10 @@ input,select{color:#edf8ff;background:#132b3b;border:1px solid #507087;border-ra
   #taskCard #readingForm label {white-space:nowrap;}
   #dataDock #analysisResult {margin-block:6px 10px;}
   :root[data-theme="light"] #dataDock #analysisResult {color:#265560;}
+  #dataDock .energy-bars{display:block;width:100%;min-width:0;height:124px;--bars-text:#d4e8f7;--bars-p:#8ee3bc;--bars-k:#8cbef0}
+  #dataDock .energy-evidence{font-size:15px}
+  :root[data-theme="light"] #dataDock .energy-evidence{color:#244957}
+  :root[data-theme="light"] #dataDock .energy-bars{--bars-text:#244957;--bars-p:#16624e;--bars-k:#285c83}
   :root[data-theme="light"] #energySetup select {background:#fff;color:#25374d;}
   @media(max-width:720px){
     #dataTab {min-height:44px;position:relative;}
@@ -1170,7 +1174,6 @@ input,select{color:#edf8ff;background:#132b3b;border:1px solid #507087;border-ra
 
   </div>
   <div class="scale-note">量程 0–80 cm · 分度 1 mm · 估读到 0.01 cm<br>先拖尺零线对齐参考线，再拖蓝色游标对准点。</div>
-  <div class="energy-results" id="stageResult" hidden><div class="energy-evidence" id="energyEvidence"></div><svg id="energyBars" class="energy-bars" viewBox="0 0 360 115" aria-label="每单位质量的势能减少与动能增加比较"></svg></div>
  </div>
 </div>
 
@@ -1200,6 +1203,10 @@ input,select{color:#edf8ff;background:#132b3b;border:1px solid #507087;border-ra
         <button id="dataToggleBtn" type="button" aria-controls="dataDock" aria-expanded="false">展开</button>
       </div>
       <div class="dock-body"><div class="entry-panel-scroll">
+        <div class="energy-results" id="stageResult" hidden>
+          <div class="energy-evidence" id="energyEvidence"></div>
+          <svg id="energyBars" class="energy-bars" role="img" viewBox="0 0 360 124" aria-label="每单位质量的势能减少与动能增加比较"></svg>
+        </div>
         <div id="history"></div>
         <button class="sheet-close" id="dataSheetCloseBtn" type="button" aria-label="收起数据面板" title="收起">⌄</button></div>
       </div>
@@ -1370,10 +1377,35 @@ function renderTape(){const s=lab.s,run=selected(),listKey=s.runs.map(r=>r.id+':
  zoom.innerHTML=`<defs><clipPath id="zoomClip"><rect x="8" y="0" width="344" height="110"/></clipPath></defs><rect x="1" y="1" width="358" height="108" rx="8" fill="#0b1924" stroke="#42647b"/><g clip-path="url(#zoomClip)"><path d="M8 24H352V42H8Z" fill="#e2d5b1"/><circle cx="${zx(target)}" cy="33" r="3.1" fill="#293e49"/><path d="M${zx(target)} 14V43" stroke="#ffd166" stroke-width="1.2"/><rect x="8" y="49" width="344" height="57" fill="#e7dfcc"/>${ticks(start-10,start+30,mm=>zx(mm+s.rulerZero),50,12,5)}<g data-tool="cursor" role="slider" tabindex="0" aria-label="拖动蓝色游标对准待测点"><path d="M${zx(s.cursor)} 4V106" stroke="#63caff" stroke-width="2"/><path d="M${zx(s.cursor)-6} 5l6 9 6-9Z" fill="#63caff"/><rect x="${zx(s.cursor)-14}" y="3" width="28" height="103" fill="transparent"/></g></g><text x="344" y="17" text-anchor="end" fill="#c9ddeb" font-size="12">cm</text>`;
 }
 function resultText(e){return e.kind==='equal'?'在本测量误差范围内，重力势能减少量与动能增加量相等。':e.kind==='loss'?'差异超出读数误差：动能增量较小，与阻力做负功一致。':'动能增量偏大，需复查读数、周期或模型。';}
+function renderEnergyBars(e){
+ const graph=$('#energyBars'),width=graph.clientWidth;
+ if(!width){return;}
+ const scale=Math.max(12,width-119)/Math.max(.01,e.P,e.K);
+ const potential=e.P*scale,kinetic=Math.max(0,e.K)*scale;
+ graph.setAttribute('viewBox',`0 0 ${width} 124`);
+ graph.innerHTML=`<g font-size="15" fill="var(--bars-text)">
+  <text x="5" y="17">每单位质量能量 / (J/kg)</text>
+  <text x="5" y="47" fill="var(--bars-p)">g h</text>
+  <rect x="55" y="31" width="${potential}" height="23" rx="3" fill="#61c89f"/>
+  <text x="${60+potential}" y="47">${e.P.toFixed(3)}</text>
+  <text x="5" y="80" fill="var(--bars-k)">Δv²/2</text>
+  <rect x="55" y="64" width="${kinetic}" height="23" rx="3" fill="#649dd7"/>
+  <text x="${60+kinetic}" y="80">${e.K.toFixed(3)}</text>
+  <text x="5" y="113">差值 ${e.D.toFixed(3)} · 误差界 ±${e.U.toFixed(3)}</text>
+ </g>`;
+}
 function renderResult(){const s=lab.s,rec=s.records.find(r=>r.id===s.currentRecord),e=rec?.result;
- $('#stageResult').hidden=!e;if(e){$('#energyEvidence').innerHTML=`<span>h<sub>AB</sub> = ${e.h.toFixed(4)} m</span><span>Δt = ${e.dt.toFixed(2)} s</span><span>v<sub>A</sub> = ${e.vA.toFixed(3)} m/s</span><span>v<sub>B</sub> = ${e.vB.toFixed(3)} m/s</span>`;const scale=230/Math.max(.01,e.P,e.K);$('#energyBars').innerHTML=`<text x="8" y="15" fill="#d4e8f7" font-size="12">同一记录 · 每单位质量能量 / (J/kg)</text><text x="5" y="43" fill="#8ee3bc" font-size="12">g h</text><rect x="55" y="27" width="${e.P*scale}" height="23" rx="3" fill="#61c89f"/><text x="${60+e.P*scale}" y="43" fill="#d4e8f7" font-size="12">${e.P.toFixed(3)}</text><text x="5" y="76" fill="#8cbef0" font-size="12">Δv²/2</text><rect x="55" y="60" width="${Math.max(0,e.K)*scale}" height="23" rx="3" fill="#649dd7"/><text x="${60+Math.max(0,e.K)*scale}" y="76" fill="#d4e8f7" font-size="12">${e.K.toFixed(3)}</text><text x="8" y="108" fill="#d5dfe7" font-size="12">差值 ${e.D.toFixed(3)} · 保守误差界 ±${e.U.toFixed(3)} J/kg</text>`;}
+ $('#stageResult').hidden=!e;
+ if(e){
+  $('#energyEvidence').innerHTML=`<span>h<sub>AB</sub> = ${e.h.toFixed(4)} m</span><span>Δt = ${e.dt.toFixed(2)} s</span><span>v<sub>A</sub> = ${e.vA.toFixed(3)} m/s</span><span>v<sub>B</sub> = ${e.vB.toFixed(3)} m/s</span>`;
+  renderEnergyBars(e);
+ }else $('#energyBars').replaceChildren();
  $('#analysisResult').innerHTML=s.analysis?`<b>${resultText(s.analysis)}</b><br>D=${s.analysis.D.toFixed(3)} J/kg；U=${s.analysis.U.toFixed(3)} J/kg。`+(s.analysis.h<.15?'<br>此选区较短，读数误差占比会增大。':''):'';
 }
+new ResizeObserver(()=>{
+ const s=lab.s,e=s.records.find(r=>r.id===s.currentRecord)?.result;
+ if(e)renderEnergyBars(e);
+}).observe($('#energyBars'));
 function renderActions(){const s=lab.s,key=[s.mode,s.task,s.power,s.threaded,s.current?.id,s.completed,s.r,s.k,s.locked,s.records.length].join('|');if(ui.actionsKey===key)return;ui.actionsKey=key;
  let h='',setup='';if(s.mode==='free')setup+=`<label class="ctrl-row">恒阻力近似 r<select id="resistance"><option value="0" ${s.r===0?'selected':''}>0 m/s²</option><option value="0.1" ${s.r===.1?'selected':''}>0.10 m/s²</option><option value="1" ${s.r===1?'selected':''}>1.00 m/s²</option></select></label><label class="ctrl-row">邻点间隔 k<select id="interval"><option value="1" ${s.k===1?'selected':''}>1 · Δt=0.02 s</option><option value="2" ${s.k===2?'selected':''}>2 · Δt=0.04 s</option></select></label>`;
  if(s.task<=2||s.mode==='free'){

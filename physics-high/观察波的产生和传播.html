@@ -988,7 +988,7 @@ body #app #stage #playfield{position:relative;inset:auto}
 .wave-positions b:nth-child(1){left:28.57%}.wave-positions b:nth-child(2){left:57.14%}.wave-positions b:nth-child(3){left:85.71%}
 #waveClockBar{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:3px 12px;font-size:15px}
 #labBench #waveClock{font-size:17px;letter-spacing:.015em}
-.wave-controls{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
+.wave-controls{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
 #labBench .wave-controls button{font-size:15px;min-width:0}
 #labBench .wave-controls button[data-active]{border-color:#c2b48d;box-shadow:inset 0 0 0 1px #b5ad90}
 .wave-evidence h3{font-size:15px;margin:0 0 6px;font-weight:650}
@@ -996,7 +996,6 @@ body #app #stage #playfield{position:relative;inset:auto}
 .wave-readings span{min-width:0;border-inline-start:2px solid #a55f55;padding-inline-start:6px}
 .wave-readings small{display:block;color:var(--lab-label);font-size:15px;line-height:1.3}
 #labBench .wave-readings output{font-size:17px;white-space:nowrap}
-@media(max-width:540px){.wave-controls{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:720px){
   body #app #stage #dataTab{font-size:15px!important}
   body #app>.toolbar>:is(#resetBtn,#autoDemoBtn,#freeBtn){font-size:15px!important}
@@ -1276,8 +1275,6 @@ body #app #stage #playfield{position:relative;inset:auto}
           <span id="waveCondition">向上或向下拖动手柄</span>
         </div>
         <div id="lessonInputs" class="wave-controls" aria-label="起振方式">
-          <button type="button" id="waveUp">单次上抖</button>
-          <button type="button" id="waveDown">单次下抖</button>
           <button type="button" id="waveContinuous">连续抖动</button>
           <button type="button" id="waveStop" disabled>停止起振</button>
         </div>
@@ -1712,11 +1709,10 @@ function launch(spec){
 const M = WaveRopeModel;
 const stimuli = ['up','down','continuous'];
 const names = {up:'单次上抖',down:'单次下抖',continuous:'连续抖动'};
-const buttons = {up:'waveUp',down:'waveDown',continuous:'waveContinuous'};
 const keys = ['A','B','C'];
 const steps = [
-  ['从绳端向上抖一次','向上拖手柄或选「单次上抖」。观察红色标记先后离开平衡位置，等扰动传播过三个标记再记录。'],
-  ['从绳端向下抖一次','向下拖手柄或选「单次下抖」。比较弯曲方向，并等凹下的扰动通过三个点。'],
+  ['从绳端向上抖一次','向上拖手柄，或聚焦手柄后按上方向键。等扰动传播过三个标记再记录。'],
+  ['从绳端向下抖一次','向下拖手柄，或聚焦手柄后按下方向键。对照三处标记的首次振动。'],
   ['观察连续抖动','启动连续抖动，观察同一标记的上下变化。三处都上下动过后停止起振，等波列离开再记录。'],
   ['比较三次观察','打开数据面板，对照三次观察中红色标记的到达顺序和局部振动方向。']
 ];
@@ -1861,10 +1857,8 @@ function render(){
   const t=run?.time ?? 0;
   $('waveClock').textContent=fixed(t,2)+' s';
   $('waveCondition').textContent=run?names[run.kind]+(run.stopAt!==null?' · 起振已停':''):'向上或向下拖动手柄';
-  for(const [kind,id] of Object.entries(buttons)){
-    $(id).disabled=running();
-    $(id).toggleAttribute('data-active',running()&&run.kind===kind&&run.stopAt===null);
-  }
+  $('waveContinuous').disabled=running();
+  $('waveContinuous').toggleAttribute('data-active',running()&&run.kind==='continuous'&&run.stopAt===null);
   $('waveStop').disabled=!running()||run.kind!=='continuous'||run.stopAt!==null;
   $('ropeGrip').disabled=running();
   $('ropeGrip').style.top=(100*py(M.displacement(run,0))/rig.height)+'%';
@@ -1890,10 +1884,11 @@ function analyze(){
 }
 
 function bind(){
-  for(const [kind,id] of Object.entries(buttons)) action(id,()=>begin(kind));
+  action('waveContinuous',()=>begin('continuous'));
   action('waveStop',finishDrive);
   const handle=$('ropeGrip');
-  function clearGrip(){
+  function clearGrip(event){
+    if(gripDrag?.id!==event.pointerId)return;
     gripDrag=null;
     handle.removeAttribute('data-dragging');
   }
@@ -1903,14 +1898,15 @@ function bind(){
     handle.setPointerCapture(event.pointerId);
     handle.setAttribute('data-dragging','');
   });
-  handle.addEventListener('pointerup',event=>{
+  window.addEventListener('pointerup',event=>{
     if(gripDrag?.id!==event.pointerId)return;
     const delta=event.clientY-gripDrag.start;
-    clearGrip();
-    if(Math.abs(delta)<12){note('按住手柄向上或向下拖动，也可使用下方按钮。',true);return;}
+    clearGrip(event);
+    if(Math.abs(delta)<12){note('拖动手柄至少一小段，或聚焦手柄后按上、下方向键。',true);return;}
     begin(delta<0?'up':'down');
-  });
-  for(const event of ['pointercancel','lostpointercapture'])handle.addEventListener(event,clearGrip);
+  },true);
+  window.addEventListener('pointercancel',clearGrip,true);
+  handle.addEventListener('lostpointercapture',clearGrip);
   handle.addEventListener('keydown',event=>{
     if (!['ArrowUp','ArrowDown'].includes(event.key)||lab.auto) return;
     event.preventDefault();
@@ -1936,7 +1932,7 @@ launch({
       (point.up&&point.down?' · 上下都观察到':''))],
   async demo(d){
     for(const kind of stimuli){
-      await d.press(buttons[kind],()=>begin(kind));
+      await d.press(kind==='continuous'?'waveContinuous':'ropeGrip',()=>begin(kind));
       if(kind==='continuous'){
         await d.wait(2600);
         await d.press('waveStop',finishDrive);
@@ -2726,7 +2722,7 @@ launch({
       installDesktopPanels();
     })();
   </script>
-<script type="application/json" data-middle-task-config>{"liveHint": true, "steps": [{"title": "从绳端向上抖一次", "hint": "向上拖手柄或选「单次上抖」，等扰动经过三个红色标记后再记录。"}], "recordLabel": "记录本轮观察", "analysisLabel": "比较三次观察"}</script>
+<script type="application/json" data-middle-task-config>{"liveHint": true, "steps": [{"title": "从绳端向上抖一次", "hint": "向上拖手柄，或聚焦手柄后按上方向键，等扰动经过三个红色标记后再记录。"}], "recordLabel": "记录本轮观察", "analysisLabel": "比较三次观察"}</script>
 <style data-middle-task-controls="v1">
 html[data-middle-task-controls] #taskCard #taskEntryActions,
 html[data-middle-task-controls] #taskCard #taskHint,

@@ -822,6 +822,8 @@
 #stage{height:calc(660px + var(--hint-room,0px))}
 #instrumentNote{font-size:13px;line-height:1.6}
 #calculationResult,#graphResult{font-size:14px;line-height:1.7;overflow-wrap:anywhere}
+#comparisonGraph{display:block;width:100%;height:352px;border-radius:7px;background:#132634}
+#comparisonNote{font-size:15px;line-height:1.5}
 #calculationResult p,#graphResult p{margin:7px 0}
 #calculationResult .formula{font-variant-numeric:tabular-nums}
 :root[data-theme="light"] #calculationResult .formula{color:#7a4d00}
@@ -1158,7 +1160,7 @@
     <button class="hint-lamp" id="hintLamp" type="button" data-stage-hint="custom" aria-label="查看提示" aria-controls="hintPop" aria-expanded="false">💡</button>
     <div class="hint-pop" id="hintPop" role="status"></div>
     <div class="lab-area" id="labArea">
-      <div class="playfield" id="playfield"><nav id="workNav" aria-label="实验工作区"><button data-view="rig">装置</button><button data-view="balance">天平</button><button data-view="tape">纸带</button><button data-view="graph">图像</button></nav><div data-task-observations id="newtonBenchControls" aria-label="实验台控制"><button id="freeSeriesBtn" hidden>探索分组：a—F</button><button id="pushBtn">轻推小车</button><button id="runBtn" class="primary">释放小车</button><div id="tapeActions"><button id="previousSegment">上一段</button><button id="nextSegment">下一段</button></div></div><div id="sceneCaption"></div><svg id="scene" role="img" aria-label="可操作实验器材"></svg><div id="instrumentNote"></div><div id="demoCursor" hidden></div></div>
+      <div class="playfield" id="playfield"><nav id="workNav" aria-label="实验工作区"><button data-view="rig">装置</button><button data-view="balance">天平</button><button data-view="tape">纸带</button><button data-view="graph" aria-controls="dataDock" aria-expanded="false">图像</button></nav><div data-task-observations id="newtonBenchControls" aria-label="实验台控制"><button id="freeSeriesBtn" hidden>探索分组：a—F</button><button id="pushBtn">轻推小车</button><button id="runBtn" class="primary">释放小车</button><div id="tapeActions"><button id="previousSegment">上一段</button><button id="nextSegment">下一段</button></div></div><div id="sceneCaption"></div><svg id="scene" role="img" aria-label="可操作实验器材"></svg><div id="instrumentNote"></div><div id="demoCursor" hidden></div></div>
     </div>
 
     <div class="mobile-tabs" id="mobileTabs" role="group" aria-label="实验数据面板切换">
@@ -1185,7 +1187,12 @@
         <button id="dataToggleBtn" type="button" aria-controls="dataDock" aria-expanded="false">展开</button>
       </div>
       <div class="dock-body">
-        <div id="recordContent"><div id="trialProgress" hidden></div>
+        <div id="recordContent">
+          <section id="comparisonChart" aria-label="已保存纸带的加速度图像" hidden>
+            <svg id="comparisonGraph" role="img" aria-label="固定总质量时的 a—F 图和固定悬码质量时的 a—1/M 图"></svg>
+            <p id="comparisonNote"></p>
+          </section>
+          <div id="trialProgress" hidden></div>
         <div id="records"><div class="empty">暂无记录。</div></div></div>
         <button class="sheet-close" id="dataSheetCloseBtn" type="button" aria-label="收起数据面板" title="收起">⌄</button>
       </div>
@@ -1324,7 +1331,8 @@
 <script id="physicsLabShellTemplate">(()=>{
  'use strict';
  const $=q=>document.querySelector(q),all=q=>[...document.querySelectorAll(q)],api=NewtonSecondLab,lab=api.createLab(),clone=x=>JSON.parse(JSON.stringify(x)),clamp=(x,a,b)=>Math.max(a,Math.min(b,x));
- const svg=$('#scene'),stage=$('#stage'),area=$('#labArea'),control=$('#controlDock'),data=$('#dataDock');
+ const svg=$('#scene'),stage=$('#stage'),area=$('#labArea'),control=$('#controlDock'),data=$('#dataDock'),comparisonGraph=$('#comparisonGraph');
+ let comparisonKey='';
  const ui={view:'balance',segment:0,zero:4,cursor:0,selectedRecord:null,unread:0,warning:false,drag:null,auto:false,paused:false,token:0,internal:false,entry:null,freeArchive:[],status:'先空载调零',cursorPoint:null};
  const AUTO_DEMO_TIMING={cursorPress:220,panelReveal:180,buttonAim:360,dragSoft:720,actionMotion:820,observePrimary:1000,observeReading:1300,recordConfirm:650,stepTransition:650,analysisLead:950};
  const tasks=[['用天平分别称量小车与悬码，并装纸带','先空载调零，再左物右码；称完将物体放回。'],['脱开悬码，垫高右端并轻推小车','带纸带通电，观察点距是否均匀。'],['保持小车总质量不变，改变悬码','依次取8、12、16 g；每条纸带测6段。'],['保持悬码不变，改变小车总质量','保持16 g，车总质量400、500、600 g分别称量与复核补偿。'],['分别作a—F、a—1/M图像','两组各至少3个条件，比较散点与直线。']];
@@ -1342,13 +1350,21 @@
    if(method==='readSegment'){$('#lengthInput').value='';if(ui.segment<5)selectSegment(ui.segment+1);notify('段长已记录');}
    if(method==='save'){if(data.classList.contains('collapsed'))ui.unread++;window.labSoundBus?.play('record');notify(r.record.tapeId+'已保存，a='+r.record.a.toFixed(3)+' m/s²');}
    if(method==='verifyComp')notify('点距均匀，补偿已确认');
-   if(method==='analyze'){ui.view='graph';setPanel(data,false);notify('两组图像已分别拟合');}
+   if(method==='analyze'){setPanel(data,false);notify('两组图像已分别拟合');}
    const after=lab.snapshot();if(after.step!==before.step){$('#checkmark').classList.add('active');clearTimeout(checkTimer);checkTimer=setTimeout(()=>$('#checkmark').classList.remove('active'),520);window.labSoundBus?.play('step');}
    if(after.complete&&!before.complete){$('#doneMask').style.display='flex';$('.modal p').textContent='六条纸带形成了两组独立证据。两图的加速度均由你记录的六段长度计算。';window.labSoundBus?.play('complete');}
    lastKey='';render();return r;
  }
  function setPanel(panel,collapsed){if(!collapsed&&stage.clientWidth<=720)(panel===control?data:control).classList.add('collapsed');panel.classList.toggle('collapsed',collapsed);if(panel===data&&!collapsed)ui.unread=0;syncPanels();}
- function syncPanels(){[control,data].forEach((p,i)=>{const open=!p.classList.contains('collapsed');$(i?'#dataToggleBtn':'#controlToggleBtn').textContent=open?'收起':'展开';$(i?'#dataTab':'#experimentTab').classList.toggle('active',open);$(i?'#dataTab':'#experimentTab').setAttribute('aria-expanded',String(open));});$('#mobileTabs').classList.toggle('attached',!data.classList.contains('collapsed'));$('#dataToggleBtn').setAttribute('aria-expanded',String(!data.classList.contains('collapsed')));for(const id of ['#dataNotice','#mobileNotice']){$(id).hidden=!ui.unread;$(id).textContent=ui.unread > 99 ? '99+' : ui.unread;} }
+ function syncPanels(s=lab.snapshot()){
+   [control,data].forEach((p,i)=>{const open=!p.classList.contains('collapsed');$(i?'#dataToggleBtn':'#controlToggleBtn').textContent=open?'收起':'展开';$(i?'#dataTab':'#experimentTab').classList.toggle('active',open);$(i?'#dataTab':'#experimentTab').setAttribute('aria-expanded',String(open));});
+   const dataOpen=!data.classList.contains('collapsed');
+   $('#mobileTabs').classList.toggle('attached',dataOpen);
+   $('#dataToggleBtn').setAttribute('aria-expanded',String(dataOpen));
+   $('[data-view=graph]').setAttribute('aria-expanded',String(dataOpen));
+   $('#analyzeBtn').hidden=!dataOpen||s.mode==='guided'&&s.step<4;
+   for(const id of ['#dataNotice','#mobileNotice']){$(id).hidden=!ui.unread;$(id).textContent=ui.unread > 99 ? '99+' : ui.unread;}
+ }
  function geometry(s=lab.snapshot()){
    const width=svg.clientWidth<560?360:720,height=440,k=width<560?.48:1,boardLeft=width<560?48:75,boardRight=width-35,boardY=width<560?143:154;
    const rad=s.theta*Math.PI/180,scale=Math.min((boardRight-boardLeft-90*k)/.9,(420-boardY-58*k)/.65);
@@ -1433,7 +1449,7 @@
  function visibleAnalysis(s){return s.analysis&&['F','M'].every(series=>s.analysis[series].recordIds.every(id=>s.records.some(r=>r.recordId===id&&r.mode===s.mode)))?s.analysis:null;}
  function graphRows(s,series){return s.records.filter(r=>r.mode===s.mode&&r.series===series&&r.valid&&Number.isFinite(r.a));}
  function renderGraph(s,g){
-   const w=g.width,h=g.height,half=h/2,font=13,analysis=visibleAnalysis(s);let out='';
+   const w=g.width,h=g.height,half=h/2,font=15,analysis=visibleAnalysis(s);let out='';
    ['F','M'].forEach((series,i)=>{
      const rows=graphRows(s,series),f=analysis?.[series],top=i*half,left=48,right=w-18,base=top+half-57,plotTop=top+43,plotH=base-plotTop;
      const xs=rows.map(r=>series==='F'?r.m_g/1000*api.G:1000/r.M_g),ys=rows.map(r=>r.a);
@@ -1442,7 +1458,7 @@
      const lineValues=f?[f.intercept,f.slope*xmax+f.intercept]:[];
      const ymax=niceMax(Math.max(...ys,...lineValues,.1)*1.06),ymin=Math.min(0,...ys,...lineValues)<0?-niceMax(Math.abs(Math.min(...ys,...lineValues))):0;
      const x=v=>left+v/xmax*(right-left),y=v=>base-(v-ymin)/(ymax-ymin)*plotH;
-     out+=text(left,top+18,series==='F'?'固定 M · a—F':'固定 m · a—1/M',14,'#9bd3ff','start');
+     out+=text(left,top+18,series==='F'?'固定 M · a—F':'固定 m · a—1/M',font,'#9bd3ff','start');
      out+=text(left,top+36,'a / (m/s²)',font,'#d6e8f0','start');
      out+=`<defs><clipPath id="plot-${series}"><rect x="${left}" y="${plotTop}" width="${right-left}" height="${plotH}"/></clipPath></defs>`;
      out+=path(`M${left} ${plotTop}V${base}H${right}`,'#93aab8',1.5);
@@ -1459,8 +1475,19 @@
      if(!rows.length)out+=text((left+right)/2,(plotTop+base)/2,'测得数据后，散点逐个出现',font,'#a7bdcb');
      out+=text(left,top+half-4,f?`斜率 ${f.slope.toFixed(3)} ${series==='F'?'kg⁻¹':'N'} · 截距 ${f.intercept.toFixed(3)}`:`${rows.length}条记录 · ${new Set(xs).size}/3种条件`,font,f?'#e6d498':'#c5d8e7','start');
    });
-   $('#instrumentNote').textContent=analysis?'绿线为实测拟合；实验面板内可比较斜率与预期值。':'黄点来自已保存读数。补齐两组条件后点击“分别拟合两图”，再比较斜率与截距。';
+   $('#comparisonNote').textContent=analysis?'绿线为实测拟合。结合两组各自的斜率与截距比较。':'黄点来自已保存读数。补齐两组条件后，分别拟合并比较斜率与截距。';
    return out;
+ }
+ function renderComparison(s){
+   const rows=[...graphRows(s,'F'),...graphRows(s,'M')];
+   $('#comparisonChart').hidden=!rows.length;
+   const width=comparisonGraph.clientWidth,height=comparisonGraph.clientHeight;
+   if(!rows.length||!width||!height)return;
+   const key=JSON.stringify([s.mode,width,height,rows.map(row=>[row.recordId,row.a]),visibleAnalysis(s)]);
+   if(key===comparisonKey)return;
+   comparisonKey=key;
+   comparisonGraph.setAttribute('viewBox',`0 0 ${width} ${height}`);
+   comparisonGraph.innerHTML=renderGraph(s,{width,height});
  }
  function renderCalculations(s){
    const r=chosen(s),d=r?.derived,box=$('#calculationResult');
@@ -1469,7 +1496,7 @@
      const v=r.rawReadings,parts=[d.a1,d.a2,d.a3],front=v.slice(0,3).reduce((a,b)=>a+b,0),back=v.slice(3).reduce((a,b)=>a+b,0);
      box.innerHTML=`<b>${r.tapeId} · 逐差计算</b><p>每段 T=${r.T.toFixed(2)} s；1 cm = 0.01 m。</p>`+parts.map((a,i)=>`<p class="formula">a${i+1} = (${v[i+3].toFixed(2)} − ${v[i].toFixed(2)}) × 0.01 ÷ (3 × ${r.T.toFixed(2)}²)<br>= ${a.toFixed(3)} m/s²</p>`).join('')+`<p><b>平均 a = ${d.a.toFixed(3)} m/s²</b><br>也可用 (${back.toFixed(2)} − ${front.toFixed(2)}) × 0.01 ÷ (9 × ${r.T.toFixed(2)}²)。</p><p>以上均由这条纸带的六段确认读数计算。</p>`;
    }
-   const result=$('#graphResult'),analysis=visibleAnalysis(s);result.hidden=ui.view!=='graph'||!analysis;
+   const result=$('#graphResult'),analysis=visibleAnalysis(s);result.hidden=!analysis;
    if(!result.hidden)result.innerHTML=['F','M'].map(series=>{
      const f=analysis[series],row=s.records.find(r=>r.recordId===f.recordIds[0]),fixed=series==='F'?`M=${row.M_g} g`:`m=${row.m_g} g`,expected=series==='F'?1000/row.M_g:row.m_g/1000*api.G,unit=series==='F'?'kg⁻¹':'N';
      return `<article><b>${series==='F'?'a—F':'a—1/M'}：固定 ${fixed}</b><p>实测斜率 ${f.slope.toFixed(3)} ${unit}<br>近似模型预期 ${series==='F'?'1/M':'mg'}=${expected.toFixed(3)} ${unit}<br>实测截距 ${f.intercept.toFixed(4)} m/s²</p></article>`;
@@ -1481,7 +1508,7 @@
    }).join('');
  }
  function render(){
-   const s=lab.snapshot(),g=geometry(s),graph=ui.view==='graph',drawing=graph?{width:Math.max(1,svg.clientWidth),height:Math.max(1,svg.clientHeight)}:g;svg.setAttribute('viewBox',`0 0 ${drawing.width} ${graph?drawing.height:440}`);
+   const s=lab.snapshot(),g=geometry(s);svg.setAttribute('viewBox',`0 0 ${g.width} 440`);
    if(!s.complete||s.mode==='free')$('#doneMask').style.display='none';
    $('#taskStep').textContent=`关卡 ${s.step+1} / 5`;$('#taskText').textContent=tasks[s.step][0];$('#taskHint').textContent=tasks[s.step][1];$('#taskCard').classList.toggle('free-mode',s.mode==='free');$('#taskCard').dataset.mode=s.mode==='free'?'free':'challenge';
    $('#dots').innerHTML=tasks.map((_,i)=>`<span class="dot ${s.complete||i<s.step?'done':i===s.step?(ui.warning?'warning':'active'):''}"></span>`).join('');
@@ -1491,16 +1518,16 @@
    $('#hintPop').textContent=texts[s.step];$('#hintLamp').setAttribute('aria-expanded',String($('#hintPop').classList.contains('open')));
    all('[data-view]').forEach(b=>b.classList.toggle('selected',b.dataset.view===ui.view));
    $('#sceneCaption').textContent=ui.view==='balance'?'拖物体与砝码入盘 · 拖游码微调':ui.view==='rig'?(s.mode==='free'?(s.exploreSeries==='F'?'a—F分组：保持车总质量M不变':'a—1/M分组：保持悬码质量m不变'):s.step>=3?'保持m=16 g，改变车总质量':'车总质量M包括车上槽码'):ui.view==='tape'?'每10个周期取点，中间9点；读六段长度':'原始记录 → 六段逐差 → 两组图';
-   const key=JSON.stringify([s,ui.view,ui.segment,ui.zero,ui.cursor,ui.selectedRecord,ui.drag&&{tool:ui.drag.tool,x:ui.drag.x,y:ui.drag.y},g.width,drawing.width,drawing.height]);
-   if(key!==lastKey){lastKey=key;svg.innerHTML=ui.view==='balance'?renderBalance(s,g):ui.view==='rig'?renderRig(s,g):ui.view==='tape'?renderTape(s,g):renderGraph(s,drawing);
+   const key=JSON.stringify([s,ui.view,ui.segment,ui.zero,ui.cursor,ui.selectedRecord,ui.drag&&{tool:ui.drag.tool,x:ui.drag.x,y:ui.drag.y},g.width]);
+   if(key!==lastKey){lastKey=key;svg.innerHTML=ui.view==='balance'?renderBalance(s,g):ui.view==='rig'?renderRig(s,g):renderTape(s,g);
      if(ui.drag&&!['nut','rider','wedge','ruler','cursor'].includes(ui.drag.tool))svg.innerHTML+=circle(ui.drag.x,ui.drag.y,17,'#97dbf855','#b7f0ff');}
    const tape=ui.view==='tape',balance=ui.view==='balance',rig=ui.view==='rig';
    $('#freeSeriesBtn').hidden=s.mode!=='free';$('#freeSeriesBtn').textContent='探索分组：'+(s.exploreSeries==='F'?'a—F（点击切换）':'a—1/M（点击切换）');
    $('#massForm').hidden=!balance;$('#lengthForm').hidden=!tape||!!ui.selectedRecord||!s.current?.collected;$('#lengthLabel').textContent=`第${ui.segment+1}段 / cm（两位小数）`;$('#tapeActions').hidden=!tape;
-   $('#pushBtn').hidden=!rig;$('#compBtn').hidden=!rig;$('#runBtn').hidden=!rig;$('#collectBtn').hidden=!rig;$('#saveBtn').hidden=!tape||!!ui.selectedRecord;$('#analyzeBtn').hidden=ui.view!=='graph';
+   $('#pushBtn').hidden=!rig;$('#compBtn').hidden=!rig;$('#runBtn').hidden=!rig;$('#collectBtn').hidden=!rig;$('#saveBtn').hidden=!tape||!!ui.selectedRecord;
    all(':is(#experimentActions,#newtonBenchControls) :is(button,input)').forEach(b=>b.disabled=ui.auto&&!ui.internal);
    const records=s.records.filter(r=>r.mode===s.mode);$('#records').innerHTML=records.length?records.map(r=>`<article class="record-card"><b>${r.recordId} · ${r.tapeId} · ${r.series==='F'?'a—F':'a—1/M'}</b><div class="record-grid"><span>M=${r.M_g} g</span><span>m=${r.m_g} g</span><span>θ=${r.theta.toFixed(2)}°</span><span>T=${r.T.toFixed(2)} s</span><span>a=${r.a.toFixed(3)} m/s²</span><span>${r.compensationVerified?'已补偿':'未补偿'}</span></div><div class="muted">六段 / cm：${r.rawReadings.map(v=>v.toFixed(2)).join('、')}</div><div class="muted">a₁=${r.a1.toFixed(3)}；a₂=${r.a2.toFixed(3)}；a₃=${r.a3.toFixed(3)}</div><button data-review="${r.recordId}">查看纸带</button> <button data-delete="${r.recordId}">删除</button></article>`).join(''):'<div class="empty">暂无记录。</div>';
-   renderCalculations(s);syncPanels();
+   renderCalculations(s);renderComparison(s);syncPanels(s);
  }
  function local(e){const p=svg.createSVGPoint();p.x=e.clientX;p.y=e.clientY;return p.matrixTransform(svg.getScreenCTM().inverse());}
  function pointerStart(e){if(ui.auto&&!ui.internal)return;const visible=document.elementFromPoint(e.clientX,e.clientY);if(!visible||!svg.contains(visible))return;const t=visible.closest('[data-tool]');ui.pointerHit={nativeTarget:e.target.tagName,visibleTarget:visible.tagName,tool:t?.dataset.tool||null,x:e.clientX,y:e.clientY,pointerType:e.pointerType};if(!t){if(e.pointerType==='touch'&&!ui.drag){ui.pan={id:e.pointerId,y:e.clientY,scrollY:window.scrollY};svg.setPointerCapture(e.pointerId);e.preventDefault();}return;}if(ui.drag||ui.pan)return;const p=local(e);ui.drag={tool:t.dataset.tool,id:e.pointerId,startX:p.x,startY:p.y,x:p.x,y:p.y,before:lab.snapshot(),view:{zero:ui.zero,cursor:ui.cursor}};if(e.isTrusted)svg.setPointerCapture(e.pointerId);e.preventDefault();}
@@ -1529,7 +1556,10 @@
  }
  svg.addEventListener('pointerdown',pointerStart);svg.addEventListener('pointermove',pointerMove);svg.addEventListener('pointerup',e=>pointerEnd(e));svg.addEventListener('pointercancel',e=>pointerEnd(e,true));
  svg.addEventListener('keydown',e=>{if(ui.auto)return;const toolName=e.target.closest('[data-tool]')?.dataset.tool;if(toolName==='cursor'&&['ArrowLeft','ArrowRight'].includes(e.key)){ui.cursor=clamp(Math.round((ui.cursor+(e.key==='ArrowRight'?.1:-.1))*10)/10,0,150);e.preventDefault();render();}});
- function switchView(v){ui.view=v;ui.selectedRecord=null;lastKey='';render();}
+ function switchView(v){
+   if(v==='graph'){setPanel(data,false);renderComparison(lab.snapshot());return;}
+   ui.view=v;ui.selectedRecord=null;lastKey='';render();
+ }
  all('[data-view]').forEach(b=>b.addEventListener('click',()=>{if(!ui.auto||ui.internal)switchView(b.dataset.view);}));
  const bind=(id,fn)=>$(id).addEventListener('click',()=>{if(!ui.auto||ui.internal)fn();});
  bind('#pushBtn',()=>call('push'));bind('#compBtn',()=>call('verifyComp'));bind('#runBtn',()=>call('release'));bind('#collectBtn',()=>call('collect'));bind('#saveBtn',()=>call('save'));bind('#analyzeBtn',()=>call('analyze'));
@@ -1558,6 +1588,9 @@
  }
  let resizeTimer;window.addEventListener('resize',()=>{clearTimeout(resizeTimer);resizeTimer=setTimeout(resize,120);});window.addEventListener('orientationchange',()=>{clearTimeout(resizeTimer);resizeTimer=setTimeout(resize,120);});
  const hudObserver=new ResizeObserver(()=>{clearTimeout(resizeTimer);resizeTimer=setTimeout(resize,60);});hudObserver.observe($('#hud'));hudObserver.observe(svg);
+ new ResizeObserver(entries=>{
+   if(entries.some(entry=>entry.contentRect.width>0))renderComparison(lab.snapshot());
+ }).observe(comparisonGraph);
  function frame(now){const dt=Math.min((now-lastWall)/1000,.04);lastWall=now;if(!(ui.auto&&ui.paused)&&!document.hidden){const s=lab.snapshot();if(s.motion){lab.advance(dt);lastKey='';render();}}raf=requestAnimationFrame(frame);}
  document.addEventListener('visibilitychange',()=>{lastWall=performance.now();if(document.hidden&&ui.auto){ui.paused=true;render();}});window.addEventListener('pagehide',()=>{ui.token++;cancelAnimationFrame(raf);clearTimeout(toastTimer);clearTimeout(checkTimer);});
  // Review-only interface. Mutating model and demo internals are deliberately not exposed.
@@ -2427,7 +2460,7 @@ installDesktopPanels();
 document.addEventListener('newton:capture-panels',event=>{event.detail.value=desktopPanels.map(p=>({id:p.id,anchor:p.anchor?{...p.anchor}:null,zIndex:p.zIndex,open:panelIsOpen(p)}));});
 document.addEventListener('newton:restore-panels',event=>{if(!desktopActive)return;clearPanelToggleHandles();panelToggleTransaction=null;panelToggleGeneration++;for(const saved of event.detail.value||[]){const p=desktopPanels.find(p=>p.id===saved.id);if(!p)continue;cancelPanelDrag(p);p.zIndex=saved.zIndex;setPanelOpen(p,saved.open);if(saved.anchor)applyAnchor(p,saved.anchor);syncPanel(p);}});
 })();</script>
-<script type="application/json" data-middle-task-config>{"steps":[{"title":"称量小车和悬码","hint":"在天平视图空载调零。左盘放待称物，右盘配标准砝码并拖游码。分别记录质量，归位后在装置视图穿纸带。"},{"title":"调节垫木并检验匀速","hint":"先脱开悬码。保留纸带，断电时拖动垫木，通电后轻推。观察到均匀点距再确认补偿。"},{"title":"固定车重，改变悬码","hint":"依次称量并挂 8、12、16 g 悬码。通电后放车，断电取下纸带。每段拖尺归零、对齐读线，确认六个段长。"},{"title":"固定悬码，改变车重","hint":"悬码保持 16 g。拖槽码上车，分别称量 400、500、600 g 小车总质量。每次先复验补偿，再采样和读尺。"},{"title":"比较两组加速度图","hint":"进入图像视图并分别拟合 a–F 与 a–1/M。两组各需三个不同条件，使用实际称量和每条纸带的六段长度。"}],"results":["#calculationResult","#graphResult"],"openResults":false}</script>
+<script type="application/json" data-middle-task-config>{"steps":[{"title":"称量小车和悬码","hint":"在天平视图空载调零。左盘放待称物，右盘配标准砝码并拖游码。分别记录质量，归位后在装置视图穿纸带。"},{"title":"调节垫木并检验匀速","hint":"先脱开悬码。保留纸带，断电时拖动垫木，通电后轻推。观察到均匀点距再确认补偿。"},{"title":"固定车重，改变悬码","hint":"依次称量并挂 8、12、16 g 悬码。通电后放车，断电取下纸带。每段拖尺归零、对齐读线，确认六个段长。"},{"title":"固定悬码，改变车重","hint":"悬码保持 16 g。拖槽码上车，分别称量 400、500、600 g 小车总质量。每次先复验补偿，再采样和读尺。"},{"title":"比较两组加速度图","hint":"打开数据面板的图像并分别拟合 a–F 与 a–1/M。两组各需三个不同条件，使用实际称量和每条纸带的六段长度。"}],"results":["#calculationResult","#graphResult"],"openResults":false}</script>
 <style data-middle-task-controls="v1">
 html[data-middle-task-controls] #taskCard #taskEntryActions,
 html[data-middle-task-controls] #taskCard #taskHint,
