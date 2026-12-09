@@ -971,10 +971,12 @@ body #app #stage #playfield{position:relative;inset:auto}
 </style>
 <style id="apparatus-legibility">
   #labBench{max-width:620px;color:#e4eeea}
-  #labBench .feature-controls{display:grid;grid-template-columns:repeat(2,minmax(0,1fr)) minmax(0,1.15fr);gap:6px;align-items:end}
-  #labBench .feature-controls label{color:#dbe9e4;font-size:15px;display:grid;gap:4px;min-width:0}
-  #labBench .feature-controls :is(button,select){width:100%;min-width:0;min-height:44px;font-size:15px;padding-inline:6px}
-  #labBench .feature-controls #waveToggle{background:#2e5748;color:#eff9ee;border-color:#83a99a;font-weight:750}
+  #taskCard .feature-controls{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+  #taskCard .feature-controls label{display:flex;align-items:center;gap:5px;min-width:0;font-size:14px}
+  #taskCard .feature-controls :is(button,select){min-height:44px;font-size:14px;padding-inline:8px}
+  #taskCard .feature-controls select{border-radius:8px;background:var(--feature-select,#1c3b49);color:inherit}
+  :root[data-theme="light"] #taskCard{--feature-select:#edf4f5}
+  #taskCard .feature-controls #waveToggle{background:#2e5748;color:#eff9ee;border-color:#83a99a;font-weight:750}
   #labBench .feature-status,#labBench .speed-result{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;
     gap:3px 8px;padding:6px 2px;font-size:15px;color:#dcebe6}
   #labBench .measurement-card{margin:5px 0 8px;padding:8px;border:1px solid #526c70;border-radius:10px;background:#162c34;color:#e6efe9}
@@ -1032,9 +1034,15 @@ body #app #stage #playfield{position:relative;inset:auto}
   @media(max-width:350px){
     body #app #stage #labArea{margin-top:89px}
     body #app>.toolbar>#freeBtn{padding-inline:1px!important;white-space:normal!important}
-    #labBench .feature-controls{gap:4px}
     #labBench .feature-status{font-size:15px}
     #labBench .measurement-card{padding:6px}
+  }
+  @media(min-width:900px){
+    body #app #stage #labArea{margin-top:58px}
+    #labBench{max-width:640px;display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:8px;align-items:start}
+    #labBench>:is(.feature-status,.speed-result,#benchFeedback){grid-column:1 / -1}
+    #labBench .measurement-card{margin:0;min-width:0}
+    #labBench #timeRig{margin-block:8px}
   }
 </style>
 </head>
@@ -1288,13 +1296,9 @@ body #app #stage #playfield{position:relative;inset:auto}
     <div class="hint-pop" id="hintPop" role="status"></div>
     <div class="lab-area" id="labArea"><div class="playfield" id="playfield">
       <div id="labBench">
-        <div id="lessonInputs" class="feature-controls">
-          <label for="speedSelect">绳的张力<select id="speedSelect"><option value="1.2">较小</option><option value="1.8">较大</option></select></label>
-          <label for="frequencySelect">起振频率<select id="frequencySelect"><option value="1">1 Hz</option><option value="2">2 Hz</option></select></label>
-          <button id="waveToggle" type="button">开始起振</button>
-        </div>
         <div class="feature-status">
           <span>观察时钟 <output id="waveClock">0.00 s</output></span>
+          <span id="settingReadout">较小张力 · 1 Hz</span>
           <span id="waveCondition">起振后等波形稳定</span>
         </div>
         <section class="measurement-card" aria-labelledby="spaceHeading">
@@ -1350,6 +1354,11 @@ body #app #stage #playfield{position:relative;inset:auto}
   <div class="dock-header"><span>实验面板</span><button id="controlToggleBtn" type="button">展开</button></div>
   <div class="dock-body"><button class="sheet-close" id="controlSheetCloseBtn" type="button" aria-label="收起实验面板" title="收起">⌄</button>
 <div class="control-content">
+  <div id="lessonInputs" class="feature-controls">
+          <label for="speedSelect">绳的张力<select id="speedSelect"><option value="1.2">较小</option><option value="1.8">较大</option></select></label>
+          <label for="frequencySelect">起振频率<select id="frequencySelect"><option value="1">1 Hz</option><option value="2">2 Hz</option></select></label>
+          <button id="waveToggle" type="button">开始起振</button>
+        </div>
   <button id="recordBtn" class="primary" type="button">保存本次测量</button>
   <button id="analysisBtn" class="primary" type="button" hidden>比较三组读数</button>
 </div></div></section>
@@ -1616,6 +1625,7 @@ function sync(){
   if (fields) fields.inert = lab.auto;
   if (lab.auto) for (const button of $('recordBody').querySelectorAll('button')) button.disabled = true;
   visible('analysisBtn',specification.showAnalysis());
+  syncTaskChoices();
   specification.render();
 }
 function snapshot(){
@@ -1959,12 +1969,19 @@ function drawHistory(state){
     circle(c,tx(cursor.value),ty(M.history(state,cursor.value)??0),4.2,i===0?'#ffd190':'#b2ecdf','#142a2a',1);
   }
 }
+function syncTaskChoices(){
+  const state=lab.state,goal=groups[missing()];
+  $('speedSelect').closest('label').hidden=!(lab.free||goal&&(missing()===2||state.speed!==goal.speed));
+  $('frequencySelect').closest('label').hidden=!(lab.free||goal&&(missing()===1||state.frequency!==goal.frequency));
+  visible('waveToggle',lab.free||Boolean(goal));
+}
 function render(){
   const state=lab.state,held=state.phase==='held';
   $('speedSelect').value=String(state.speed);
   $('frequencySelect').value=String(state.frequency);
   $('waveToggle').textContent=running()?'冻结测量':held?'继续观测':'开始起振';
   $('waveClock').textContent=fixed(state.time,2)+' s';
+  $('settingReadout').textContent=(state.speed===1.2?'较小':'较大')+'张力 · '+state.frequency+' Hz';
   $('waveCondition').textContent=held?'每图找相邻同类峰或谷':running()?(M.ready(state)?'波形已稳定，可冻结':'等待波形稳定'):'起振后等波形稳定';
   for(const [kind,{track,read,unit}] of Object.entries(axes)){
     $(track).hidden=!held;

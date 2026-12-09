@@ -538,8 +538,15 @@ body #app #stage #playfield{position:relative;inset:auto}
 #labBench .install-tools select{width:100%}
 #labBench .optical-caption{margin:4px 0;text-align:center;word-spacing:3px}
 #labBench .endpoint-grid{display:grid;gap:6px;grid-template-columns:repeat(2,minmax(0,1fr))}
-#labBench .endpoint-grid button{width:100%}
-#labBench #spaces{width:94px}
+#labBench .endpoint-grid output{margin-inline-start:4px}
+#taskCard #slitGapEntry{display:flex;align-items:center;gap:6px;white-space:nowrap}
+#taskCard #spaces{width:64px;padding:3px 5px;color:inherit;background:transparent;border:1px solid currentColor;border-radius:6px;font:inherit}
+@media(min-width:721px){
+  #labBench{max-width:926px}
+  #doubleSlitBench{display:grid;grid-template-columns:minmax(0,1.17fr) minmax(0,1fr);gap:12px;align-items:start}
+  #doubleSlitBench > *{min-width:0}
+  #doubleSlitBench #slitMeasure{margin-block:0}
+}
 #labBench .drum-labels{display:flex;gap:9px;justify-content:space-between;flex-wrap:wrap}
 
 </style>
@@ -1210,6 +1217,8 @@ body #app #stage #playfield{position:relative;inset:auto}
     <div class="lab-area" id="labArea"><div class="playfield" id="playfield">
       <div id="labBench">
 
+<div id="doubleSlitBench">
+<div>
 <canvas id="railScene" class="instrument" style="--ratio:3" aria-label="光具座上的光源、滤光片、单缝、双缝和毛玻璃屏"></canvas>
 <p class="optical-caption bench-label">光源 → 滤光片 → 单缝 → 双缝 → 屏</p>
 <section class="bench-card" aria-label="光具座装配">
@@ -1223,7 +1232,8 @@ body #app #stage #playfield{position:relative;inset:auto}
   <div class="bench-row"><span class="bench-label">轨尺，双缝到屏</span><output id="distance">0.700 m</output><span id="groupSetup" class="bench-label"></span></div>
   <label id="lengthControl" hidden>移动毛玻璃屏<input id="screenLength" type="range" min=".50" max=".85" step=".01" value=".70"></label>
 </section>
-<section class="bench-card" aria-label="测量头与目镜">
+</div>
+<section class="bench-card" id="slitMeasure" aria-label="测量头与目镜">
   <canvas id="fringeScope" class="instrument touch-instrument" aria-label="目镜中可横向拖动的中央刻线和屏面条纹"></canvas>
   <div class="control-with-fine">
     <button type="button" id="wheelBack" aria-label="手轮向左微调">−</button>
@@ -1235,13 +1245,12 @@ body #app #stage #playfield{position:relative;inset:auto}
     <output id="headReading">7.400 mm</output>
     <span id="screwReading" class="bench-label"></span>
   </div>
-  <div class="endpoint-grid">
-    <div><button id="captureFirst" type="button">记第一个位置</button><output id="firstRead"></output></div>
-    <div><button id="captureSecond" type="button">记第二个位置</button><output id="secondRead"></output></div>
+  <div class="endpoint-grid" id="endpointReadings" hidden>
+    <span class="bench-label">位置 1 <output id="firstRead"></output></span>
+    <span class="bench-label">位置 2 <output id="secondRead"></output></span>
   </div>
-  <div class="bench-row"><label for="spaces">亮纹间隔数</label><input id="spaces" type="number" min="1" max="30" step="1" inputmode="numeric"></div>
 </section>
-<div class="bench-row"><button id="nextGroup" type="button" hidden>准备下一组</button></div>
+</div>
 <p id="benchFeedback" class="readiness" role="status" hidden></p>
 </div>
 
@@ -1254,6 +1263,12 @@ body #app #stage #playfield{position:relative;inset:auto}
     <section class="dock drawer control collapsed" id="controlDock" aria-label="实验面板">
   <div class="dock-header"><span>实验面板</span><button id="controlToggleBtn" type="button">展开</button></div>
   <div class="dock-body"><button class="sheet-close" id="controlSheetCloseBtn" type="button" aria-label="收起实验面板" title="收起">⌄</button>
+<div class="controls">
+  <button id="captureFirst" class="primary" type="button" hidden>记第一个位置</button>
+  <button id="captureSecond" class="primary" type="button" hidden>记第二个位置</button>
+  <label id="slitGapEntry" for="spaces" hidden>亮纹间隔数 <input id="spaces" type="number" min="1" max="30" step="1" inputmode="numeric"></label>
+  <button id="nextGroup" class="primary" type="button" hidden>准备下一组</button>
+</div>
 <div class="control-content"><button id="recordBtn" class="primary" type="button">保存实测</button><button id="analysisBtn" class="primary" type="button" hidden>比较波长</button></div></div></section>
 
     <section class="dock drawer data collapsed" id="dataDock" aria-label="数据面板">
@@ -1735,7 +1750,14 @@ function render(){
   $('firstRead').textContent=s.a?fixed(s.a.read,3)+' mm':'—';
   $('secondRead').textContent=s.b?fixed(s.b.read,3)+' mm':'—';
   if($('spaces').value!==s.intervals)$('spaces').value=s.intervals;
-  visible('lengthControl',lab.free);visible('nextGroup',s.saved&&(lab.free||s.group<2));
+  const measuring=prepared()&&!s.saved;
+  visible('captureFirst',measuring);
+  visible('captureSecond',measuring&&(lab.free||Boolean(s.a)));
+  visible('slitGapEntry',measuring&&Boolean(s.a&&s.b));
+  visible('endpointReadings',Boolean(s.a||s.b));
+  visible('lengthControl',lab.free);
+  visible('nextGroup',s.saved&&(lab.free||s.group<2));
+  for(const id of ['captureFirst','captureSecond','spaces','nextGroup'])$(id).disabled=lab.auto;
   drawRail();drawScope();drawMicrometer();
 }
 function bind(){

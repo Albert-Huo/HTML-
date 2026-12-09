@@ -1241,8 +1241,8 @@ body #app #stage #playfield{position:relative;inset:auto}
     display:grid;grid-template-columns:max-content minmax(0,1fr);align-items:center;gap:5px;
     color:#e3f1e9;font-size:15px}
   #labBench .water-controls label{grid-column:1 / -1}
-  #labBench :is(.water-controls :is(button,select),#readDepth),
-  :root[data-theme="light"] body #app #stage #labBench :is(.water-controls :is(button,select),#readDepth){
+  #labBench .water-controls :is(button,select),
+  :root[data-theme="light"] body #app #stage #labBench .water-controls :is(button,select){
     min-width:0;min-height:44px;padding:4px;color:#e8f2ef;background:#1e3d4d;border-color:#7199a1;
     transition:none;font-size:15px;font-weight:700}
   .water-values{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px;margin:0}
@@ -1267,6 +1267,13 @@ body #app #stage #playfield{position:relative;inset:auto}
   #stage #dataDock #recordBody :is(td,.remove-reading),#stage #dataDock #recordBody td::before{font-size:15px}
   #stage #dataDock #recordBody td::before{content:attr(data-label);display:block;opacity:.88}
   #stage #dataDock #resultNote{font-size:15px;white-space:pre-line;line-height:1.5}
+  @media(min-width:721px){
+    #labBench{max-width:926px;grid-template-columns:repeat(2,minmax(0,1fr));align-items:start;column-gap:12px}
+    #labBench :is(#lessonInputs,#benchFeedback){grid-column:1 / -1}
+    #labBench #lessonInputs{max-width:320px}
+    #labBench .water-section .water-controls{grid-template-columns:repeat(3,minmax(0,1fr))}
+    #labBench .water-status{min-height:0}
+  }
   @media(max-width:720px){
     body #app #stage #dataTab{font-size:15px!important}
     body #app>.toolbar>:is(#resetBtn,#autoDemoBtn,#freeBtn){font-size:15px!important;padding-inline:2px!important}
@@ -1307,7 +1314,6 @@ body #app #stage #playfield{position:relative;inset:auto}
           </dl>
           <div class="water-status" id="rayStatus">拖水面取光点，辨认不同光路。</div>
           <p>两角均从法线读。用右尺的零位对实际水面，读线移到针尖。</p>
-          <button id="readDepth" type="button">读水面至针尖</button>
         </section>
         <section class="water-section" aria-labelledby="topTitle">
           <h3 id="topTitle">俯视 · 量半径与看全方位</h3>
@@ -1316,10 +1322,6 @@ body #app #stage #playfield{position:relative;inset:auto}
             <button class="water-grip" id="radiusGrip" type="button" aria-label="拖动半径尺读线至圆塞边缘；方向键每次一毫米"></button>
           </div>
           <p id="envelope">沿圆周察看露水处是否仍有出射环。</p>
-          <div class="water-controls">
-            <button id="readRadius" type="button">读针轴至塞边</button>
-            <button id="takeBoundary" type="button">留取当前深度</button>
-          </div>
           <dl class="water-values">
             <div><dt>实读半径 r</dt><dd><output id="radiusRead">—</output></dd></div>
             <div><dt>可见深度</dt><dd><output id="visibleRead">—</output></dd></div>
@@ -1338,6 +1340,11 @@ body #app #stage #playfield{position:relative;inset:auto}
     <section class="dock drawer control collapsed" id="controlDock" aria-label="实验面板">
   <div class="dock-header"><span>实验面板</span><button id="controlToggleBtn" type="button">展开</button></div>
   <div class="dock-body"><button class="sheet-close" id="controlSheetCloseBtn" type="button" aria-label="收起实验面板" title="收起">⌄</button>
+<div class="controls">
+  <button id="readRadius" class="primary" type="button" hidden>读针轴至塞边</button>
+  <button id="readDepth" class="primary" type="button" hidden>读水面至针尖</button>
+  <button id="takeBoundary" class="primary" type="button" hidden>留取当前深度</button>
+</div>
 <div class="control-content">
   <button id="recordBtn" class="primary" type="button">保存本次观察</button>
   <button id="analysisBtn" class="primary" type="button" hidden>比较观察记录</button>
@@ -2074,6 +2081,14 @@ const opticalStatus={
 };
 function render(){
   const s=lab.state,ray=M.ray(s);
+  const measuring=lab.free||!guided().some(row=>row.disk===s.disk);
+  const observedKinds=Object.values(s.diagnostics).every(Boolean);
+  const canReadDepth=measuring&&(lab.free||s.measuredR!==null&&observedKinds);
+  const readyDepth=s.measuredH===s.h;
+  visible('readRadius',measuring&&s.measuredR===null);
+  visible('readDepth',canReadDepth&&!readyDepth);
+  visible('takeBoundary',measuring&&observedKinds&&s.measuredR!==null&&readyDepth&&s.observed?.h===s.h&&!M.result(s));
+  for(const id of ['readRadius','readDepth','takeBoundary'])$(id).disabled=lab.auto;
   $('diskSelect').value=String(s.disk);
   $('shallower').disabled=s.h===M.minDepth;$('deeper').disabled=s.h===M.maxDepth;
   $('criticalRay').disabled=!M.exists(s);

@@ -1243,14 +1243,25 @@ body #app #stage #playfield{position:relative;inset:auto}
   <span><b>计时</b> <output id="springT">—</output></span>
 </div>
 <div id="lessonInputs" class="bench-row" aria-label="设置初位移及释放">
-  <button id="springCamera" type="button" hidden>开启连拍</button>
+
   <label style="min-width:105px;flex:1 1 125px">沿杆拉开 / cm
     <input id="springPull" type="range" min="-24" max="24" value="0" step="1">
   </label>
   <button id="springRelease" type="button">由静止释放</button>
-  <button id="plotSamples" type="button" hidden>描出下一组点</button>
+
 </div>
-<canvas id="liveOscillatorGraph" class="instrument" aria-label="根据振子连拍实测逐点绘出的位移时间图" style="--ratio:2.45;margin-top:10px" hidden></canvas>
+<style>
+@media(min-width:900px){
+  #labBench:has(#liveOscillatorGraph:not([hidden])){
+    display:grid;grid-template-columns:minmax(0,1.23fr) minmax(0,1fr);
+    column-gap:9px;align-items:start;max-width:920px;
+  }
+  #labBench > :is(#springStage,.apparatus-readings,#lessonInputs){grid-column:1}
+  #labBench > #liveOscillatorGraph{grid-column:2;grid-row:1 / span 2}
+  #labBench > #benchFeedback{grid-column:1 / -1}
+}
+</style>
+<canvas id="liveOscillatorGraph" class="instrument" aria-label="根据振子连拍实测逐点绘出的位移时间图" style="--ratio:2.45" hidden></canvas>
 
 <p id="benchFeedback" class="readiness" role="status" hidden></p>
 </div>
@@ -1265,6 +1276,9 @@ body #app #stage #playfield{position:relative;inset:auto}
   <div class="dock-header"><span>实验面板</span><button id="controlToggleBtn" type="button">展开</button></div>
   <div class="dock-body"><button class="sheet-close" id="controlSheetCloseBtn" type="button" aria-label="收起实验面板" title="收起">⌄</button>
 <div class="control-content">
+  <button id="springCamera" type="button" hidden>开启连拍</button>
+  <button id="plotSamples" type="button" hidden>描出下一组点</button>
+
   <button id="recordBtn" class="primary" type="button">保存本轮描点</button>
   <button id="analysisBtn" class="primary" type="button" hidden>比较两轮位移图</button>
 </div></div></section>
@@ -1877,11 +1891,11 @@ function render() {
   $('springPull').disabled=s.running||s.completed;
   $('springRelease').disabled=s.running;
   $('springRelease').textContent=s.running?'观察进行中':s.completed?'准备下一轮':'由静止释放';
-  visible('springCamera',byPhoto);
-  $('springCamera').disabled=s.camera||s.running||s.completed;
+  visible('springCamera',byPhoto&&(lab.free||(!s.camera&&!s.running&&!s.completed)));
+  $('springCamera').disabled=lab.auto||s.camera||s.running||s.completed;
   $('springCamera').textContent=s.camera?'相机已准备':'开启连拍';
-  visible('plotSamples',byPhoto&&s.completed);
-  $('plotSamples').disabled=s.plotted>=s.samples.length;
+  visible('plotSamples',byPhoto&&(lab.free||(s.completed&&s.plotted<s.samples.length)));
+  $('plotSamples').disabled=lab.auto||!s.completed||s.plotted>=s.samples.length;
   $('plotSamples').textContent=s.plotted===s.samples.length?'本轮描点完成':'描点 '+s.plotted+' / '+s.samples.length;
   visible('liveOscillatorGraph',byPhoto&&s.plotted>0);
   drawRig();
@@ -1943,7 +1957,8 @@ launch({
   create,bind,render,record,analyze,chart,progress,
   row:r=>byPhoto?[signed(r.initial,1),r.samples.length+' 点 · 0.05 s',fixed(r.amplitude,1),fixed(r.period,2)]:
     [signed(r.initial,1),fixed(Math.abs(r.end.v),1),fixed(Math.abs(r.centre.v),1),signed(r.end.force,2),signed(r.centre.force,2)],
-  showRecord:()=>!lab.done&&(lab.free||lab.records.length<2),
+  showRecord:()=>!lab.done&&(lab.free||lab.records.length<2)&&
+    (!byPhoto||(lab.state.completed&&lab.state.plotted===lab.state.samples.length)),
   showAnalysis:()=>!lab.done&&(lab.free||lab.records.length>=2),
   status:()=>lab.state.running?'观测中':lab.state.completed?'本轮观察已完成':lab.state.camera?'连拍准备完成':'准备释放',
   freeTitle:byPhoto?'探索不同初位移的曲线':'从任一侧或平衡位置释放',
