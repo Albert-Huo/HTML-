@@ -487,14 +487,16 @@
 #stage {height:auto;min-height:0;max-height:none;overflow:visible;isolation:isolate;touch-action:pan-y}
 #pulleyBench,#arch-bench,#opt-bench {touch-action:none}
 .hud {position:relative;inset:auto;margin:10px 10px 0;width:fit-content;max-width:calc(100% - 20px);z-index:1}
-.lab-area {position:relative;inset:auto;margin:56px 10px 10px;min-height:330px;overflow:visible}
-.playfield.scene {position:relative;inset:auto;min-height:330px;padding:12px;color:#e8f1ff;touch-action:pan-y}
+.lab-area {position:relative;inset:auto;margin:56px 10px 10px;min-height:0;overflow:visible}
+.playfield.scene {position:relative;inset:auto;min-height:0;padding:12px;color:#e8f1ff;touch-action:pan-y}
 .scene [data-drag],.scene input[type=range] {touch-action:none}
 .scene svg {max-width:100%;height:auto;display:block;overflow:visible}
 .scene svg [data-drag] {cursor:grab}
 .scene button:not(.primary) {padding:7px 10px;border-radius:8px;border:1px solid #59728c;background:#192e43;color:#eaf4ff;cursor:pointer}
-.scene button[aria-pressed=true] {border-color:#54d9b0;background:#225947}
-.scene input[type=range] {width:100%;accent-color:#57d8be}
+.scene button[aria-pressed=true],#controlDock button[aria-pressed=true] {border-color:#54d9b0;background:#225947}
+.scene input[type=range],#controlDock input[type=range] {width:100%;accent-color:#57d8be}
+#controlDock input[type=range] {min-height:24px;margin:0;touch-action:pan-y}
+@media(max-width:720px){#controlDock input[type=range] {min-height:44px}}
 .scene label {min-width:0}
 .scene :focus-visible {outline:2px solid #ffd46a;outline-offset:3px}
 .scene-readout {font-variant-numeric:tabular-nums;color:#dcecff;line-height:1.45}
@@ -515,7 +517,7 @@
 .dock-header > span {touch-action:none}
 .modal-mask.show {display:flex}
 @media(max-width:720px) {
-  .lab-area {margin:10px 8px 64px;min-height:330px}
+  .lab-area {margin:10px 8px 64px;min-height:0}
   .playfield.scene {padding:8px}
   .drawer.data {top:auto;left:12px;right:12px}
   .drawer .dock-body {align-items:start}
@@ -1154,13 +1156,6 @@
     <div class="flow-values" id="flowValues">
       <span id="wideRead"></span><span id="narrowRead"></span>
     </div>
-    <div class="scene-row flow-actions">
-      <button id="toggleFlow" type="button" aria-pressed="false">开启阀门</button>
-      <label id="flowRateLabel">宽处流速 <output id="flowRateValue"></output>
-        <input id="flowRate" aria-label="宽处流速" type="range" min="0.3" max="1" step="0.05" value="0.5">
-      </label>
-      <button id="viewWing" type="button" aria-pressed="false" hidden>机翼应用</button>
-    </div>
   </div></div>
     </div>
 
@@ -1175,6 +1170,13 @@
         <button id="controlToggleBtn" type="button">收起</button>
       </div>
       <div class="dock-body">
+        <div class="controls flow-actions">
+          <button id="toggleFlow" type="button" aria-pressed="false">开启阀门</button>
+          <label id="flowRateLabel">宽处流速 <output id="flowRateValue"></output>
+            <input id="flowRate" aria-label="宽处流速" type="range" min="0.3" max="1" step="0.05" value="0.5">
+          </label>
+          <button id="viewWing" type="button" aria-pressed="false" hidden>机翼应用</button>
+        </div>
         <div class="task-actions"><button id="taskActionBtn" class="primary" type="button">记录</button></div>
         <button class="sheet-close" id="controlSheetCloseBtn" type="button" aria-label="收起实验面板" title="收起">⌄</button>
       </div>
@@ -1370,6 +1372,7 @@ const createScene = (function setup(lab) {
 const stage = document.querySelector('#stage');
 const root = document.querySelector('#playfield');
 const byId = id => document.getElementById(id);
+const actionPanel = byId('controlDock');
 const recordBtn = byId('taskActionBtn');
 const resetBtn = byId('resetBtn');
 const freeBtn = byId('freeBtn');
@@ -1405,7 +1408,7 @@ const activeRows = () => rows.filter(row => row.exploration === state.freeMode);
 const lab = {
   root,
   stage,
-  $:selector => root.querySelector(selector),
+  $:selector => root.querySelector(selector) || actionPanel.querySelector(selector),
   get step() { return state.step; },
   get free() { return state.freeMode; },
   get paused() { return state.paused; },
@@ -1519,6 +1522,7 @@ function renderRows() {
 function render() {
   scene.render();
   root.inert = state.playing || reviewingDemo;
+  actionPanel.inert = root.inert;
   setText('taskStep', '关卡 ' + (state.step + 1) + ' / ' + steps.length);
   setText('taskText', steps[state.step].title);
   setText('taskHint', currentHint());
@@ -1660,7 +1664,7 @@ async function runDemo() {
     if (state.run !== run) throw new Error('DEMO_CANCELLED');
   };
   function target(selector) {
-    const element = typeof selector === 'string' ? root.querySelector(selector) : selector;
+    const element = typeof selector === 'string' ? lab.$(selector) : selector;
     if (!element) throw new Error('DEMO_TARGET_MISSING: ' + selector);
     element.scrollIntoView({block:'nearest',inline:'nearest'});
     const box = element.getBoundingClientRect();
