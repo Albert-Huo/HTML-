@@ -2535,10 +2535,7 @@ const state = {
     reheatPours: 0,
     ambient: { solid: 100, vapor: 0, deposit: 0 },
     afterHot: null,
-    afterCold: null,
-    hotAction: null,
-    coldAction: null,
-    reheatAction: null
+    afterCold: null
   }
 };
 
@@ -2552,6 +2549,7 @@ const sim = {
   iodineVapor: 0,
   iodineDeposit: 0
 };
+let activeWaterPulse = null;
 
 function iodineSnapshot() {
   return {
@@ -2568,10 +2566,7 @@ function resetPhaseEvidence() {
     reheatPours: 0,
     ambient: iodineSnapshot(),
     afterHot: null,
-    afterCold: null,
-    hotAction: null,
-    coldAction: null,
-    reheatAction: null
+    afterCold: null
   };
 }
 
@@ -2734,19 +2729,19 @@ function addRecord(step, note = '') {
 const evidenceChecks = [
   () => Math.abs(sim.T - 25) <= 2 && sim.gas < 8 && sim.crystals < 8,
   () => {
-    const action = state.phaseEvidence.hotAction;
-    return state.phaseEvidence.hotPours >= 1 && !!action &&
-      action.vaporRise >= 25 && action.solidDrop >= 20;
+    const { ambient, hotPours } = state.phaseEvidence;
+    return hotPours >= 1 && sim.iodineVapor - ambient.vapor >= 25 &&
+      ambient.solid - sim.iodineSolid >= 20;
   },
   () => {
-    const action = state.phaseEvidence.coldAction;
-    return state.phaseEvidence.coldPours >= 1 && !!action &&
-      action.depositRise >= 20 && action.vaporDrop >= 20;
+    const { afterHot, coldPours } = state.phaseEvidence;
+    return coldPours >= 1 && !!afterHot &&
+      sim.iodineDeposit - afterHot.deposit >= 20 && afterHot.vapor - sim.iodineVapor >= 20;
   },
   () => {
-    const action = state.phaseEvidence.reheatAction;
-    return state.phaseEvidence.reheatPours >= 1 && !!action &&
-      action.depositDrop >= 15 && action.vaporRise >= 15;
+    const { afterCold, reheatPours } = state.phaseEvidence;
+    return reheatPours >= 1 && !!afterCold &&
+      afterCold.deposit - sim.iodineDeposit >= 15 && sim.iodineVapor - afterCold.vapor >= 15;
   }
 ];
 
@@ -2824,6 +2819,7 @@ function renderQuiz() {
         b.classList.add('primary');
         b.setAttribute('aria-pressed', 'true');
         [...quizRow.querySelectorAll('button')].forEach((x) => { x.disabled = true; });
+        refreshInteractionLocks();
         setStatusTag('回答正确');
         showToast(q.feedback);
         const taskIndex = state.currentTask;
@@ -2937,55 +2933,53 @@ async function applyCoolPulse(runId = null) {
   }
 }
 
-async function heatAction(fromAuto = false, runId = null) {
-  if (state.autoPlaying && !fromAuto) return;
-  if (!state.freeMode && !state.completed && ![1, 3].includes(state.currentTask) && !fromAuto) {
-    markStepWarning(state.currentTask === 0 ? '请先完成步骤1（常温观察）。' : '本关请先浇冷水并观察冷处变化。');
-    return;
-  }
+async function pourWater(cooling, fromAuto, runId) {
+  if (activeWaterPulse || (state.autoPlaying && !fromAuto)) return;
   const taskIndex = state.currentTask;
   const guidedAtStart = !state.freeMode && !state.completed;
+  if (guidedAtStart && !fromAuto) {
+    const expected = taskIndex === 2 ? cooling : taskIndex !== 0 && !cooling;
+    if (!expected) {
+      markStepWarning(tasks[taskIndex].hint);
+      return;
+    }
+    if (state.observationConfirmedByTask[taskIndex]) return;
+  }
+  const pulse = {};
   const before = iodineSnapshot();
-  const gasBefore = sim.gas;
-  setStatusTag('热水作用中');
-  await applyHeatPulse(runId);
-  const action = {
-    solidDrop: before.solid - sim.iodineSolid,
-    vaporRise: sim.iodineVapor - before.vapor,
-    depositDrop: before.deposit - sim.iodineDeposit
-  };
-  const sameGuidedTask = guidedAtStart && !state.freeMode && !state.completed && state.currentTask === taskIndex;
-  if (sameGuidedTask && taskIndex === 1) {
-    state.phaseEvidence.hotPours += 1;
-    state.phaseEvidence.hotAction = action;
+  activeWaterPulse = pulse;
+  setStatusTag(cooling ? '冷水作用中' : '热水作用中');
+  refreshInteractionLocks();
+  try {
+    await (cooling ? applyCoolPulse(runId) : applyHeatPulse(runId));
+    if (activeWaterPulse !== pulse) return;
+    const sameGuidedTask = guidedAtStart && !state.freeMode && !state.completed && state.currentTask === taskIndex;
+    if (sameGuidedTask) {
+      const pourKey = cooling ? 'coldPours' : taskIndex === 1 ? 'hotPours' : 'reheatPours';
+      state.phaseEvidence[pourKey] += 1;
+    }
+    if (fromAuto) return;
+    if (sameGuidedTask && tasks[taskIndex].evidence()) {
+      setStatusTag('现象已达标 · 可确认观察');
+      showToast('现象已达标，点击“确认观察”进入小测。');
+      return;
+    }
+    setStatusTag(cooling ? '冷却完成' : '加热完成');
+    const change = cooling ? sim.iodineDeposit - before.deposit : sim.iodineVapor - before.vapor;
+    const observation = cooling ? '冷处固态附着物增多。' : '容器内紫色加深。';
+    showToast(change > 0 ? observation : '本次变化不明显，请观察当前状态。');
+  } finally {
+    if (activeWaterPulse === pulse) {
+      activeWaterPulse = null;
+      refreshInteractionLocks();
+    }
   }
-  if (sameGuidedTask && taskIndex === 3) {
-    state.phaseEvidence.reheatPours += 1;
-    state.phaseEvidence.reheatAction = action;
-  }
-  if (!fromAuto) showToast(sim.gas > gasBefore ? '♨️ 浇热水后：管内紫色加深。' : '浇热水操作已完成，请观察当前状态。');
 }
-async function coolAction(fromAuto = false, runId = null) {
-  if (state.autoPlaying && !fromAuto) return;
-  if (!state.freeMode && !state.completed && state.currentTask !== 2 && !fromAuto) {
-    markStepWarning(state.currentTask < 2 ? '当前步骤还未到浇冷水观察。' : '本关请再次浇热水，比较附着物变化。');
-    return;
-  }
-  const taskIndex = state.currentTask;
-  const guidedAtStart = !state.freeMode && !state.completed;
-  const before = iodineSnapshot();
-  const depositedBefore = sim.iodineDeposit;
-  setStatusTag('冷水作用中');
-  await applyCoolPulse(runId);
-  const sameGuidedTask = guidedAtStart && !state.freeMode && !state.completed && state.currentTask === taskIndex;
-  if (sameGuidedTask && taskIndex === 2) {
-    state.phaseEvidence.coldPours += 1;
-    state.phaseEvidence.coldAction = {
-      vaporDrop: before.vapor - sim.iodineVapor,
-      depositRise: sim.iodineDeposit - before.deposit
-    };
-  }
-  if (!fromAuto) showToast(sim.iodineDeposit > depositedBefore ? '❄️ 浇冷水后：容器冷处附着物增多。' : '浇冷水操作已完成，当前没有新增附着物。');
+function heatAction(fromAuto = false, runId = null) {
+  return pourWater(false, fromAuto, runId);
+}
+function coolAction(fromAuto = false, runId = null) {
+  return pourWater(true, fromAuto, runId);
 }
 
 function completeCurrentStep(fromAuto = false) {
@@ -3021,7 +3015,7 @@ function completeCurrentStep(fromAuto = false) {
 }
 
 function tryPassCurrentStep(fromAuto = false) {
-  if (state.successCooldown || state.completed) return false;
+  if (activeWaterPulse || state.successCooldown || state.completed) return false;
   if (state.freeMode && !fromAuto) {
     if (sim.gas > 50) showToast('观察：紫色物质明显增多。');
     else if (sim.crystals > 50) showToast('观察：容器内壁冷处附着物明显。');
@@ -3032,7 +3026,8 @@ function tryPassCurrentStep(fromAuto = false) {
   if (!state.observationConfirmedByTask[taskIndex]) {
     if (!tasks[taskIndex].evidence()) {
       if (!fromAuto) {
-        markStepWarning('当前现象尚未达到本关目标，请继续观察和操作。');
+        const needColdWater = taskIndex === 2 && state.phaseEvidence.coldPours === 0;
+        markStepWarning(needColdWater ? '请先浇冷水，观察紫色变浅和冷处固态附着物增多。' : '当前现象尚未达到本关目标，请继续观察和操作。');
       }
       return false;
     }
@@ -3191,27 +3186,29 @@ bindDockDrag(dataDock, dataHead, 'data');
 
 function refreshInteractionLocks() {
   const autoLocked = state.autoPlaying;
+  const pouring = !!activeWaterPulse;
   const quizActive =
-    !state.freeMode &&
-    state.observationConfirmedByTask[state.currentTask] &&
-    !state.quizPassedByTask[state.currentTask];
-  heatBtn.disabled = autoLocked || quizActive;
-  coolBtn.disabled = autoLocked || quizActive;
-  checkBtn.disabled = autoLocked || quizActive;
+    !state.freeMode && !state.completed && state.observationConfirmedByTask[state.currentTask];
+  heatBtn.disabled = autoLocked || pouring || quizActive;
+  coolBtn.disabled = autoLocked || pouring || quizActive;
+  checkBtn.disabled = autoLocked || pouring || quizActive;
   controlToggleBtn.disabled = autoLocked;
   dataToggleBtn.disabled = autoLocked;
   [...quizRow.querySelectorAll('button')].forEach((b) => {
     b.disabled = autoLocked || state.freeMode || state.quizPassedByTask[state.currentTask];
   });
   resetBtn.disabled = autoLocked;
-  freeBtn.disabled = autoLocked;
+  freeBtn.disabled = autoLocked || pouring || awaitingQuizAdvance();
   if (autoLocked) {
     autoDemoBtn.textContent = '退出演示';
     autoDemoBtn.disabled = false;
   } else {
     autoDemoBtn.textContent = '演示模式';
-    autoDemoBtn.disabled = state.freeMode;
+    autoDemoBtn.disabled = state.freeMode || pouring;
   }
+}
+function awaitingQuizAdvance() {
+  return !state.completed && state.quizPassedByTask[state.currentTask];
 }
 
 let particles = [];
@@ -3437,6 +3434,7 @@ function resetSim() {
 function resetAll(opts = {}) {
   const { preserveAuto = false, showTip = true } = opts;
   clearTrackedTimers();
+  activeWaterPulse = null;
   if (!preserveAuto) {
     state.autoPlaying = false;
     state.demoRunId += 1;
@@ -3544,7 +3542,7 @@ async function confirmAndAnswerAutoTask(runId) {
 }
 
 async function startAutoDemo() {
-  if (state.autoPlaying || state.freeMode) return;
+  if (activeWaterPulse || state.autoPlaying || state.freeMode) return;
   if (window.matchMedia('(max-width: 760px)').matches) {
     window.scrollTo({ top: 0, left: 0, behavior: 'auto' });
   }
@@ -4008,7 +4006,7 @@ init();
 
   var stateSkip = new Set([
     "autoPlaying", "autoPaused", "demoRunId", "autoRunId", "autoCancel",
-    "freeMode", "freeStartState", "timers", "rafId", "lastTs",
+    "freeMode", "freeStartState", "timers", "successCooldown", "rafId", "lastTs",
     "draggingId", "dragPointerId", "draggingBox", "drawerDrag"
   ]);
 
@@ -4069,6 +4067,7 @@ init();
       sim:snapshotObject(getSim()),
       forms:captureForms(),
       cursorStyle:cursor ? cursor.style.cssText : "",
+      status:statusTag ? statusTag.textContent : "",
       task:$("#taskStep") ? $("#taskStep").textContent : "",
       rows:recordBody ? recordBody.querySelectorAll("tr").length : 0
     };
@@ -4077,7 +4076,7 @@ init();
   function refreshExperimentView(){
     [
       "renderStepUI", "updateModeHud", "updateVisual", "drawGraph",
-      "renderRecordTable", "renderTable", "updateStats", "updateBeakerVisual",
+      "renderRecordTable", "renderTable", "refreshReadouts", "updateStats", "updateBeakerVisual",
       "updateReadout", "renderPills", "renderQuiz", "drawParticles",
       "renderCrystals", "drawChart"
     ].forEach(function(name){
@@ -4173,10 +4172,11 @@ init();
     var auto = !!labState.autoPlaying;
     var paused = auto && !!labState.autoPaused;
     var free = !!labState.freeMode;
+    var pouring = !!activeWaterPulse;
     resetBtn.textContent = auto ? (paused ? "继续演示" : "暂停演示") : (free ? "重置操作" : "重置关卡");
     autoDemoBtn.textContent = auto ? "退出演示" : "演示模式";
-    autoDemoBtn.disabled = free && !auto;
-    freeBtn.disabled = auto;
+    autoDemoBtn.disabled = (free || pouring) && !auto;
+    freeBtn.disabled = auto || pouring || awaitingQuizAdvance();
     if (auto || free) resetBtn.disabled = false;
     freeBtn.textContent = free ? "退出自由模式" : "自由模式";
     resetBtn.setAttribute("aria-pressed", paused ? "true" : "false");
@@ -4296,13 +4296,15 @@ init();
   }
 
   function toggleFreeMode(){
-    if (labState.autoPlaying) return;
+    if (activeWaterPulse || labState.autoPlaying || awaitingQuizAdvance()) return;
     if (!labState.freeMode) {
       freeEntrySnapshot = captureWorld();
       labState.freeMode = true;
       labState.autoPaused = false;
     } else {
       labState.freeMode = false;
+      restoreWorld(freeEntrySnapshot, false);
+      if (statusTag && freeEntrySnapshot) statusTag.textContent = freeEntrySnapshot.status;
       freeEntrySnapshot = null;
     }
     try {
@@ -5425,7 +5427,7 @@ init();
   window.addEventListener('pagehide', () => { clearTimeout(feedbackTimer); cancelDemo(); });
 })();
 </script>
-<script type="application/json" data-middle-task-config>{"steps":[{"title":"观察常温下的碘","hint":"玻璃容器保持常温，观察底部样品的形态。稳定后确认观察并回答小测。","when":[{"status":"观察已确认 · 请完成小测","hint":"观察已确认。现在根据这一关看到的现象完成小测。"}]},{"title":"用热水加热碘","hint":"点“浇热水”，观察底部样品和管内紫色的变化。现象明显后确认并作答。","when":[{"status":"观察已确认 · 请完成小测","hint":"观察已确认。现在根据这一关看到的现象完成小测。"},{"status":"热水作用中","hint":"继续观察样品和管内紫色的变化，现象明显后点“确认观察”。"}]},{"title":"用冷水冷却碘","hint":"点“浇冷水”，观察紫色深浅和容器冷处是否出现附着物，再确认并作答。","when":[{"status":"观察已确认 · 请完成小测","hint":"观察已确认。现在根据这一关看到的现象完成小测。"},{"status":"冷水作用中","hint":"继续观察紫色变浅和冷处附着物的出现，现象明显后点“确认观察”。"}]},{"title":"再次加热碘","hint":"再次点“浇热水”，和上一关对比冷处附着物、紫色的变化，再确认并作答。","when":[{"status":"观察已确认 · 请完成小测","hint":"观察已确认。现在根据这一关看到的现象完成小测。"},{"status":"热水作用中","hint":"继续观察样品和管内紫色的变化，现象明显后点“确认观察”。"}]}],"controls":[{"id":"heatBtn","steps":[2,4],"free":true},{"id":"coolBtn","steps":[3],"free":true},{"id":"checkBtn","steps":[1,2,3,4],"free":false}]}</script>
+<script type="application/json" data-middle-task-config>{"steps":[{"title":"观察常温下的碘","hint":"玻璃容器保持常温，观察底部样品的形态。稳定后确认观察并回答小测。","when":[{"status":"观察已确认 · 请完成小测","hint":"观察已确认。现在根据这一关看到的现象完成小测。"}]},{"title":"用热水加热碘","hint":"点“浇热水”，观察底部样品和管内紫色的变化。现象明显后确认并作答。","when":[{"status":"观察已确认 · 请完成小测","hint":"观察已确认。现在根据这一关看到的现象完成小测。"},{"status":"热水作用中","hint":"继续观察样品和管内紫色的变化，现象明显后点“确认观察”。"},{"status":"现象已达标 · 可确认观察","hint":"现象已经足够明显。点击“确认观察”，再根据看到的变化完成小测。"}]},{"title":"用冷水冷却碘","hint":"点“浇冷水”，观察紫色深浅和容器冷处是否出现附着物，再确认并作答。","when":[{"status":"观察已确认 · 请完成小测","hint":"观察已确认。现在根据这一关看到的现象完成小测。"},{"status":"冷水作用中","hint":"冷水作用中。观察容器内紫色变浅、冷处固态附着物增多，等待冷却完成。"},{"status":"现象已达标 · 可确认观察","hint":"现象已经足够明显。点击“确认观察”，再根据看到的变化完成小测。"}]},{"title":"再次加热碘","hint":"再次点“浇热水”，和上一关对比冷处附着物、紫色的变化，再确认并作答。","when":[{"status":"观察已确认 · 请完成小测","hint":"观察已确认。现在根据这一关看到的现象完成小测。"},{"status":"热水作用中","hint":"继续观察样品和管内紫色的变化，现象明显后点“确认观察”。"},{"status":"现象已达标 · 可确认观察","hint":"现象已经足够明显。点击“确认观察”，再根据看到的变化完成小测。"}]}],"controls":[{"id":"heatBtn","steps":[2,4],"free":true},{"id":"coolBtn","steps":[3],"free":true},{"id":"checkBtn","steps":[1,2,3,4],"free":false}]}</script>
 <style data-middle-task-controls="v1">
 html[data-middle-task-controls] #taskCard #taskEntryActions,
 html[data-middle-task-controls] #taskCard #taskHint,
