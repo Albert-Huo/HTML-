@@ -3780,7 +3780,10 @@ body #app .toolbar button:disabled{
 
     function getLab23CartGeom(ap = state.apparatus){
       const g = getLab23Layout();
-      const cx = g.cartCenterX + (ap.cartX || 0);
+      // Leave room for the whole cart body beside the inner wheel rim on narrow canvases.
+      const cartClearance = g.cartCenterX - g.leftPulleyX - 2 * g.pulleyR - g.cartW * 0.49 - 3;
+      const travelScale = clamp(cartClearance / 64, 0, 1);
+      const cx = g.cartCenterX + (ap.cartX || 0) * travelScale;
       const cy = g.cartY;
       const yaw = ap.cartAngle || 0;
       const halfLen = g.cartW * 0.46;
@@ -4636,13 +4639,8 @@ body #app .toolbar button:disabled{
       const weights = getLab23WeightRenderInfo(ap);
       const topH = g.tableH - 14;
       const boardY = g.tableY - 8;
-      const leftEntry = { x:g.leftPulleyX + g.pulleyR * 0.78, y:g.pulleyY - g.pulleyR * 0.5 };
-      const rightEntry = { x:g.rightPulleyX - g.pulleyR * 0.78, y:g.pulleyY - g.pulleyR * 0.5 };
-      const leftPulleyBottom = { x:g.leftPulleyX, y:g.pulleyY + g.pulleyR };
-      const rightPulleyBottom = { x:g.rightPulleyX, y:g.pulleyY + g.pulleyR };
       const trayHookY = g.trayY - 34;
-      const leftTrayAnchor = { x:g.leftTrayX + g.trayW * 0.5, y:trayHookY };
-      const rightTrayAnchor = { x:g.rightTrayX + g.trayW * 0.5, y:trayHookY };
+      const axleY = g.cartY - geom.bodyH * .18 + g.pulleyR;
 
       ctx.fillStyle = 'rgba(0,0,0,.18)';
       ctx.fillRect(g.tableX + 4, boardY + 10, g.tableW, g.tableH + 18);
@@ -4661,114 +4659,167 @@ body #app .toolbar button:disabled{
       ctx.fillStyle = '#d0bf9a';
       ctx.fillRect(g.tableX + 20, g.tableY + g.tableH + 12, g.tableW - 40, 16);
 
-      const drawPulley = (x, y, side)=>{
-        const sign = side === 'left' ? -1 : 1;
-        ctx.fillStyle = '#b7c0cb';
-        ctx.fillRect(x + sign * (g.pulleyR + 6), y - 10, sign * 6, 20);
-        ctx.fillRect(x + sign * (g.pulleyR + 11), y - 2, sign * 8, 4);
-        ctx.fillStyle = '#8c99a8';
+      const metal = (x, y, x2, y2, colors)=>{
+        const gradient = ctx.createLinearGradient(x, y, x2, y2);
+        colors.forEach(([offset, color])=>gradient.addColorStop(offset, color));
+        return gradient;
+      };
+      const circle = (x, y, radius, fill)=>{
+        ctx.fillStyle = fill;
         ctx.beginPath();
-        ctx.arc(x, y, g.pulleyR + 2, 0, Math.PI * 2);
-        ctx.fill();
-
-        ctx.strokeStyle = '#d8dfeb';
-        ctx.lineWidth = 3;
-        ctx.beginPath();
-        ctx.arc(x, y, g.pulleyR, 0, Math.PI * 2);
-        ctx.stroke();
-        ctx.strokeStyle = '#7e8b9a';
-        ctx.lineWidth = 1.2;
-        ctx.beginPath();
-        ctx.arc(x, y, g.pulleyR - 4, 0, Math.PI * 2);
-        ctx.stroke();
-        ctx.fillStyle = '#b3bcc6';
-        ctx.beginPath();
-        ctx.arc(x, y, 3.2, 0, Math.PI * 2);
+        ctx.arc(x, y, radius, 0, 2 * Math.PI);
         ctx.fill();
       };
 
-      drawPulley(g.leftPulleyX, g.pulleyY, 'left');
-      drawPulley(g.rightPulleyX, g.pulleyY, 'right');
+      const drawPulley = (trayX, inward, hook)=>{
+        const r = g.pulleyR;
+        const axleX = trayX + inward * r;
+        ctx.save();
+        ctx.translate(axleX, axleY);
+        ctx.scale(inward, 1);
 
-      ctx.strokeStyle = '#edf5ff';
-      ctx.lineWidth = 1.9;
-      ctx.beginPath();
-      ctx.moveTo(geom.leftHook.x, geom.leftHook.y);
-      ctx.lineTo(leftEntry.x, leftEntry.y);
-      ctx.arc(g.leftPulleyX, g.pulleyY, g.pulleyR, -0.56, Math.PI * 0.5, false);
-      ctx.lineTo(leftPulleyBottom.x, leftTrayAnchor.y);
-      ctx.moveTo(geom.rightHook.x, geom.rightHook.y);
-      ctx.lineTo(rightEntry.x, rightEntry.y);
-      ctx.arc(g.rightPulleyX, g.pulleyY, g.pulleyR, Math.PI + 0.56, Math.PI * 0.5, true);
-      ctx.lineTo(rightPulleyBottom.x, rightTrayAnchor.y);
-      ctx.stroke();
-
-      const drawTray = (x, y, anchor, active, label)=>{
-        const cx = x + g.trayW * 0.5;
-        const ringY = anchor.y;
-        const panY = y;
-        const panRx = g.trayW * 0.5;
-        const panRy = g.trayH * 0.52;
-        ctx.strokeStyle = '#eef5ff';
-        ctx.lineWidth = 1.4;
+        // The clamp’s return jaw wraps beneath the edge of the tabletop.
         ctx.beginPath();
-        ctx.arc(cx, ringY, 6, Math.PI, 0);
-        ctx.stroke();
-        ctx.beginPath();
-        ctx.moveTo(cx - 5, ringY + 4);
-        ctx.lineTo(x + 12, panY - 4);
-        ctx.moveTo(cx, ringY + 5);
-        ctx.lineTo(cx, panY - 8);
-        ctx.moveTo(cx + 5, ringY + 4);
-        ctx.lineTo(x + g.trayW - 12, panY - 4);
-        ctx.stroke();
-
-        ctx.strokeStyle = active ? '#ffcf6f' : '#e4edf8';
-        ctx.lineWidth = 1.5;
-        ctx.beginPath();
-        ctx.ellipse(cx, panY, panRx, panRy, 0, 0, Math.PI * 2);
-        ctx.stroke();
-        ctx.beginPath();
-        ctx.ellipse(cx, panY - 3, panRx - 6, panRy - 5, 0, 0, Math.PI);
-        ctx.stroke();
-        ctx.fillStyle = 'rgba(214,224,236,.14)';
-        ctx.beginPath();
-        ctx.ellipse(cx, panY, panRx - 5, panRy - 4, 0, 0, Math.PI * 2);
+        ctx.moveTo(1, -5);
+        ctx.lineTo(r + 11, -5);
+        ctx.lineTo(r + 11, 1);
+        ctx.lineTo(r + 1, 1);
+        ctx.lineTo(r + 1, g.tableH - 1);
+        ctx.lineTo(r + 12, g.tableH - 1);
+        ctx.lineTo(r + 12, g.tableH + 5);
+        ctx.lineTo(r - 4, g.tableH + 5);
+        ctx.lineTo(r - 4, 5);
+        ctx.lineTo(1, 5);
+        ctx.closePath();
+        ctx.fillStyle = metal(0, -5, 0, g.tableH + 5, [[0,'#b0c2ce'],[.16,'#647e90'],[.8,'#374e5e'],[1,'#8ba3b3']]);
         ctx.fill();
+        ctx.strokeStyle = '#304554';
+        ctx.lineWidth = 1;
+        ctx.stroke();
+        ctx.fillStyle = '#aebdca';
+        ctx.fillRect(r + 6, g.tableH - 7, 3, 9);
+        ctx.fillRect(r + 2, g.tableH - 8, 11, 2);
+
+        circle(1.5, 1.5, r + 2, '#263e50');
+        circle(0, 0, r + 1.4, metal(0, -r, 0, r, [[0,'#d2dee5'],[.45,'#869cab'],[1,'#455e72']]));
+        circle(0, 0, r - 1.2, '#384f60');
+        circle(0, 0, r - 3, metal(-r, -r, r, r, [[0,'#b4c9d5'],[.46,'#658397'],[1,'#40596a']]));
+        ctx.strokeStyle = '#aac1cf';
+        ctx.lineWidth = .9;
+        ctx.beginPath();
+        ctx.arc(0, 0, r - 4.1, Math.PI, 1.93 * Math.PI);
+        ctx.stroke();
+        circle(0, 0, 4.7, '#304b5e');
+        circle(0, 0, 3.2, '#c5d4df');
+        ctx.strokeStyle = '#5b7387';
+        ctx.beginPath();
+        ctx.moveTo(-1.8, 1.2);
+        ctx.lineTo(1.8, -1.2);
+        ctx.stroke();
+
+        const u = inward * (hook.x - axleX);
+        const v = hook.y - axleY;
+        const distance = Math.hypot(u, v);
+        const start = Math.atan2(v, u) - Math.acos(Math.min(1, r / distance));
+        ctx.beginPath();
+        ctx.moveTo(u, v);
+        ctx.lineTo(r * Math.cos(start), r * Math.sin(start));
+        ctx.arc(0, 0, r, start, -Math.PI, true);
+        ctx.lineTo(-r, trayHookY - axleY);
+        ctx.strokeStyle = '#142732';
+        ctx.lineWidth = 3;
+        ctx.stroke();
+        ctx.strokeStyle = '#e9ddbf';
+        ctx.lineWidth = 1.6;
+        ctx.stroke();
+        ctx.restore();
+      };
+
+      drawPulley(g.leftPulleyX, 1, geom.leftHook);
+      drawPulley(g.rightPulleyX, -1, geom.rightHook);
+
+      const panRy = g.trayH * .43;
+      const panRx = g.trayW * .5;
+      const drawTray = (cx, label)=>{
+        const y = g.trayY;
+        ctx.strokeStyle = '#a8bac8';
+        ctx.lineWidth = 1.1;
+        ctx.beginPath();
+        ctx.ellipse(cx, trayHookY + 2, 3.3, 5.1, 0, 0, 2 * Math.PI);
+        ctx.moveTo(cx - 1.8, trayHookY + 6);
+        ctx.lineTo(cx - panRx + 6, y);
+        ctx.moveTo(cx, trayHookY + 7);
+        ctx.lineTo(cx, y - panRy + 2);
+        ctx.moveTo(cx + 1.8, trayHookY + 6);
+        ctx.lineTo(cx + panRx - 6, y);
+        ctx.stroke();
+
+        ctx.fillStyle = metal(0, y-2, 0, y+14, [[0,'#7d96a8'],[.38,'#b5c7d2'],[.64,'#556e83'],[1,'#293e50']]);
+        ctx.beginPath();
+        ctx.moveTo(cx-panRx, y);
+        ctx.ellipse(cx, y, panRx, panRy+4, 0, Math.PI, 0, true);
+        ctx.closePath();
+        ctx.fill();
+        ctx.beginPath();
+        ctx.ellipse(cx, y, panRx, panRy, 0, 0, 2 * Math.PI);
+        ctx.fillStyle = metal(0, y-panRy, 0, y+panRy, [[0,'#97afbd'],[.36,'#486376'],[1,'#253e50']]);
+        ctx.fill();
+        ctx.strokeStyle = '#adc2d0';
+        ctx.lineWidth = 1.2;
+        ctx.stroke();
+
         ctx.fillStyle = '#dfeaff';
         ctx.font = `${g.compact ? 11 : 12}px -apple-system,Segoe UI`;
-        ctx.fillText(label, x + 6, panY + 24);
+        ctx.fillText(label, cx - panRx + 6, y + 25);
       };
+      drawTray(g.leftPulleyX, '左托盘');
+      drawTray(g.rightPulleyX, '右托盘');
 
-      drawTray(g.leftTrayX, g.trayY, leftTrayAnchor, state.currentTask <= 1, '左托盘');
-      drawTray(g.rightTrayX, g.trayY, rightTrayAnchor, state.currentTask <= 1, '右托盘');
-
-      weights.forEach((w)=>{
-        ctx.fillStyle = '#c7cfd8';
-        ctx.beginPath();
-        ctx.arc(w.x, w.y - 2, 7, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.fillStyle = '#aab4c0';
-        ctx.fillRect(w.x - 6, w.y - 2, 12, 10);
-        ctx.strokeStyle = '#edf4ff';
-        ctx.lineWidth = 1.2;
-        ctx.beginPath();
-        ctx.arc(w.x, w.y - 8, 5, Math.PI, 0);
-        ctx.stroke();
-        if(w.id === ap.dragWeightId){
-          ctx.strokeStyle = '#ffcf6f';
-          ctx.beginPath();
-          ctx.arc(w.x, w.y - 1, 12, 0, Math.PI * 2);
-          ctx.stroke();
-        }
-      });
-
-      const reserveBarW = g.reserveGapX * (g.reserveCols - 1) + 72;
-      ctx.fillStyle = '#b1864f';
-      ctx.fillRect(g.reserveX - 28, g.reserveY + 12, reserveBarW, 12);
+      const reserveBarW = g.reserveGapX * (g.reserveCols - 1) + 20;
+      ctx.fillStyle = '#a77e4b';
+      ctx.fillRect(g.reserveX - 10, g.reserveY + 11, reserveBarW, 9);
+      ctx.fillStyle = '#d1a76d';
+      ctx.fillRect(g.reserveX - 10, g.reserveY + 11, reserveBarW, 1.5);
       ctx.fillStyle = '#dfeaff';
       ctx.font = `${g.compact ? 12 : 13}px -apple-system,Segoe UI`;
       ctx.fillText('备用钩码', g.reserveX - 8, g.reserveY + (g.compact ? 38 : 48));
+
+      weights.forEach((w)=>{
+        const {x,y} = w;
+        const body = metal(x-7, y, x+7, y, [[0,'#70502c'],[.22,'#b4874a'],[.43,'#ead09a'],[.72,'#a57840'],[1,'#6e4927']]);
+        ctx.fillStyle = body;
+        ctx.beginPath();
+        ctx.moveTo(x-7, y-3);
+        ctx.lineTo(x-7, y+7);
+        ctx.ellipse(x, y+7, 7, 2.4, 0, Math.PI, 0, true);
+        ctx.lineTo(x+7, y-3);
+        ctx.closePath();
+        ctx.fill();
+        ctx.beginPath();
+        ctx.ellipse(x, y-3, 7, 2.9, 0, 0, 2 * Math.PI);
+        ctx.fillStyle = '#d5b279';
+        ctx.fill();
+        ctx.strokeStyle = '#f4d9aa';
+        ctx.lineWidth = .8;
+        ctx.stroke();
+
+        ctx.beginPath();
+        ctx.moveTo(x, y-3.5);
+        ctx.lineTo(x, y-9);
+        ctx.bezierCurveTo(x, y-14.5, x+6.5, y-14.5, x+5, y-9.2);
+        ctx.strokeStyle = '#e6d3af';
+        ctx.lineWidth = 1.5;
+        ctx.lineCap = 'round';
+        ctx.stroke();
+        ctx.lineCap = 'butt';
+
+        if(w.id === ap.dragWeightId){
+          ctx.strokeStyle = '#ffcf6f';
+          ctx.beginPath();
+          ctx.arc(x, y-1, 12, 0, 2 * Math.PI);
+          ctx.stroke();
+        }
+      });
 
       const drawPoly = (pts, fill, stroke, width = 1.2)=>{
         ctx.beginPath();
