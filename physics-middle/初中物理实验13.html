@@ -160,10 +160,12 @@
     }
 
     .beaker-wrap{
+      --beaker-height:286px;
+      --beaker-rest:68px;
       position:absolute;
-      bottom:68px;
+      bottom:clamp(8px, calc(100% - var(--beaker-height) - 38px), var(--beaker-rest));
       width:190px;
-      height:286px;
+      height:var(--beaker-height);
       z-index:2;
     }
     .beaker-wrap.cold{ left:12%; }
@@ -253,9 +255,10 @@
     }
 
     .thermo{
+      --thermo-rest:72px;
       position:absolute;
       left:50%;
-      bottom:72px;
+      bottom:clamp(8px, calc(100% - 254px - 46px), var(--thermo-rest));
       width:54px;
       height:254px;
       transform:translateX(-50%);
@@ -650,20 +653,19 @@
       .task-card{ grid-template-columns:1fr; }
       .task-step{ width:fit-content; }
       #stage{ height:74vh; max-height:860px; }
-      .beaker-wrap{ width:156px; height:244px; }
-      .beaker-wrap{ bottom:12px; }
+      .beaker-wrap{ width:156px; --beaker-height:244px; --beaker-rest:12px; }
       .beaker-wrap.cold{ left:4%; }
       .beaker-wrap.hot{ right:4%; }
-      .thermo{ transform:translateX(-50%) scale(.9); bottom:72px; }
+      .thermo{ transform:translateX(-50%) scale(.9); }
       .dock{ width:min(96%, 360px); }
       .hud{ left:8px; right:8px; }
     }
     @media (max-width:380px){
-      .beaker-wrap{ width:128px; height:210px; }
-      .thermo{ transform:translateX(-50%) scale(.82); bottom:54px; }
+      .beaker-wrap{ width:128px; --beaker-height:210px; }
+      .thermo{ transform:translateX(-50%) scale(.82); --thermo-rest:54px; }
     }
     @media (min-width:761px) and (max-height:820px){
-      .beaker-wrap{ bottom:44px; }
+      .beaker-wrap{ --beaker-rest:44px; }
     }
   
 
@@ -890,7 +892,9 @@
     #stage #dataDock.mobile-sheet table td[colspan],#stage #dataDock.mobile-sheet .record td[colspan],#stage #dataDock.mobile-sheet .table td[colspan]{grid-column:1 / -1 !important;display:block !important;padding:9px 10px !important;border:1px solid rgba(255,255,255,.1) !important;border-radius:8px !important;background:rgba(255,255,255,.045) !important;color:#aebbd0 !important}
     #stage #dataDock.mobile-sheet table td[colspan]::before{content:"" !important;display:none !important}
     #stage #dataDock.mobile-sheet .empty,#stage #dataDock.mobile-sheet #emptyRecords{grid-column:1 !important;grid-row:1 !important;min-height:36px !important;display:flex !important;align-items:center !important;margin:0 !important;padding:9px 10px !important;border:1px solid rgba(255,255,255,.1) !important;border-radius:8px !important;background:rgba(255,255,255,.045) !important}
-    #stage #dataDock.mobile-sheet .chartWrap,#stage #dataDock.mobile-sheet .exp35-record-chart{display:none !important}
+    #stage #dataDock.mobile-sheet .chartWrap:not(#diffusionChart){display:none !important}
+    #stage #dataDock.mobile-sheet #dataBody{max-height:min(280px, 42vh)!important;touch-action:pan-y;overscroll-behavior-y:contain}
+    #stage #dataDock.mobile-sheet #diffusionChart{grid-column:1 / -1;margin-top:0}
     .toolbar{max-width:100% !important;display:grid !important;grid-template-columns:repeat(3,1fr) !important;gap:7px !important;margin-top:8px !important;padding:6px !important;border:1px solid rgba(255,255,255,.08) !important;border-radius:11px !important;background:rgba(255,255,255,.035) !important}
     .toolbar button,.toolbar button.main,.toolbar button.sub{min-width:0 !important;min-height:0 !important;padding:8px 6px !important;border-radius:8px !important;background:rgba(255,255,255,.075) !important;color:#d9e8f8 !important;font-size:12px !important;font-weight:800 !important;border:0 !important;box-shadow:none !important}
     .toolbar button#resetBtn{background:rgba(255,255,255,.06) !important}
@@ -1782,7 +1786,6 @@
           <button class="sub" id="analyzeBtn">分析结论</button>
         </div>
         <div class="analysis" id="analysisText">暂无。请先在冷水和热水中分别滴加染液并观察扩散，再记录数据并分析结论。</div>
-        <div class="chartWrap"><canvas id="chart"></canvas></div>
       </div>
     </div>
 
@@ -1794,6 +1797,9 @@
         </div>
       </div>
       <div class="dockBody collapsed drawer-body" id="dataBody">
+        <div class="chartWrap" id="diffusionChart" data-task-chart>
+          <canvas id="chart" role="img" aria-label="冷水和热水的扩散指数随时间变化"></canvas>
+        </div>
         <table class="record">
           <thead>
             <tr><th>烧杯</th><th>温度(°C)</th><th>扩散指数(%)</th><th>达到60%时间(s)</th></tr>
@@ -2316,7 +2322,13 @@
     function updateDropperHome(){
       const stage = stageEl.getBoundingClientRect();
       const lab = labArea.getBoundingClientRect();
-      state.dropperHome.x = clamp(lab.left-stage.left + lab.width*0.5 - state.dropper.w*0.5, 10, stage.width - state.dropper.w - 10);
+      const cold = beakerCold.getBoundingClientRect();
+      const thermometer = thermoEl.getBoundingClientRect();
+      const gap = thermometer.left - cold.right;
+      const parkedLeft = gap >= state.dropper.w + 16
+        ? cold.right + (gap - state.dropper.w) / 2
+        : lab.left + 2;
+      state.dropperHome.x = clamp(parkedLeft - stage.left, 10, stage.width - state.dropper.w - 10);
       state.dropperHome.y = clamp(lab.top-stage.top + 8, 8, stage.height - 80 - state.dropper.h);
     }
 
@@ -2526,6 +2538,7 @@
           : '待观察';
     }
 
+    let lastChartUpdate = 0;
     function updateLoop(now){
       if(!state.lastTick) state.lastTick = now;
       const dt = clamp((now - state.lastTick) / 1000, 0, 0.04);
@@ -2540,6 +2553,11 @@
       renderBeaker('cold', coldBounds);
       renderBeaker('hot', hotBounds);
       updateHudReadings();
+      if(!state.autoPaused && now - lastChartUpdate >= 160 &&
+          (state.beakers.cold.injected || state.beakers.hot.injected)){
+        lastChartUpdate = now;
+        if(chart.clientWidth > 0) scheduleChart();
+      }
 
       state.rafId = requestAnimationFrame(updateLoop);
     }
@@ -2709,37 +2727,33 @@
     }
 
     function drawChart(){
-      const ctx = chart.getContext('2d');
       const w = chart.clientWidth;
       const h = chart.clientHeight;
+      if(w < 100 || h < 90) return;
+      const ctx = chart.getContext('2d');
       const dpr = window.devicePixelRatio || 1;
-      chart.width = Math.floor(w * dpr);
-      chart.height = Math.floor(h * dpr);
+      const pixelWidth = Math.round(w * dpr);
+      const pixelHeight = Math.round(h * dpr);
+      if(chart.width !== pixelWidth) chart.width = pixelWidth;
+      if(chart.height !== pixelHeight) chart.height = pixelHeight;
       ctx.setTransform(dpr,0,0,dpr,0,0);
-
       ctx.clearRect(0,0,w,h);
-      ctx.fillStyle = 'rgba(255,255,255,.05)';
-      ctx.fillRect(0,0,w,h);
 
-      const left = 44;
-      const right = 12;
-      const top = 14;
-      const bottom = 28;
-      const pw = w - left - right;
-      const ph = h - top - bottom;
+      const light = document.documentElement.dataset.theme === 'light';
+      const ink = light ? '#344a60' : '#d9e8ff';
+      const grid = light ? 'rgba(46,74,101,.16)' : 'rgba(210,225,245,.13)';
+      const left = 35;
+      const legendY = w < 180 ? 29 : 17;
+      const top = legendY + 17;
+      const pw = w - left - 18;
+      const ph = h - top - 38;
 
-      ctx.strokeStyle = 'rgba(255,255,255,.25)';
-      ctx.lineWidth = 1;
-      ctx.beginPath();
-      ctx.moveTo(left, top);
-      ctx.lineTo(left, top+ph);
-      ctx.lineTo(left+pw, top+ph);
-      ctx.stroke();
-
-      ctx.fillStyle = 'rgba(230,240,255,.85)';
       ctx.font = '11px -apple-system, BlinkMacSystemFont, Segoe UI, Arial';
-      ctx.fillText('时间(s)', left+pw-38, h-8);
-      ctx.fillText('扩散(%)', 8, top+10);
+      ctx.textAlign = 'left';
+      ctx.fillStyle = ink;
+      ctx.fillText('扩散指数 (%)', 9, 17);
+      ctx.textAlign = 'right';
+      ctx.fillText('时间 (s)', w-8, h-7);
 
       const points = {
         cold: state.beakers.cold.injected ? [{t:0,d:0},{t:state.beakers.cold.elapsed,d:state.beakers.cold.diffusion}] : [],
@@ -2749,30 +2763,31 @@
       const toX = (t)=>left + (t/maxT)*pw;
       const toY = (d)=>top + ph - (d/100)*ph;
 
-      for(let i=0;i<=4;i++){
-        const x = left + (i/4)*pw;
-        const tv = (maxT*i/4).toFixed(1);
-        ctx.strokeStyle = 'rgba(255,255,255,.08)';
+      ctx.strokeStyle = grid;
+      ctx.lineWidth = 1;
+      ctx.textAlign = 'center';
+      const timeTicks = w < 225 ? 2 : 4;
+      for(let i=0;i<=timeTicks;i++){
+        const x = left + (i/timeTicks)*pw;
+        const tv = (maxT*i/timeTicks).toFixed(1);
         ctx.beginPath();
         ctx.moveTo(x, top);
         ctx.lineTo(x, top+ph);
         ctx.stroke();
-        ctx.fillStyle = 'rgba(210,225,245,.65)';
-        ctx.fillText(tv, x-8, top+ph+14);
+        ctx.fillText(tv, x, top+ph+14);
       }
+      ctx.textAlign = 'right';
       for(let i=0;i<=5;i++){
         const y = top + ph - (i/5)*ph;
         const dv = String(i*20);
-        ctx.strokeStyle = 'rgba(255,255,255,.08)';
         ctx.beginPath();
         ctx.moveTo(left, y);
         ctx.lineTo(left+pw, y);
         ctx.stroke();
-        ctx.fillStyle = 'rgba(210,225,245,.65)';
-        ctx.fillText(dv, 12, y+3);
+        ctx.fillText(dv, left-6, y+3);
       }
 
-      const colorMap = { cold:'#79c7ff', hot:'#ffb16a' };
+      const colorMap = light ? {cold:'#146eab',hot:'#a84e10'} : {cold:'#79c7ff',hot:'#ffb16a'};
       for(const k of ['cold','hot']){
         const arr = points[k];
         if(!arr.length) continue;
@@ -2786,14 +2801,14 @@
         arr.forEach((p)=>{ ctx.beginPath(); ctx.arc(toX(p.t), toY(p.d), 3.4, 0, Math.PI*2); ctx.fill(); });
       }
 
-      ctx.fillStyle = colorMap.cold;
-      ctx.fillRect(left+8, top+8, 10, 4);
-      ctx.fillStyle = '#d9e8ff';
-      ctx.fillText('冷水', left+24, top+12);
-      ctx.fillStyle = colorMap.hot;
-      ctx.fillRect(left+66, top+8, 10, 4);
-      ctx.fillStyle = '#d9e8ff';
-      ctx.fillText('热水', left+82, top+12);
+      ctx.textAlign = 'left';
+      for(const [index,key] of ['cold','hot'].entries()){
+        const x = w - 94 + index * 44;
+        ctx.fillStyle = colorMap[key];
+        ctx.fillRect(x,legendY-5,10,3);
+        ctx.fillStyle = ink;
+        ctx.fillText(BEAKER_CONFIG[key].name,x+14,legendY);
+      }
     }
 
     function scheduleChart(){
@@ -3295,6 +3310,7 @@
 
       window.addEventListener('resize', onResize);
       window.addEventListener('orientationchange', onResize);
+      new MutationObserver(scheduleChart).observe(document.documentElement, {attributes:true,attributeFilter:['data-theme']});
       document.addEventListener('gesturestart', e=>e.preventDefault(), {passive:false});
 
       controlDock.addEventListener('pointerdown', ()=>bringToFront('control'));
@@ -4720,7 +4736,7 @@
   window.addEventListener('pagehide', () => { clearTimeout(feedbackTimer); cancelDemo(); });
 })();
 </script>
-<script type="application/json" data-middle-task-config>{"steps":[{"title":"观察冷水中的扩散","hint":"在冷水杯上方压胶头滴入一滴染液，等扩散指数达到 25%，记录并确认。","when":[{"status":"已记录，等待确认","hint":"本关数据已记录，点“确认观察”继续。"},{"state":"beakers.cold.injected","hint":"冷水中已有染液。等该杯扩散指数达到 25%，点“记录当前数据”。"},{"state":"dispensing","hint":"等待染液落入烧杯，再观察扩散指数。"}]},{"title":"观察热水中的扩散","hint":"在热水杯上方以同样方式滴一滴染液，达到 25% 后记录并确认。","when":[{"status":"已记录，等待确认","hint":"本关数据已记录，点“确认观察”继续。"},{"state":"beakers.hot.injected","hint":"热水中已有染液。等该杯扩散指数达到 25%，点“记录当前数据”。"},{"state":"dispensing","hint":"等待染液落入烧杯，再观察扩散指数。"}]},{"title":"比较两杯的扩散时间","hint":"等两杯都达到 60%，系统会自动记录各自耗时。查看两组时间后确认。","when":[{"status":"已自动记录两杯达到60%的时间","hint":"两杯的 60% 扩散耗时都已记录。比较时间后点“确认观察”。"},{"status":"已自动记录一条达到60%的时间","hint":"还有一杯未达到 60%。继续观察，等待另一条自动记录。"}]},{"title":"分析两组扩散现象","hint":"点“分析结论”，对照冷水与热水达到相同扩散指数的时间，再确认观察。","when":[{"state":"awaitingQuiz","hint":"分析完成后，根据两杯扩散时间完成结论小测。"},{"state":"analysisOk","hint":"分析已完成，查看结论后点“确认观察”。"}]}],"controls":[{"id":"recordBtn","steps":[1,2],"free":true},{"id":"checkBtn","steps":[1,2,3,4],"free":false},{"id":"analyzeBtn","steps":[4],"free":true}],"results":["#analysisText"],"stageAfter":[".chartWrap:has(> #chart)"]}</script>
+<script type="application/json" data-middle-task-config>{"steps":[{"title":"观察冷水中的扩散","hint":"在冷水杯上方压胶头滴入一滴染液，等扩散指数达到 25%，记录并确认。","when":[{"status":"已记录，等待确认","hint":"本关数据已记录，点“确认观察”继续。"},{"state":"beakers.cold.injected","hint":"冷水中已有染液。等该杯扩散指数达到 25%，点“记录当前数据”。"},{"state":"dispensing","hint":"等待染液落入烧杯，再观察扩散指数。"}]},{"title":"观察热水中的扩散","hint":"在热水杯上方以同样方式滴一滴染液，达到 25% 后记录并确认。","when":[{"status":"已记录，等待确认","hint":"本关数据已记录，点“确认观察”继续。"},{"state":"beakers.hot.injected","hint":"热水中已有染液。等该杯扩散指数达到 25%，点“记录当前数据”。"},{"state":"dispensing","hint":"等待染液落入烧杯，再观察扩散指数。"}]},{"title":"比较两杯的扩散时间","hint":"等两杯都达到 60%，系统会自动记录各自耗时。查看两组时间后确认。","when":[{"status":"已自动记录两杯达到60%的时间","hint":"两杯的 60% 扩散耗时都已记录。比较时间后点“确认观察”。"},{"status":"已自动记录一条达到60%的时间","hint":"还有一杯未达到 60%。继续观察，等待另一条自动记录。"}]},{"title":"分析两组扩散现象","hint":"点“分析结论”，对照冷水与热水达到相同扩散指数的时间，再确认观察。","when":[{"state":"awaitingQuiz","hint":"分析完成后，根据两杯扩散时间完成结论小测。"},{"state":"analysisOk","hint":"分析已完成，查看结论后点“确认观察”。"}]}],"controls":[{"id":"recordBtn","steps":[1,2],"free":true},{"id":"checkBtn","steps":[1,2,3,4],"free":false},{"id":"analyzeBtn","steps":[4],"free":true}],"results":["#analysisText"]}</script>
 <style data-middle-task-controls="v1">
 html[data-middle-task-controls] #taskCard #taskEntryActions,
 html[data-middle-task-controls] #taskCard #taskHint,
