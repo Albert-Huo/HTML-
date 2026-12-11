@@ -795,6 +795,12 @@
     };
     /* middle-task-conditions:end */
     const state = { currentTask:0, completed:false, demoCompleted:false, freeMode:false, freeStartState:null, autoPlaying:false, autoPaused:false, autoCancel:false, autoRunId:0, drawerDrag:null, stepWarning:false, successCooldown:false, timers:new Set(), scenarioIndex:0, operationCount:0, records:[], unseenRecords:0, analysisDone:false, width:0, height:0, stageWidth:0, stageHeight:0, drag:false, dragTarget:null, model:"normal", correction:null, modelTouched:false, lensTouched:false, phase:0, moved:false };
+    const eyePoses = new Map();
+    const reducedEyeMotion = matchMedia("(prefers-reduced-motion: reduce)");
+    const eyeStops = ["myopia", "normal", "hyperopia"];
+    let eyeFrame = 0;
+    let eyePointer = null;
+    let eyePausedAt = null;
     const tasks = SPEC.scenarios.map((s) => ({ text:"调节并记录：" + s.label, hint:s.action, detail:s.note, expected:s.key, check:() => hasRecord(s.key) })).concat([{ text:"分析实验结论", hint:"四组记录完成后点击分析。", detail:SPEC.conclusion, check:() => state.analysisDone }]);
     function clamp(v,min,max){ return Math.max(min, Math.min(max, v)); }
     const rawSleep = ms => new Promise(resolve => setTimeout(resolve, ms));
@@ -808,7 +814,7 @@
     function updateDots(){ Array.from(dots.children).forEach((dot, i) => { dot.classList.toggle("done", state.completed || i < state.currentTask); dot.classList.toggle("active", !state.completed && i === state.currentTask && !state.stepWarning); dot.classList.toggle("warn", !state.completed && i === state.currentTask && state.stepWarning); }); }
     function setStepUI(i){ state.currentTask = clamp(i, 0, tasks.length - 1); if (state.currentTask < SPEC.scenarios.length) state.scenarioIndex = state.currentTask; state.stepWarning = false; const t = tasks[state.currentTask]; taskStep.textContent = "关卡 " + (state.currentTask + 1) + " / " + tasks.length; taskText.textContent = t.text; taskHint.textContent = t.hint; hintPop.textContent = t.detail; setModeLabel(); updateDots(); updateReadouts(); draw(); }
     function setModeLabel(){ modeTag.textContent = "模式：" + (state.autoPlaying ? (state.autoPaused ? "演示模式 · 已暂停" : "演示模式 · 自动运行") : (state.freeMode ? "自由模式 · 自主探索" : (state.completed ? (state.demoCompleted ? "演示模式 · 演示完成" : "闯关模式 · 已通关") : "闯关模式 · 关卡 " + (state.currentTask + 1) + "/" + tasks.length))); }
-    function updateStatus(text){ statusTag.textContent = "状态：" + (text || (state.autoPlaying ? (state.autoPaused ? "演示已暂停" : "演示中") : state.freeMode ? "自由探索" : state.completed ? "已完成" : actualStateLabel())); }
+    function updateStatus(text){ statusTag.textContent = "状态：" + (text || (state.autoPlaying ? (state.autoPaused ? "演示已暂停" : "演示中") : eyeOperationPending() ? "器材调整中" : state.freeMode ? "自由探索" : state.completed ? "已完成" : actualStateLabel())); }
     function syncAutoDemoUI(){ resetBtn.textContent=state.autoPlaying?(state.autoPaused?"继续演示":"暂停演示"):(state.freeMode?"重置操作":"重置关卡"); autoDemoBtn.textContent=state.autoPlaying?"退出演示":"演示模式"; autoDemoBtn.disabled=state.freeMode&&!state.autoPlaying; freeBtn.disabled=state.autoPlaying; resetBtn.setAttribute("aria-pressed",state.autoPlaying&&state.autoPaused?"true":"false"); }
     function showToast(msg){ toast.textContent = msg; toast.classList.add("show"); clearTimeout(showToast.t); showToast.t = setTimeout(() => toast.classList.remove("show"), 1500); }
     function ensureAudio(){
@@ -898,7 +904,9 @@
       if (!recordCue) return;
       recordCue.className = "record-cue";
       const task = tasks[state.currentTask];
-      if (state.completed) {
+      if (!state.autoPlaying && eyeOperationPending()) {
+        recordCue.textContent = "器材调整完成后即可记录。";
+      } else if (state.completed) {
         recordCue.textContent = "实验已完成，可查看数据表或重置关卡。";
         recordCue.classList.add("done");
       } else if (state.currentTask >= SPEC.scenarios.length) {
@@ -949,7 +957,12 @@
     }
     function freeObservation(){ const g=eyeGeom(benchArea(state.width,state.height)), image=actualFocusText(g), key=["free",state.model,state.correction||"none",image].join("-"); return {key,model:modelName(state.model),lens:lensName(state.correction),image}; }
     function neutralFreeHint(message){ showToast(message); updateStatus("自由探索"); playUiSound("hint"); }
+    function eyeOperationPending(){ return eyePointer || eyePoses.has(state.correction) || [...eyePoses.values()].some(pose=>pose.commit); }
     function recordObservation(opts){
+      if (eyeOperationPending()) {
+        showToast("请先完成器材调整再记录。");
+        return false;
+      }
       let recorded=false;
       if (state.freeMode) {
         if (!state.operationCount) { neutralFreeHint("自由探索：先调整眼球模型或镜片再记录。"); return false; }
@@ -1066,7 +1079,7 @@
     function drawRoom(w,h){ const g = ctx.createLinearGradient(0,0,0,h); g.addColorStop(0,"#071018"); g.addColorStop(1,"#111922"); ctx.fillStyle = g; ctx.fillRect(0,0,w,h); ctx.fillStyle = "rgba(255,255,255,.06)"; for(let i=0;i<9;i++){ ctx.fillRect(28+i*w/9, h-72, 1, 50); } }
     function drawWoodBench(r){ ctx.save(); ctx.fillStyle = "#5a3d2b"; roundRect(r.x+20*r.s,r.y+r.h-90*r.s,r.w-40*r.s,70*r.s,12*r.s); ctx.fill(); ctx.fillStyle = "#7b573c"; roundRect(r.x+36*r.s,r.y+r.h-104*r.s,r.w-72*r.s,38*r.s,10*r.s); ctx.fill(); ctx.strokeStyle = "rgba(255,255,255,.12)"; ctx.lineWidth = 1.2*r.s; for(let i=0;i<8;i++){ const yy = r.y+r.h-96*r.s+i*8*r.s; ctx.beginPath(); ctx.moveTo(r.x+50*r.s,yy); ctx.lineTo(r.x+r.w-50*r.s,yy); ctx.stroke(); } ctx.restore(); }
     function fitStageText(text,x,y,maxWidth,fontSize,color){ let size=fontSize; ctx.fillStyle=color; while(size>10){ ctx.font="700 "+size+"px Arial"; if(ctx.measureText(text).width<=maxWidth) break; size-=1; } let out=String(text); while(out.length>2&&ctx.measureText(out).width>maxWidth) out=out.slice(0,-2)+"…"; ctx.fillText(out,x,y); }
-    function drawStageReadout(r){ const g = eyeGeom(r), boxW=Math.min(r.w-36*r.s,560*r.s), x=r.x+34*r.s, maxText=boxW-32*r.s; ctx.save(); ctx.fillStyle = "rgba(0,0,0,.42)"; roundRect(r.x+18*r.s,r.y+8*r.s,boxW,32*r.s,10*r.s); ctx.fill(); ctx.textAlign = "left"; fitStageText(modelName(state.model) + " ｜ " + lensName(state.correction) + " ｜ " + actualFocusText(g), x, r.y+31*r.s, maxText, Math.max(11,12*r.s), "#ffd54f"); ctx.restore(); }
+    function drawStageReadout(r){ const g = eyeGeom(r), boxW=Math.min(r.w-36*r.s,560*r.s), x=r.x+34*r.s, maxText=boxW-32*r.s; ctx.save(); ctx.fillStyle = "rgba(0,0,0,.42)"; roundRect(r.x+18*r.s,r.y+8*r.s,boxW,32*r.s,10*r.s); ctx.fill(); ctx.textAlign = "left"; fitStageText(modelName(state.model) + " ｜ " + lensName(displayedCorrection(g)) + " ｜ " + actualFocusText(g, displayedCorrection(g)), x, r.y+31*r.s, maxText, Math.max(11,12*r.s), "#ffd54f"); ctx.restore(); }
     function drawScene(r){ const n = state.scenarioIndex; const map = { planeMirror:scenePlaneMirror, convexLens:sceneConvexLens, camera:sceneCamera, eyeCorrection:sceneEyeCorrection, dispersion:sceneDispersion, colorMix:sceneColorMix, static:sceneStatic, magneticField:sceneMagneticField, wireField:sceneWireField, solenoid:sceneSolenoid, motorForce:sceneMotorForce, dcMotor:sceneDcMotor, induction:sceneInduction, generator:sceneGenerator, steamPop:sceneSteam, frictionHeat:sceneFriction, motorEnergy:sceneMotorEnergy, electricHeat:sceneElectricHeat, energyTrack:sceneEnergyTrack, pulleyEfficiency:scenePulley, heatCapacity:sceneHeatCapacity, heatEngine:sceneHeatEngine, ammeter:sceneAmmeter, voltmeter:sceneVoltmeter, seriesParallel:sceneSeriesParallel, resistanceMeasure:sceneResistanceMeasure, circuitLaws:sceneCircuitLaws, jouleHeat:sceneJouleHeat, safetyCircuit:sceneSafety, renewable:sceneRenewable }; (map[SPEC.scene] || sceneFallback)(r,n); }
     function roundRect(x,y,w,h,r){ ctx.beginPath(); ctx.moveTo(x+r,y); ctx.arcTo(x+w,y,x+w,y+h,r); ctx.arcTo(x+w,y+h,x,y+h,r); ctx.arcTo(x,y+h,x,y,r); ctx.arcTo(x,y,x+w,y,r); ctx.closePath(); }
     function fillRound(x,y,w,h,r,color){ ctx.fillStyle=color; roundRect(x,y,w,h,r); ctx.fill(); }
@@ -1088,7 +1101,7 @@
     function eyeGeom(r){ const s=r.s,cx=r.x+r.w*.5,cy=r.y+r.h*.51,eyeX=cx+142*s,eyeY=cy,eyeW=335*s,eyeH=206*s; return {s,cx,cy,sourceX:cx-365*s,slotX:cx-154*s,eyeX,eyeY,eyeW,eyeH,lensX:cx+50*s,retinaX:cx+258*s,trackX:eyeX-76*s,trackY:eyeY+138*s,trackW:152*s,concaveX:cx-330*s,convexX:cx-255*s,lensHomeY:cy+76*s}; }
     function modelStopX(g,type){ return type === "myopia" ? g.trackX : type === "hyperopia" ? g.trackX + g.trackW : g.trackX + g.trackW / 2; }
     function retinaAxisX(g){ return g.retinaX + 11.5*g.s; }
-    function eyeOptics(g){
+    function eyeOptics(g, correction = state.correction){
       const s=g.s, retina=retinaAxisX(g), distance=retina-g.lensX, slotDistance=g.lensX-g.slotX;
       const sourceX=g.sourceX+44*s, sourceHeight=(state.model==="hyperopia"?17:21)*s, slotHeight=21*s;
       const focal=distance+(state.model==="myopia"?-58:state.model==="hyperopia"?58:0)*s;
@@ -1099,15 +1112,14 @@
         return slotHeight*factor/(distance+slotDistance*factor);
       };
       const nearRawSlope=(17*s-slotHeight)/(g.slotX-sourceX);
-      const slope=rawSlope+(state.correction==="concave"?correctSlope("concave"):state.correction==="convex"?correctSlope("convex")-nearRawSlope:0);
+      const slope=rawSlope+(correction==="concave"?correctSlope("concave"):correction==="convex"?correctSlope("convex")-nearRawSlope:0);
       const eyeHeight=-slotHeight+slope*slotDistance;
       const afterSlope=slope-eyeHeight/focal;
       const focus=g.lensX-eyeHeight/afterSlope;
       const retinaHeight=eyeHeight+afterSlope*distance;
       return {sourceX,sourceHeight,slotHeight,slope,eyeHeight,afterSlope,focus,retina,retinaHeight};
     }
-    function focusX(g){ return eyeOptics(g).focus; }
-    function actualFocusText(g){ const f = focusX(g), retina=retinaAxisX(g); return f < retina - 4*g.s ? "视网膜前" : f > retina + 4*g.s ? "视网膜后" : "视网膜上"; }
+    function actualFocusText(g, correction = state.correction){ const f = eyeOptics(g,correction).focus, retina=retinaAxisX(g); return f < retina - 4*g.s ? "视网膜前" : f > retina + 4*g.s ? "视网膜后" : "视网膜上"; }
     function actualStateLabel(){
       if (state.model === "normal") return state.correction ? "正常眼 + " + lensName(state.correction) : "正常眼";
       if (state.model === "myopia") return state.correction === "concave" ? "凹透镜矫正" : state.correction ? "近视眼 + " + lensName(state.correction) : "近视眼成像";
@@ -1119,7 +1131,7 @@
     function drawAnteriorEye(g){ const s=g.s, y=g.eyeY, corneaX=g.eyeX-g.eyeW*.47, pupilX=corneaX+38*s; ctx.save(); ctx.strokeStyle="rgba(205,238,255,.66)"; ctx.lineWidth=2.4*s; ctx.lineCap="round"; ctx.beginPath(); ctx.moveTo(corneaX-18*s,y-56*s); ctx.quadraticCurveTo(corneaX-43*s,y,corneaX-18*s,y+56*s); ctx.stroke(); ctx.fillStyle="rgba(74,162,222,.24)"; ctx.beginPath(); ctx.ellipse(pupilX,y,15*s,42*s,0,0,Math.PI*2); ctx.fill(); ctx.fillStyle="rgba(4,14,24,.70)"; ctx.beginPath(); ctx.ellipse(pupilX-4*s,y,5*s,35*s,0,0,Math.PI*2); ctx.fill(); ctx.restore(); }
     function drawCrystallineLens(g){ const s=g.s, x=g.lensX+10*s, y=g.eyeY, bulge=(state.model==="myopia"?36:state.model==="hyperopia"?24:31)*s; ctx.save(); const glass=ctx.createLinearGradient(x-bulge,y-60*s,x+bulge,y+60*s); glass.addColorStop(0,"rgba(220,246,255,.42)"); glass.addColorStop(.5,"rgba(84,178,236,.18)"); glass.addColorStop(1,"rgba(255,255,255,.30)"); ctx.fillStyle=glass; ctx.strokeStyle="rgba(155,211,255,.92)"; ctx.lineWidth=2.5*s; ctx.beginPath(); ctx.moveTo(x,y-64*s); ctx.quadraticCurveTo(x-bulge,y,x,y+64*s); ctx.quadraticCurveTo(x+bulge,y,x,y-64*s); ctx.closePath(); ctx.fill(); ctx.stroke(); roomyTagLabel("晶状体",x+38*s,y-86*s,"#cfe4ff"); ctx.restore(); }
     function drawEyeModelSwitch(g){
-      const s=g.s, knobX=modelStopX(g,state.model);
+      const s=g.s, knobX=displayEyePoint("model",g).x;
       ctx.save();
       fillRound(g.trackX-18*s,g.trackY-13*s,g.trackW+36*s,26*s,13*s,"rgba(3,10,16,.62)");
       cable([[g.trackX,g.trackY],[g.trackX+g.trackW,g.trackY]],"#7d8a96",3.5*s);
@@ -1207,10 +1219,17 @@
       }
       ctx.restore();
     }
-    function drawLensSlot(g){ const s=g.s; ctx.save(); strokeRound(g.slotX-34*s,g.cy-76*s,68*s,152*s,12*s,state.correction?"#3ddc97":"rgba(255,255,255,.35)",2.5*s); fillRound(g.slotX-46*s,g.cy+82*s,92*s,24*s,7*s,"#45515c"); if(!isCanvasCompact()) label("镜片插槽",g.slotX,g.cy-102*s,state.correction?"#3ddc97":"#cfe4ff"); if(state.correction) drawCorrectionLensObject(g.slotX,g.cy,state.correction,g,true); ctx.restore(); }
+    function drawLensSlot(g, ready){
+      const s=g.s, color=ready ? "#3ddc97" : "rgba(255,255,255,.35)";
+      ctx.save();
+      strokeRound(g.slotX-34*s,g.cy-76*s,68*s,152*s,12*s,color,2.5*s);
+      fillRound(g.slotX-46*s,g.cy+82*s,92*s,24*s,7*s,"#45515c");
+      if (!isCanvasCompact()) label("镜片插槽",g.slotX,g.cy-102*s,ready?"#3ddc97":"#cfe4ff");
+      ctx.restore();
+    }
     function drawEyeCutaway(g){ const s=g.s; ctx.save(); drawLabTable(g.cx,g.cy+172*s,690*s,s); fillRound(g.eyeX-g.eyeW/2,g.eyeY-g.eyeH/2,g.eyeW,g.eyeH,32*s,"rgba(232,245,255,.05)"); const shell=ctx.createLinearGradient(g.eyeX-g.eyeW/2,g.eyeY-g.eyeH/2,g.eyeX+g.eyeW/2,g.eyeY+g.eyeH/2); shell.addColorStop(0,"rgba(222,243,255,.20)"); shell.addColorStop(.42,"rgba(68,139,205,.18)"); shell.addColorStop(1,"rgba(8,32,58,.12)"); ctx.fillStyle=shell; ctx.beginPath(); ctx.ellipse(g.eyeX,g.eyeY,g.eyeW/2,g.eyeH/2,0,0,Math.PI*2); ctx.fill(); ctx.strokeStyle="rgba(218,238,255,.82)"; ctx.lineWidth=3.4*s; ctx.stroke(); const vitreous=ctx.createRadialGradient(g.eyeX+32*s,g.eyeY-16*s,18*s,g.eyeX,g.eyeY,150*s); vitreous.addColorStop(0,"rgba(112,184,238,.22)"); vitreous.addColorStop(.58,"rgba(51,108,165,.15)"); vitreous.addColorStop(1,"rgba(11,35,64,.05)"); ctx.fillStyle=vitreous; ctx.beginPath(); ctx.ellipse(g.eyeX+18*s,g.eyeY,g.eyeW*.41,g.eyeH*.36,0,0,Math.PI*2); ctx.fill(); drawAnteriorEye(g); drawCrystallineLens(g); ctx.save(); ctx.shadowColor="rgba(61,220,151,.48)"; ctx.shadowBlur=10*s; ctx.strokeStyle="#3ddc97"; ctx.lineWidth=7*s; ctx.lineCap="round"; ctx.beginPath(); ctx.moveTo(g.retinaX,g.eyeY-g.eyeH*.34); ctx.quadraticCurveTo(g.retinaX+23*s,g.eyeY,g.retinaX,g.eyeY+g.eyeH*.34); ctx.stroke(); ctx.restore(); ctx.strokeStyle="rgba(183,255,216,.58)"; ctx.lineWidth=2*s; ctx.beginPath(); ctx.moveTo(g.retinaX+7*s,g.eyeY-g.eyeH*.30); ctx.quadraticCurveTo(g.retinaX+18*s,g.eyeY,g.retinaX+7*s,g.eyeY+g.eyeH*.30); ctx.stroke(); roomyTagLabel("视网膜",g.retinaX,g.eyeY+g.eyeH*.49,"#b7ffd8"); ctx.restore(); }
-    function drawEyeRays(g){
-      const s=g.s, o=eyeOptics(g), cy=g.cy;
+    function drawEyeRays(g,o){
+      const s=g.s, cy=g.cy;
       const top=[[o.sourceX,cy-o.sourceHeight],[g.slotX,cy-o.slotHeight],[g.lensX,cy+o.eyeHeight]];
       const bottom=[[o.sourceX,cy+o.sourceHeight],[g.slotX,cy+o.slotHeight],[g.lensX,cy-o.eyeHeight]];
       const middle=[[o.sourceX,cy],[g.slotX,cy],[g.lensX,cy]];
@@ -1228,8 +1247,8 @@
         beamPath([[o.retina,cy-o.retinaHeight],[end,cy-y]]); ctx.stroke(); ctx.restore();
       }
     }
-    function drawRetinalImage(g){
-      const s=g.s, o=eyeOptics(g), onRetina=Math.abs(o.retinaHeight)<2*s, blur=Math.max(7*s,Math.min(24*s,Math.abs(o.retinaHeight)));
+    function drawRetinalImage(g,o){
+      const s=g.s, onRetina=Math.abs(o.retinaHeight)<2*s, blur=Math.max(7*s,Math.min(24*s,Math.abs(o.retinaHeight)));
       ctx.save();
       const glow=ctx.createRadialGradient(o.retina,g.cy,1*s,o.retina,g.cy,blur*1.6);
       glow.addColorStop(0,onRetina?"rgba(61,220,151,.95)":"rgba(255,105,110,.80)");
@@ -1248,12 +1267,18 @@
       const g=eyeGeom(r);
       drawEyeLightSource(g);
       drawEyeCutaway(g);
-      drawEyeRays(g);
-      drawRetinalImage(g);
-      drawLensSlot(g);
-      if(state.correction!=="concave") drawCorrectionLensObject(g.concaveX,g.lensHomeY,"concave",g,false);
-      if(state.correction!=="convex") drawCorrectionLensObject(g.convexX,g.lensHomeY,"convex",g,false);
+      const correction = displayedCorrection(g);
+      const optics = eyeOptics(g,correction);
+      drawEyeRays(g,optics);
+      drawRetinalImage(g,optics);
+      const held = eyePointer?.target;
+      const canSeat = held && held !== "model" && isOverEyeSlot(displayEyePoint(held,g),g);
+      drawLensSlot(g,correction || canSeat);
+      for (const type of ["concave","convex"]) {
+        if (type !== held) drawEyeLens(type,g,correction);
+      }
       drawEyeModelSwitch(g);
+      if (held && held !== "model") drawEyeLens(held,g,correction);
     }
     function sceneDispersion(r,n){ const s=r.s,cx=r.x+r.w*.5,cy=r.y+r.h*.52; drawLamp(cx-330*s,cy,"白光源"); fillRound(cx-210*s,cy-70*s,16*s,140*s,3*s,"#222"); fillRound(cx-205*s,cy-18*s,6*s,36*s,2*s,"#fff"); drawPrism(cx-35*s,cy,n,s); drawScreen(cx+300*s,cy,220*s,true); cable([[cx-300*s,cy],[cx-40*s,cy-8*s]],"#fff",4*s); const colors=["#ff4d4f","#ffb74d","#ffd54f","#3ddc97","#26e3d1","#5bbcff","#b084ff"]; colors.forEach((c,i)=>cable([[cx+15*s,cy],[cx+292*s,cy-82*s+i*26*s+(n===0?20*s:0)]],c,3*s)); label("三棱镜",cx-35*s,cy+116*s); }
     function sceneColorMix(r,n){ const s=r.s,cx=r.x+r.w*.5,cy=r.y+r.h*.54; drawScreen(cx+245*s,cy,250*s,true); const lights=[[cx-300*s,cy-90*s,"#ff3344","红"],[cx-300*s,cy+90*s,"#29e06f","绿"],[cx-205*s,cy,"#3388ff","蓝"]]; const on=n===0?[1,1,0]:n===1?[0,1,1]:[1,1,1]; lights.forEach((l,i)=>{ drawColorLamp(l[0],l[1],l[2],l[3],on[i],s); if(on[i]) cable([[l[0]+35*s,l[1]],[cx+236*s,cy]],l[2],5*s); }); ctx.save(); ctx.globalAlpha=.58; if(on[0]){ctx.fillStyle="#ff3344";ctx.beginPath();ctx.arc(cx+235*s,cy-32*s,60*s,0,Math.PI*2);ctx.fill();} if(on[1]){ctx.fillStyle="#29e06f";ctx.beginPath();ctx.arc(cx+235*s,cy+32*s,60*s,0,Math.PI*2);ctx.fill();} if(on[2]){ctx.fillStyle="#3388ff";ctx.beginPath();ctx.arc(cx+280*s,cy,60*s,0,Math.PI*2);ctx.fill();} ctx.restore(); label(n===2?"近白色":n===0?"黄色":"青色",cx+250*s,cy+118*s,"#fff"); }
@@ -1329,105 +1354,221 @@
     function drawStorage(x,y,on,s){ fillRound(x-48*s,y-28*s,96*s,56*s,8*s,on?"#3ddc97":"#555"); label("储能",x,y,on?"#061018":"#eaf5ff"); }
     function pointerStage(e){ const r=canvas.getBoundingClientRect(); return {x:e.clientX-r.left,y:e.clientY-r.top}; }
     function hitDistance(p,x,y,rx,ry){ return Math.abs(p.x-x) <= rx && Math.abs(p.y-y) <= ry; }
-    function lensPosition(type,g){ return state.correction === type ? {x:g.slotX,y:g.cy} : {x:type==="concave"?g.concaveX:g.convexX,y:g.lensHomeY}; }
-    function hitEyePart(p){
-      const r = benchArea(state.width,state.height), g = eyeGeom(r);
-      if (hitDistance(p,g.trackX+g.trackW/2,g.trackY,112*g.s,44*g.s)) return "model";
-      const concave = lensPosition("concave",g), convex = lensPosition("convex",g);
-      if (hitDistance(p,concave.x,concave.y,48*g.s,92*g.s)) return "concave";
-      if (hitDistance(p,convex.x,convex.y,54*g.s,92*g.s)) return "convex";
-      return null;
+    function lensPosition(type,g,correction=state.correction){
+      if (correction === type) return {x:g.slotX,y:g.cy};
+      return {x:type==="concave"?g.concaveX:g.convexX,y:g.lensHomeY};
     }
-    function onPointerDown(e){
-      if (state.autoPlaying) return;
-      const p = pointerStage(e);
-      if(!hitBench(p)){ showToast("请在实验台器材上拖动。"); return; }
-      const target = hitEyePart(p);
-      if(!target){ showToast("请拖动眼模型下方滑杆或矫正镜片。"); return; }
-      state.drag = true;
-      state.dragTarget = target;
-      state.moved = true;
-      markOperation();
-      canvas.setPointerCapture(e.pointerId);
-      operateByPoint(p);
-      e.preventDefault();
+    function currentEyeGeometry(){ return eyeGeom(benchArea(state.width,state.height)); }
+    function normalizedEyePoint(point,g){ return {x:(point.x-g.cx)/g.s,y:(point.y-g.cy)/g.s}; }
+    function displayEyePoint(type,g){
+      const visual = eyePoses.get(type);
+      if (!visual) return type === "model" ? {x:modelStopX(g,state.model),y:g.trackY} : lensPosition(type,g);
+      let {x,y} = visual.from;
+      if (visual.to) {
+        const progress = clamp(((eyePausedAt ?? performance.now())-visual.start)/visual.duration,0,1);
+        const ease = 1-(1-progress)**3;
+        x += (visual.to.x-x)*ease;
+        y += (visual.to.y-y)*ease;
+      }
+      return {x:g.cx+x*g.s,y:g.cy+y*g.s};
     }
-    function onPointerMove(e){ if (!state.drag || state.autoPlaying) return; operateByPoint(pointerStage(e)); e.preventDefault(); }
-    function onPointerUp(e){ if (state.drag) { try { canvas.releasePointerCapture(e.pointerId); } catch(err) { console.warn("release stage pointer failed", err); } state.drag=false; state.dragTarget=null; passStepIfReady({ quiet:true }); } e.preventDefault(); }
-    function hitBench(p){ const r = benchArea(state.width, state.height); return p.x >= r.x && p.x <= r.x + r.w && p.y >= r.y && p.y <= r.y + r.h; }
-    function operateByPoint(p){
-      const r = benchArea(state.width,state.height), g = eyeGeom(r);
-      if (state.dragTarget === "model") {
-        const stops = ["myopia","normal","hyperopia"];
-        const next = stops.reduce((best,type) => Math.abs(p.x-modelStopX(g,type)) < Math.abs(p.x-modelStopX(g,best)) ? type : best, "normal");
-        if (state.model !== next) state.correction = null;
-        state.model = next;
-        if (next === "normal") state.correction = null;
-        state.modelTouched = true;
-      } else if (state.dragTarget === "concave" || state.dragTarget === "convex") {
-        state.lensTouched = true;
-        if (hitDistance(p,g.slotX,g.cy,82*g.s,110*g.s)) state.correction = state.dragTarget;
-        else if (state.correction === state.dragTarget) state.correction = null;
+    function drawEyeLens(type,g,correction){
+      const p = displayEyePoint(type,g);
+      drawCorrectionLensObject(p.x,p.y,type,g,correction === type);
+    }
+    function isOverEyeSlot(point,g){ return hitDistance(point,g.slotX,g.cy,82*g.s,110*g.s); }
+    function displayedCorrection(g){
+      const type = state.correction;
+      if (!eyePoses.has(type)) return type;
+      return hitDistance(displayEyePoint(type,g),g.slotX,g.cy,8*g.s,8*g.s) ? type : null;
+    }
+    function queueEyeDraw(){
+      if (eyeFrame) return;
+      eyeFrame = requestAnimationFrame(()=>{
+        const now = eyePausedAt ?? performance.now();
+        const wasAdjusting = !state.autoPlaying && eyeOperationPending();
+        for (const [type,pose] of eyePoses) {
+          if (pose.to && now-pose.start >= pose.duration) {
+            eyePoses.delete(type);
+            pose.commit?.();
+          }
+        }
+        if (wasAdjusting && !eyeOperationPending()) {
+          updateReadouts();
+          updateStatus();
+        }
+        eyeFrame = 0;
+        draw();
+        if (eyePausedAt === null && [...eyePoses.values()].some(pose=>pose.to)) queueEyeDraw();
+      });
+    }
+    function showEyePose(type,point,g){
+      eyePoses.set(type,{from:normalizedEyePoint(point,g)});
+    }
+    function settleEyePose(type,to,g,commit){
+      const from = displayEyePoint(type,g);
+      if (reducedEyeMotion.matches || Math.hypot(to.x-from.x,to.y-from.y) < .5) {
+        eyePoses.delete(type);
+        commit?.();
+      } else {
+        const duration = clamp(Math.hypot(to.x-from.x,to.y-from.y)*.8,120,220);
+        eyePoses.set(type,{from:normalizedEyePoint(from,g),to:normalizedEyePoint(to,g),
+          start:performance.now(),duration,commit});
+      }
+      if (!state.autoPlaying) {
+        updateReadouts();
+        updateStatus();
+      }
+      queueEyeDraw();
+    }
+    function clearEyeMotion(){
+      const pointerId = eyePointer?.id;
+      eyePointer = null;
+      state.drag = false;
+      state.dragTarget = null;
+      if (pointerId != null && canvas.hasPointerCapture(pointerId)) canvas.releasePointerCapture(pointerId);
+      if (eyeFrame) cancelAnimationFrame(eyeFrame);
+      eyeFrame = 0;
+      eyePausedAt = null;
+      eyePoses.clear();
+    }
+    function commitEyeSelection(model,correction,target){
+      const g = currentEyeGeometry();
+      const previousLens = state.correction;
+      const previousPosition = previousLens ? displayEyePoint(previousLens,g) : null;
+      state.model = model;
+      state.correction = correction;
+      if (target === "model") state.modelTouched = true;
+      else state.lensTouched = true;
+      if (previousLens && previousLens !== correction && previousLens !== target) {
+        showEyePose(previousLens,previousPosition,g);
+        settleEyePose(previousLens,lensPosition(previousLens,g),g);
       }
       updateScenarioFromApparatus();
       updateReadouts();
       updateStatus();
-      draw();
+      queueEyeDraw();
     }
+    function hitEyePart(p,g){
+      if (hitDistance(p,g.trackX+g.trackW/2,g.trackY,112*g.s,44*g.s)) return "model";
+      let nearestLens = null;
+      let nearestDistance = Infinity;
+      for (const type of ["concave","convex"]) {
+        const lens = displayEyePoint(type,g);
+        if (!hitDistance(p,lens.x,lens.y,(type==="concave"?48:54)*g.s,92*g.s)) continue;
+        const distance = Math.hypot(p.x-lens.x,p.y-lens.y);
+        if (distance <= nearestDistance) {
+          nearestLens = type;
+          nearestDistance = distance;
+        }
+      }
+      return nearestLens;
+    }
+    function onPointerDown(e){
+      if (state.autoPlaying || eyePointer || e.button !== 0) return;
+      const p = pointerStage(e), g = currentEyeGeometry();
+      if (!hitBench(p)) { showToast("请在实验台器材上拖动。"); return; }
+      const target = hitEyePart(p,g);
+      if (!target) { showToast("请拖动眼模型下方滑杆或矫正镜片。"); return; }
+      if ([...eyePoses].some(([type,pose])=>type!==target && pose.commit)) return;
+      const point = displayEyePoint(target,g);
+      const onTrack = target === "model" && Math.abs(point.x-p.x) > 16*g.s;
+      eyePointer = {id:e.pointerId,target,dx:onTrack?0:point.x-p.x,dy:point.y-p.y,onTrack,moved:false};
+      state.drag = true;
+      state.dragTarget = target;
+      showEyePose(target,point,g);
+      canvas.setPointerCapture(e.pointerId);
+      updateReadouts();
+      updateStatus();
+      queueEyeDraw();
+      e.preventDefault();
+    }
+    function moveEyePointer(p,g){
+      const {target,dx,dy} = eyePointer;
+      const point = target === "model"
+        ? {x:clamp(p.x+dx,g.trackX,g.trackX+g.trackW),y:g.trackY}
+        : {x:clamp(p.x+dx,34*g.s,state.width-34*g.s),y:clamp(p.y+dy,60*g.s,state.height-111*g.s)};
+      showEyePose(target,point,g);
+      return point;
+    }
+    function onPointerMove(e){
+      if (eyePointer?.id !== e.pointerId || state.autoPlaying) return;
+      eyePointer.moved = true;
+      moveEyePointer(pointerStage(e),currentEyeGeometry());
+      queueEyeDraw();
+      e.preventDefault();
+    }
+    function finishEyePointer(e,cancelled){
+      if (eyePointer?.id !== e.pointerId) return;
+      const {target,onTrack,moved} = eyePointer;
+      const g = currentEyeGeometry();
+      let point = displayEyePoint(target,g);
+      if (!cancelled) {
+        if (onTrack && !moved) point = pointerStage(e);
+        else point = moveEyePointer(pointerStage(e),g);
+      }
+      eyePointer = null;
+      state.drag = false;
+      state.dragTarget = null;
+      if (canvas.hasPointerCapture(e.pointerId)) canvas.releasePointerCapture(e.pointerId);
+      if (cancelled) {
+        const original = target === "model" ? {x:modelStopX(g,state.model),y:g.trackY} : lensPosition(target,g);
+        settleEyePose(target,original,g);
+        return;
+      }
+      let model = state.model;
+      let correction = state.correction;
+      let destination;
+      if (target === "model") {
+        model = eyeStops.reduce((nearest,type)=>Math.abs(point.x-modelStopX(g,type))<Math.abs(point.x-modelStopX(g,nearest))?type:nearest,"normal");
+        if (model!==state.model || model==="normal") correction = null;
+        destination = {x:modelStopX(g,model),y:g.trackY};
+      } else {
+        if (isOverEyeSlot(point,g)) correction = target;
+        else if (correction === target) correction = null;
+        destination = lensPosition(target,g,correction);
+      }
+      settleEyePose(target,destination,g,()=>{
+        state.moved = true;
+        markOperation();
+        commitEyeSelection(model,correction,target);
+        passStepIfReady({quiet:true});
+      });
+      e.preventDefault();
+    }
+    function hitBench(p){ const r = benchArea(state.width,state.height); return p.x >= r.x && p.x <= r.x + r.w && p.y >= r.y && p.y <= r.y + r.h; }
     function moveCursorTo(x,y){const sr=stage.getBoundingClientRect(), lr=labArea.getBoundingClientRect();demoCursor.style.opacity="1";demoCursor.style.transform="translate("+(lr.left-sr.left+x-10)+"px,"+(lr.top-sr.top+y-10)+"px)";}
     function clickCursor(){demoCursor.classList.remove("click"); void demoCursor.offsetWidth; demoCursor.classList.add("click");}
     function moveCursorToElement(el){const sr=stage.getBoundingClientRect(), r=el.getBoundingClientRect();demoCursor.style.opacity="1";demoCursor.style.transform="translate("+(r.left-sr.left+r.width/2-10)+"px,"+(r.top-sr.top+r.height/2-10)+"px)";}
     async function clickPanelButton(btn,runId){setDrawerCollapsed(controlDock,false);bringDrawerToFront(controlDock);await sleep(AUTO_DEMO_TIMING.panelReveal,runId);moveCursorToElement(btn);clickCursor();await sleep(AUTO_DEMO_TIMING.buttonAim,runId);}
     async function autoAnalyze(runId){await clickPanelButton(analyzeBtn,runId);autoCheckpoint(runId);return analyzeConclusion();}
-    async function animateModel(target,runId){
-      const r = benchArea(state.width,state.height), g = eyeGeom(r);
-      const from = modelStopX(g,state.model);
-      const to = modelStopX(g,target);
+    async function animateEyePose(type,from,to,g,runId){
       markOperation();
-      moveCursorTo(from,g.trackY);
+      moveCursorTo(from.x,from.y);
       clickCursor();
       await sleep(AUTO_DEMO_TIMING.cursorPress,runId);
-      for(let k=0;k<=12;k++){
+      const frames = Math.ceil(AUTO_DEMO_TIMING.actionMotion/16);
+      for (let k=1;k<=frames;k++){
         autoCheckpoint(runId);
-        const t=k/12, ease=.5-Math.cos(Math.PI*t)/2;
-        moveCursorTo(from+(to-from)*ease,g.trackY+Math.sin(t*Math.PI)*18*g.s);
-        if(t>.45) state.model = target;
-        state.modelTouched = true;
-        if(t>.55) state.correction = null;
-        updateScenarioFromApparatus();
-        updateReadouts();
-        draw();
-        await sleep(AUTO_DEMO_TIMING.actionMotion/13,runId);
+        const t = k/frames, ease = .5-Math.cos(Math.PI*t)/2;
+        const lift = type === "model" ? 0 : 22*g.s*Math.sin(t*Math.PI);
+        const point = {x:from.x+(to.x-from.x)*ease,y:from.y+(to.y-from.y)*ease-lift};
+        showEyePose(type,point,g);
+        moveCursorTo(point.x,point.y);
+        queueEyeDraw();
+        await sleep(AUTO_DEMO_TIMING.actionMotion/frames,runId);
       }
-      state.model = target;
-      state.correction = null;
-      state.modelTouched = true;
-      updateScenarioFromApparatus();
-      updateReadouts();
-      draw();
+      eyePoses.delete(type);
+    }
+    async function animateModel(target,runId){
+      const g = currentEyeGeometry();
+      await animateEyePose("model",displayEyePoint("model",g),{x:modelStopX(g,target),y:g.trackY},g,runId);
+      commitEyeSelection(target,null,"model");
     }
     async function animateLens(type,runId){
-      const r = benchArea(state.width,state.height), g = eyeGeom(r), start = lensPosition(type,g), end = {x:g.slotX,y:g.cy};
-      markOperation();
-      moveCursorTo(start.x,start.y);
-      clickCursor();
-      await sleep(AUTO_DEMO_TIMING.cursorPress,runId);
-      for(let k=0;k<=14;k++){
-        autoCheckpoint(runId);
-        const t=k/14, ease=.5-Math.cos(Math.PI*t)/2;
-        moveCursorTo(start.x+(end.x-start.x)*ease,start.y+(end.y-start.y)*ease-22*g.s*Math.sin(t*Math.PI));
-        if(t>.72) state.correction = type;
-        state.lensTouched = true;
-        updateScenarioFromApparatus();
-        updateReadouts();
-        draw();
-        await sleep(AUTO_DEMO_TIMING.actionMotion/15,runId);
-      }
-      state.correction = type;
-      state.lensTouched = true;
-      updateScenarioFromApparatus();
-      updateReadouts();
-      draw();
+      const g = currentEyeGeometry();
+      await animateEyePose(type,displayEyePoint(type,g),{x:g.slotX,y:g.cy},g,runId);
+      commitEyeSelection(state.model,type,type);
     }
     async function demoGesture(i,runId){
       const scenario = SPEC.scenarios[i];
@@ -1445,7 +1586,25 @@
       await sleep(observationTime,runId);
     }
     async function autoRecord(key,runId){ const before=state.records.length; await clickPanelButton(recordBtn,runId); autoCheckpoint(runId); const ok=recordObservation({auto:true}); await sleep(AUTO_DEMO_TIMING.recordConfirm,runId); autoCheckpoint(runId); if(!ok || !hasRecord(key) || state.records.length<=before) throw new Error("AUTO_RECORD_NOT_PERSISTED:"+key); }
-    function toggleAutoPause(){ if(!state.autoPlaying)return; state.autoPaused=!state.autoPaused; if(state.autoPaused)silenceActiveAudio(); syncAutoDemoUI(); setModeLabel(); updateStatus(); showToast(state.autoPaused?"演示已暂停":"演示继续"); }
+    function toggleAutoPause(){
+      if (!state.autoPlaying) return;
+      state.autoPaused = !state.autoPaused;
+      if (state.autoPaused) {
+        eyePausedAt = performance.now();
+        silenceActiveAudio();
+      } else {
+        const pausedFor = performance.now()-eyePausedAt;
+        for (const pose of eyePoses.values()) {
+          if (pose.to) pose.start += pausedFor;
+        }
+        eyePausedAt = null;
+      }
+      queueEyeDraw();
+      syncAutoDemoUI();
+      setModeLabel();
+      updateStatus();
+      showToast(state.autoPaused?"演示已暂停":"演示继续");
+    }
     function exitAutoDemo(){ if(!state.autoPlaying)return; state.autoCancel=true; state.autoPaused=false; state.autoRunId+=1; state.autoPlaying=false; silenceActiveAudio(); demoCursor.style.opacity="0"; resetScene({keepMode:false,quiet:true}); syncAutoDemoUI(); setModeLabel(); updateStatus(); showToast("已退出演示"); }
     async function runAutoDemo(){
       if(state.autoPlaying){exitAutoDemo();return;}
@@ -1504,11 +1663,11 @@
       }
     }
     function captureFreeStartState(){ return {currentTask:state.currentTask,completed:state.completed,demoCompleted:state.demoCompleted,scenarioIndex:state.scenarioIndex,operationCount:state.operationCount,records:state.records.map(record=>({...record})),unseenRecords:state.unseenRecords,analysisDone:state.analysisDone,analysisHtml:analysisText.innerHTML,analysisOk:analysisText.classList.contains("ok"),model:state.model,correction:state.correction,modelTouched:state.modelTouched,lensTouched:state.lensTouched}; }
-    function restoreFreeStartState(){ const snapshot=state.freeStartState; if(!snapshot)return false; silenceActiveAudio(); clearTimers(); state.completed=snapshot.completed; state.demoCompleted=snapshot.demoCompleted; state.autoCancel=false; state.autoPaused=false; state.stepWarning=false; state.successCooldown=false; state.drawerDrag=null; state.drag=false; state.dragTarget=null; state.phase=0; state.scenarioIndex=snapshot.scenarioIndex; state.operationCount=snapshot.operationCount; state.records=snapshot.records.map(record=>({...record})); state.unseenRecords=snapshot.unseenRecords; state.analysisDone=snapshot.analysisDone; state.model=snapshot.model; state.correction=snapshot.correction; state.modelTouched=snapshot.modelTouched; state.lensTouched=snapshot.lensTouched; doneMask.style.display="none"; demoCursor.style.opacity="0"; analysisText.innerHTML=snapshot.analysisHtml; analysisText.classList.toggle("ok",snapshot.analysisOk); renderRecords(); updateBadge(); setStepUI(snapshot.currentTask); state.scenarioIndex=snapshot.scenarioIndex; updateReadouts(); syncAutoDemoUI(); setModeLabel(); updateStatus("自由探索"); draw(); showToast("自由模式操作已重置"); return true; }
-    function resetScene(opts){ const options=opts||{}; silenceActiveAudio(); clearTimers(); state.completed=false; state.demoCompleted=false; state.autoCancel=false; if(!state.autoPlaying)state.autoPaused=false; state.stepWarning=false; state.successCooldown=false; state.scenarioIndex=0; state.operationCount=0; state.records=[]; state.unseenRecords=0; state.analysisDone=false; state.phase=0; state.drag=false; state.dragTarget=null; state.drawerDrag=null; state.model="normal"; state.correction=null; state.modelTouched=false; state.lensTouched=false; if(!options.keepMode){state.freeMode=false;state.freeStartState=null;} doneMask.style.display="none"; demoCursor.style.opacity="0"; analysisText.classList.remove("ok"); analysisText.textContent=""; renderRecords(); updateBadge(); setStepUI(0); syncAutoDemoUI(); setModeLabel(); updateStatus("待操作"); if(!options.quiet) showToast("已重置"); }
-    function setFreeMode(on){ const next=!!on, entering=next&&!state.freeMode, leaving=!next&&state.freeMode; if(entering)state.freeStartState=captureFreeStartState(); state.freeMode=next; if(leaving)state.freeStartState=null; freeBtn.textContent=state.freeMode?"退出自由模式":"自由模式"; taskCard.classList.toggle("free-mode",state.freeMode); taskCard.dataset.mode=state.freeMode?"free":"challenge"; taskCard.setAttribute("aria-label",state.freeMode?"关卡参考，自由模式不进行步骤判定":"当前实验关卡"); if(state.freeMode){state.stepWarning=false;updateDots();} syncAutoDemoUI(); setModeLabel(); updateStatus(state.freeMode?"自由探索":undefined); showToast(state.freeMode?"自由模式下可任意比较，不自动推进关卡。":"已回到闯关模式。"); draw(); }
+    function restoreFreeStartState(){ const snapshot=state.freeStartState; if(!snapshot)return false; clearEyeMotion(); silenceActiveAudio(); clearTimers(); state.completed=snapshot.completed; state.demoCompleted=snapshot.demoCompleted; state.autoCancel=false; state.autoPaused=false; state.stepWarning=false; state.successCooldown=false; state.drawerDrag=null; state.drag=false; state.dragTarget=null; state.phase=0; state.scenarioIndex=snapshot.scenarioIndex; state.operationCount=snapshot.operationCount; state.records=snapshot.records.map(record=>({...record})); state.unseenRecords=snapshot.unseenRecords; state.analysisDone=snapshot.analysisDone; state.model=snapshot.model; state.correction=snapshot.correction; state.modelTouched=snapshot.modelTouched; state.lensTouched=snapshot.lensTouched; doneMask.style.display="none"; demoCursor.style.opacity="0"; analysisText.innerHTML=snapshot.analysisHtml; analysisText.classList.toggle("ok",snapshot.analysisOk); renderRecords(); updateBadge(); setStepUI(snapshot.currentTask); state.scenarioIndex=snapshot.scenarioIndex; updateReadouts(); syncAutoDemoUI(); setModeLabel(); updateStatus("自由探索"); draw(); showToast("自由模式操作已重置"); return true; }
+    function resetScene(opts){ const options=opts||{}; clearEyeMotion(); silenceActiveAudio(); clearTimers(); state.completed=false; state.demoCompleted=false; state.autoCancel=false; if(!state.autoPlaying)state.autoPaused=false; state.stepWarning=false; state.successCooldown=false; state.scenarioIndex=0; state.operationCount=0; state.records=[]; state.unseenRecords=0; state.analysisDone=false; state.phase=0; state.drag=false; state.dragTarget=null; state.drawerDrag=null; state.model="normal"; state.correction=null; state.modelTouched=false; state.lensTouched=false; if(!options.keepMode){state.freeMode=false;state.freeStartState=null;} doneMask.style.display="none"; demoCursor.style.opacity="0"; analysisText.classList.remove("ok"); analysisText.textContent=""; renderRecords(); updateBadge(); setStepUI(0); syncAutoDemoUI(); setModeLabel(); updateStatus("待操作"); if(!options.quiet) showToast("已重置"); }
+    function setFreeMode(on){ const next=!!on, entering=next&&!state.freeMode, leaving=!next&&state.freeMode; clearEyeMotion(); if(entering)state.freeStartState=captureFreeStartState(); state.freeMode=next; if(leaving)state.freeStartState=null; freeBtn.textContent=state.freeMode?"退出自由模式":"自由模式"; taskCard.classList.toggle("free-mode",state.freeMode); taskCard.dataset.mode=state.freeMode?"free":"challenge"; taskCard.setAttribute("aria-label",state.freeMode?"关卡参考，自由模式不进行步骤判定":"当前实验关卡"); if(state.freeMode){state.stepWarning=false;updateDots();} updateReadouts(); syncAutoDemoUI(); setModeLabel(); updateStatus(state.freeMode?"自由探索":undefined); showToast(state.freeMode?"自由模式下可任意比较，不自动推进关卡。":"已回到闯关模式。"); draw(); }
     function bindCanvasPagePan(){ if(canvas.dataset.pagePanBound) return; canvas.dataset.pagePanBound="1"; let pan=null; const isTouch=e=>!e.pointerType||e.pointerType==="touch"; const isDragging=()=>!!(state&&(state.drag||state.dragTarget||state.draggingId||state.drawerDrag)); canvas.addEventListener("pointerdown",e=>{ if(!isTouch(e)) return; pan={id:e.pointerId,y:e.clientY,scrollY:window.scrollY}; },true); canvas.addEventListener("pointermove",e=>{ if(!pan||e.pointerId!==pan.id||isDragging()) return; const dy=pan.y-e.clientY; if(Math.abs(dy)>3){ window.scrollTo(0,pan.scrollY+dy); e.preventDefault(); } },true); ["pointerup","pointercancel","lostpointercapture"].forEach(type=>canvas.addEventListener(type,e=>{ if(!pan||e.pointerId===pan.id||type==="lostpointercapture") pan=null; },true)); }
-    function initEvents(){ const semanticSoundButtons=new Set([recordBtn,analyzeBtn,hintLamp]); document.addEventListener("pointerdown",unlockLabAudio,{passive:true}); document.addEventListener("click",event=>{const button=event.target.closest("button");if(!button||button===audioToggle||button.disabled||semanticSoundButtons.has(button))return;playUiSound("tap");},{capture:true}); bindCanvasPagePan(); canvas.addEventListener("pointerdown",onPointerDown); canvas.addEventListener("pointermove",onPointerMove); canvas.addEventListener("pointerup",onPointerUp); canvas.addEventListener("pointercancel",onPointerUp); recordBtn.addEventListener("click",() => {if(!state.autoPlaying)recordObservation();}); analyzeBtn.addEventListener("click",()=>{if(!state.autoPlaying)analyzeConclusion();}); resetBtn.addEventListener("click",() => { if(state.autoPlaying){toggleAutoPause();return;} if(state.freeMode&&restoreFreeStartState())return; resetScene({keepMode:false,quiet:true}); showToast("已重置"); }); autoDemoBtn.addEventListener("click",runAutoDemo); freeBtn.addEventListener("click",() => setFreeMode(!state.freeMode)); controlToggleBtn.addEventListener("click",() => setDrawerCollapsed(controlDock,!controlDock.classList.contains("collapsed"))); dataToggleBtn.addEventListener("click",() => setDrawerCollapsed(dataDock,!dataDock.classList.contains("collapsed"))); controlSheetCloseBtn.addEventListener("click",() => setDrawerCollapsed(controlDock,true)); dataSheetCloseBtn.addEventListener("click",() => setDrawerCollapsed(dataDock,true)); experimentTab.addEventListener("click",() => toggleMobilePanel(controlDock)); dataTab.addEventListener("click",() => toggleMobilePanel(dataDock)); audioToggle.addEventListener("click",event=>{event.stopPropagation();window.labAudio.setMuted(!audioState.uiMuted);if(!audioState.uiMuted){unlockLabAudio();playUiSound("hint",{force:true});}}); hintLamp.addEventListener("click",() => {hintPop.classList.toggle("open");playUiSound("hint");}); okBtn.addEventListener("click",() => { doneMask.style.display="none"; }); bindDrawer(controlDock); bindDrawer(dataDock); window.addEventListener("resize",() => { clearTimeout(resizeCanvas.t); resizeCanvas.t=setTimeout(resizeCanvas,120); }); }
+    function initEvents(){ const semanticSoundButtons=new Set([recordBtn,analyzeBtn,hintLamp]); document.addEventListener("pointerdown",unlockLabAudio,{passive:true}); document.addEventListener("click",event=>{const button=event.target.closest("button");if(!button||button===audioToggle||button.disabled||semanticSoundButtons.has(button))return;playUiSound("tap");},{capture:true}); bindCanvasPagePan(); canvas.addEventListener("pointerdown",onPointerDown); canvas.addEventListener("pointermove",onPointerMove); canvas.addEventListener("pointerup",e=>finishEyePointer(e,false)); ["pointercancel","lostpointercapture"].forEach(type=>canvas.addEventListener(type,e=>finishEyePointer(e,true))); recordBtn.addEventListener("click",() => {if(!state.autoPlaying)recordObservation();}); analyzeBtn.addEventListener("click",()=>{if(!state.autoPlaying)analyzeConclusion();}); resetBtn.addEventListener("click",() => { if(state.autoPlaying){toggleAutoPause();return;} if(state.freeMode&&restoreFreeStartState())return; resetScene({keepMode:false,quiet:true}); showToast("已重置"); }); autoDemoBtn.addEventListener("click",runAutoDemo); freeBtn.addEventListener("click",() => setFreeMode(!state.freeMode)); controlToggleBtn.addEventListener("click",() => setDrawerCollapsed(controlDock,!controlDock.classList.contains("collapsed"))); dataToggleBtn.addEventListener("click",() => setDrawerCollapsed(dataDock,!dataDock.classList.contains("collapsed"))); controlSheetCloseBtn.addEventListener("click",() => setDrawerCollapsed(controlDock,true)); dataSheetCloseBtn.addEventListener("click",() => setDrawerCollapsed(dataDock,true)); experimentTab.addEventListener("click",() => toggleMobilePanel(controlDock)); dataTab.addEventListener("click",() => toggleMobilePanel(dataDock)); audioToggle.addEventListener("click",event=>{event.stopPropagation();window.labAudio.setMuted(!audioState.uiMuted);if(!audioState.uiMuted){unlockLabAudio();playUiSound("hint",{force:true});}}); hintLamp.addEventListener("click",() => {hintPop.classList.toggle("open");playUiSound("hint");}); okBtn.addEventListener("click",() => { doneMask.style.display="none"; }); bindDrawer(controlDock); bindDrawer(dataDock); window.addEventListener("resize",() => { clearTimeout(resizeCanvas.t); resizeCanvas.t=setTimeout(resizeCanvas,120); }); }
     function init(){ initDots(); initEvents(); syncAudioToggle(); resizeCanvas(); setDrawerCollapsed(controlDock,true); setDrawerCollapsed(dataDock,true); resetScene({quiet:true}); if (isMobileStage()) setDrawerCollapsed(controlDock,false); if ("ResizeObserver" in window) { const observer = new ResizeObserver(() => { resizeCanvas(); draw(); }); observer.observe(stage); observer.observe(labArea); } window.addEventListener("load",() => { resizeCanvas(); draw(); },{once:true}); [0,60,180,600,1200,1700].forEach(ms => setTimeout(() => { resizeCanvas(); draw(); }, ms)); requestAnimationFrame(() => { resizeCanvas(); draw(); }); }
     init(); window.state = state; window.recordObservation = recordObservation; window.analyzeConclusion = analyzeConclusion; window.playUiSound=playUiSound;
   })();
