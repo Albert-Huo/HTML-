@@ -154,9 +154,14 @@
     .lab14-vessel.dragging{
       cursor:grabbing;
       filter:drop-shadow(0 18px 34px rgba(0,0,0,.42));
+      transition-property:filter;
+    }
+    .source-vessel.pouring :is(.vessel-tag,.vessel-readout),
+    .mix-vessel.receiving .vessel-tag{
+      visibility:hidden;
     }
     .lab14-vessel.shaking{
-      animation:mixShake .46s ease-in-out 3;
+      animation:mixShake var(--shake-cycle,.32s) ease-in-out 2;
     }
     @keyframes mixShake{
       0%,100%{ transform:translate3d(var(--vx,0px), var(--vy,0px), 0) rotate(0deg); }
@@ -255,10 +260,9 @@
       position:absolute;
       left:7px;
       right:7px;
+      top:3px;
       bottom:7px;
-      height:0;
       border-radius:0 0 12px 12px;
-      transition:height .16s ease-out, opacity .16s ease-out;
       pointer-events:none;
     }
     .vessel-fill::before{
@@ -266,12 +270,14 @@
       position:absolute;
       left:0;
       right:0;
-      top:-6px;
+      top:var(--source-surface,100%);
       height:12px;
       border-radius:999px;
+      transform:translateY(-50%);
       background:rgba(255,255,255,.32);
       opacity:.68;
     }
+    .vessel-fill.tilted::before{display:none}
     .vessel-fill.water{
       background:linear-gradient(180deg, rgba(238,248,255,.85), rgba(195,229,255,.82));
       box-shadow:inset 0 0 14px rgba(255,255,255,.18), 0 0 20px rgba(185,226,255,.12);
@@ -320,7 +326,7 @@
       left:7%;
       right:7%;
     }
-    .mix-layer{
+    .mix-liquid{
       position:absolute;
       left:8px;
       right:8px;
@@ -329,9 +335,11 @@
       border-radius:0 0 14px 14px;
       pointer-events:none;
       opacity:0;
-      transition:height .16s ease-out, opacity .16s ease-out, bottom .16s ease-out;
+      transition:opacity .12s ease-out;
+      background:linear-gradient(180deg, rgba(231,245,254,.70), rgba(195,222,237,.64));
+      box-shadow:inset 0 0 16px rgba(255,255,255,.15);
     }
-    .mix-layer::before{
+    .mix-liquid::before{
       content:"";
       position:absolute;
       left:0;
@@ -342,42 +350,25 @@
       background:rgba(255,255,255,.28);
       opacity:0;
     }
-    .mix-layer.show{ opacity:1; }
-    .mix-layer.show::before{ opacity:.72; }
-    .mix-layer.water{
-      background:linear-gradient(180deg, rgba(241,249,255,.88), rgba(201,229,255,.82));
-    }
-    .mix-layer.alcohol{
-      background:linear-gradient(180deg, rgba(255,245,235,.58), rgba(240,220,189,.48));
-      box-shadow:inset 0 0 12px rgba(255,255,255,.08);
-    }
-    .mix-layer.mixed{
-      background:linear-gradient(180deg, rgba(240,248,255,.88), rgba(212,228,245,.78));
-      box-shadow:inset 0 0 16px rgba(255,255,255,.18), 0 0 24px rgba(196,221,245,.14);
-    }
-    .mix-particles{
+    .mix-liquid.show{ opacity:1; }
+    .mix-liquid.show::before{ opacity:.72; }
+    .mix-streaks{
       position:absolute;
-      inset:20px 14px 26px;
+      inset:2px;
+      border-radius:inherit;
       opacity:0;
-      background-image:
-        radial-gradient(circle at 18% 18%, rgba(255,255,255,.72) 0 1.5px, transparent 1.6px),
-        radial-gradient(circle at 72% 22%, rgba(232,246,255,.66) 0 1.5px, transparent 1.7px),
-        radial-gradient(circle at 38% 52%, rgba(255,255,255,.54) 0 1.2px, transparent 1.4px),
-        radial-gradient(circle at 66% 66%, rgba(232,246,255,.5) 0 1.2px, transparent 1.4px),
-        radial-gradient(circle at 28% 78%, rgba(255,255,255,.48) 0 1.3px, transparent 1.5px);
-      background-size:64px 64px;
-      animation:mixSparkle 3.2s linear infinite;
-      pointer-events:none;
-    }
-    @keyframes mixSparkle{
-      0%{ background-position:0 0, 10px 12px, 20px 28px, 34px 18px, 50px 42px; }
-      100%{ background-position:22px 32px, 32px 10px, 40px 50px, 54px 36px, 70px 62px; }
+      background:
+        radial-gradient(ellipse at 30% 18%, rgba(255,255,255,.58), transparent 62%),
+        radial-gradient(ellipse at 72% 62%, rgba(109,153,174,.45), transparent 66%),
+        repeating-linear-gradient(120deg, transparent 0 17px, rgba(237,248,255,.34) 23px, transparent 35px);
+      background-size:100% 100%,100% 100%,56px 84px;
+      background-position:0 0,0 0,18px var(--streak-drift,0px);
     }
     .pour-stream{
       position:absolute;
       left:0;
       top:0;
-      width:10px;
+      width:6px;
       height:0;
       border-radius:999px;
       transform-origin:top center;
@@ -1673,10 +1664,7 @@
             <div class="vessel-mouth"></div>
             <div class="vessel-highlight"></div>
             <div class="vessel-scale"></div>
-            <div class="mix-layer water" id="lab14MixWater"></div>
-            <div class="mix-layer alcohol" id="lab14MixAlcohol"></div>
-            <div class="mix-layer mixed" id="lab14MixMixed"></div>
-            <div class="mix-particles" id="lab14MixParticles"></div>
+            <div class="mix-liquid" id="lab14MixLiquid"><div class="mix-streaks" id="lab14MixStreaks"></div></div>
           </div>
           <div class="vessel-base"></div>
           <div class="vessel-readout" id="lab14MixReadout">当前读数：--</div>
@@ -1760,6 +1748,10 @@
 
   <script>
     const LAB_ID = 14;
+    const LAB14_POUR_TILT = 100;
+    const LAB14_POUR_GAP = 16;
+    const lab14FullSource = {x:0,y:0,w:86,h:236,tilt:LAB14_POUR_TILT};
+    const lab14PourRise = getLab14VesselLip(lab14FullSource).y - getLab14VesselPoint(lab14FullSource,0,1).y;
 
     const LABS = {
       14:{
@@ -1768,13 +1760,13 @@
         textbook:'人教版初中物理 分子热运动相关观察活动（目录条目对齐）',
         apparatusHint:'器材：量筒A(50mL清水) + 量筒B(50mL酒精) + 混合量筒。请在舞台中拖动量筒到混合量筒上方完成倾倒，再摇匀读数。',
         bullets:[
-          '向同一量筒中倒入水和酒精，混合后总体积通常小于两者体积之和。',
+          '水和酒精互溶，混合过程中总体积通常小于两者体积之和。页面以模拟读数显示体积变化。',
           '该现象说明分子之间存在间隙，分子可进入彼此间隙。',
           '实验结论来自量筒读数变化与混合前后对比。'
         ],
         tableHeaders:['操作条件','理论体积(mL)','实测体积(mL)','备注'],
         controls:[
-          {key:'shakeLevel', label:'摇匀程度', type:'range', min:1, max:5, step:1, unit:'级', def:3}
+          {key:'shakeLevel', label:'摇动强度', type:'range', min:1, max:5, step:1, unit:'级', def:3}
         ],
         actions:[],
         tasks:[
@@ -2005,10 +1997,8 @@
     const lab14MixEl = $('#lab14Mix');
     const lab14WaterFill = $('#lab14WaterFill');
     const lab14AlcoholFill = $('#lab14AlcoholFill');
-    const lab14MixWater = $('#lab14MixWater');
-    const lab14MixAlcohol = $('#lab14MixAlcohol');
-    const lab14MixMixed = $('#lab14MixMixed');
-    const lab14MixParticles = $('#lab14MixParticles');
+    const lab14MixLiquid = $('#lab14MixLiquid');
+    const lab14MixStreaks = $('#lab14MixStreaks');
     const lab14PourStream = $('#lab14PourStream');
     const lab14WaterReadout = $('#lab14WaterReadout');
     const lab14AlcoholReadout = $('#lab14AlcoholReadout');
@@ -2182,7 +2172,7 @@
           pouredAlcohol:false,
           shaken:false,
           mixRead:null,
-          bubblePhase:0,
+          mixContraction:0,
           shakeAnim:0,
           vessels:{
             water:{ x:0, y:0, homeX:0, homeY:0, w:86, h:236, tilt:0, dragging:false, pouring:false, pouredTotal:0 },
@@ -2436,19 +2426,18 @@
       const willPour = isLab14PourZone(id, vessel);
       if(willPour){
         if(!vessel.pouring) resetLab14AnalysisView();
-        const mix = state.apparatus.vessels.mix;
-        const side = 'right';
-        const snap = getLab14PourSnapPose(vessel, mix, side, 78);
-        vessel.pourSide = side;
-        vessel.x = snap.x;
-        vessel.y = snap.y;
-        vessel.tilt = snap.tilt;
+        Object.assign(vessel, getLab14PourSnapPose(vessel,state.apparatus.vessels.mix));
         vessel.pouring = true;
       }else{
         vessel.pouring = false;
-        vessel.pourSide = '';
         vessel.tilt = clamp((localX - vessel.homeX) * 0.08, -16, 16);
       }
+    }
+
+    function lab14EquilibriumContraction(ap){
+      const total = ap.mixWaterMl + ap.mixAlcoholMl;
+      // Illustrative contraction: 4 mL for 50 + 50 mL, tapering to zero for a single liquid.
+      return total > 0 ? .16*ap.mixWaterMl*ap.mixAlcoholMl/total : 0;
     }
 
     function performAction(actionId, showStep=true){
@@ -2458,6 +2447,7 @@
       switch(LAB_ID){
         case 14:{
           if(actionId === 'shakeRead'){
+            if(state.pointerDrag || ap.shakeAnim > 0) break;
             const hasBoth = ap.mixWaterMl > 0.1 && ap.mixAlcoholMl > 0.1;
             if(!state.freeMode){
               if(!(ap.pouredWater && ap.pouredAlcohol)){ showToast('需先把清水和酒精都倒入混合量筒'); break; }
@@ -2465,14 +2455,13 @@
               showToast('自由模式下也至少需要倒入一些清水和酒精，才能混合读数');
               break;
             }
-            ap.shaken = true;
-            ap.shakeAnim = 1;
-            const total = ap.mixWaterMl + ap.mixAlcoholMl;
-            const shrink = (3 + (5 - state.vars.shakeLevel) * 0.5) * (total / 100);
-            ap.mixRead = round(total - shrink, 1);
-            ap.mixMl = ap.mixRead;
+            ap.shaken = false;
+            ap.mixRead = null;
+            ap.shakeAnim = 900 - (Number(state.vars.shakeLevel)-1)*125;
+            lab14MixEl.style.setProperty('--shake-cycle',`${ap.shakeAnim/2}ms`);
+            state.analysisOk = false;
             changed = true;
-            setStatus(`已摇匀并读数：${ap.mixRead}mL`);
+            setStatus('正在摇匀，等待液面稳定');
           }
           break;
         }
@@ -2994,12 +2983,15 @@
 
     function getLab14Layout(W, H){
       const narrow = W <= 760;
-      const scale = narrow ? Math.max(0.82, Math.min(0.96, W / 520)) : 1;
+      const preferredScale = narrow ? Math.max(0.82, Math.min(0.96, W / 520)) : 1;
+      const floorY = H - 70;
+      const topClearance = window.innerWidth > 720 ? 42 : 10;
+      const clearanceScale = (floorY - 26 + 8 - LAB14_POUR_GAP - topClearance) / (270 + lab14PourRise);
+      const scale = Math.min(preferredScale, Math.max(.55, clearanceScale));
       const sourceW = round(86 * scale, 1);
       const sourceH = round(236 * scale, 1);
       const mixW = round(108 * scale, 1);
       const mixH = round(270 * scale, 1);
-      const floorY = H - 70;
       return {
         water:{ homeX:W * (narrow ? 0.08 : 0.10), homeY:floorY - sourceH - 18, w:sourceW, h:sourceH },
         alcohol:{ homeX:W * (narrow ? 0.28 : 0.30), homeY:floorY - sourceH - 18, w:sourceW, h:sourceH },
@@ -3030,60 +3022,82 @@
       return { x:vessel.x + ox + rx, y:vessel.y + oy + ry };
     }
 
-    function getLab14VesselLip(vessel, side='right'){
-      return getLab14VesselPoint(vessel, side === 'right' ? 0.88 : 0.12, 0.10);
+    function getLab14VesselLip(vessel){
+      return getLab14VesselPoint(vessel,.86,.027);
     }
 
-    function getLab14MixMouthTarget(mix, side='right'){
-      return {
-        x: mix.x + mix.w * (side === 'right' ? 0.40 : 0.60),
-        y: mix.y + 8
-      };
+    function getLab14MixMouthTarget(mix){
+      return { x:mix.x + mix.w*.40, y:mix.y + 8 };
     }
 
-    function getLab14PourSnapPose(vessel, mix, side='right', tilt=78){
-      const angle = tilt * Math.PI / 180;
-      const ox = vessel.w * 0.52;
-      const oy = vessel.h * 0.86;
-      const px = vessel.w * (side === 'right' ? 0.88 : 0.12);
-      const py = vessel.h * 0.10;
-      const dx = px - ox;
-      const dy = py - oy;
-      const rx = dx * Math.cos(angle) - dy * Math.sin(angle);
-      const ry = dx * Math.sin(angle) + dy * Math.cos(angle);
-      const target = getLab14MixMouthTarget(mix, side);
-      return {
-        x: round(target.x - (ox + rx), 1),
-        y: round(target.y - (oy + ry), 1),
-        tilt
-      };
+    function getLab14PourSnapPose(vessel, mix){
+      const tilt = LAB14_POUR_TILT;
+      const lip = getLab14VesselLip({...vessel,x:0,y:0,tilt});
+      const target = getLab14MixMouthTarget(mix);
+      return { x:target.x-lip.x, y:target.y-LAB14_POUR_GAP-lip.y, tilt };
+    }
+
+    function renderLab14SourceFill(fill, vessel, volume){
+      const fraction = clamp(volume/50,0,1);
+      const tilted = Math.abs(vessel.tilt) >= .5;
+      fill.classList.toggle('tilted',tilted);
+      fill.style.opacity = fraction > 0 ? '1' : '0';
+      if(!tilted || fraction === 0 || fraction === 1){
+        const surface = (1-fraction)*100;
+        fill.style.setProperty('--source-surface',`${surface}%`);
+        fill.style.clipPath = `inset(${surface}% 0 0)`;
+        return;
+      }
+      // Clip the liquid at a constant world height, preserving its area as the glass turns.
+      const w = vessel.w - 20;
+      const h = vessel.h - 16;
+      const theta = vessel.tilt*Math.PI/180;
+      const sin = Math.sin(theta);
+      const cos = Math.cos(theta);
+      const corners = [[0,0],[w,0],[w,h],[0,h]].map(([x,y])=>({x,y,height:x*sin+y*cos}));
+      function below(level){
+        const points = [];
+        for(let i=0;i<corners.length;i++){
+          const a = corners[i];
+          const b = corners[(i+1)%corners.length];
+          if(a.height >= level) points.push(a);
+          if((a.height >= level) === (b.height >= level)) continue;
+          const t = (level-a.height)/(b.height-a.height);
+          points.push({x:a.x+(b.x-a.x)*t,y:a.y+(b.y-a.y)*t});
+        }
+        return points;
+      }
+      const heights = corners.map(point=>point.height);
+      let low = Math.min(...heights);
+      let high = Math.max(...heights);
+      for(let step=0;step<12;step++){
+        const level = (low+high)/2;
+        const points = below(level);
+        const area = points.reduce((sum,a,index)=>{
+          const b = points[(index+1)%points.length];
+          return sum + a.x*b.y - b.x*a.y;
+        },0)/2;
+        if(area > fraction*w*h) low = level;
+        else high = level;
+      }
+      const clip = below((low+high)/2).map(p=>`${round(p.x/w*100,2)}% ${round(p.y/h*100,2)}%`);
+      fill.style.clipPath = clip.length >= 3 ? `polygon(${clip.join(',')})` : 'inset(100% 0 0)';
     }
 
     function updateLab14Stream(ap){
-      const sourceKey = ap.vessels.water.pouring ? 'water' : (ap.vessels.alcohol.pouring ? 'alcohol' : '');
+      const sourceKey = ap.vessels.water.pouring && ap.waterMl > 0 ? 'water' :
+        (ap.vessels.alcohol.pouring && ap.alcoholMl > 0 ? 'alcohol' : '');
       if(!sourceKey){
         lab14PourStream.classList.remove('show', 'alcohol');
         return;
       }
-      const source = ap.vessels[sourceKey];
-      const mix = ap.vessels.mix;
-      const side = source.pourSide || 'right';
-      const lip = getLab14VesselLip(source, side);
-      const target = getLab14MixMouthTarget(mix, side);
-      const targetX = target.x;
-      const targetY = target.y;
-      const lipX = lip.x;
-      const lipY = lip.y;
-      const dx = targetX - lipX;
-      const dy = targetY - lipY;
-      const len = Math.max(22, Math.hypot(dx, dy));
-      const angle = Math.atan2(dy, dx) * 180 / Math.PI + 90;
+      const lip = getLab14VesselLip(ap.vessels[sourceKey]);
+      const target = getLab14MixMouthTarget(ap.vessels.mix);
       lab14PourStream.classList.toggle('alcohol', sourceKey === 'alcohol');
       lab14PourStream.classList.add('show');
-      lab14PourStream.style.left = `${round(lipX - 5, 1)}px`;
-      lab14PourStream.style.top = `${round(lipY, 1)}px`;
-      lab14PourStream.style.height = `${round(len, 1)}px`;
-      lab14PourStream.style.transform = `rotate(${round(angle, 1)}deg)`;
+      lab14PourStream.style.left = `${round(lip.x - 3, 1)}px`;
+      lab14PourStream.style.top = `${round(lip.y, 1)}px`;
+      lab14PourStream.style.height = `${round(target.y-lip.y,1)}px`;
     }
 
     function renderLab14Stage(W, H){
@@ -3113,37 +3127,25 @@
 
       lab14WaterEl.classList.toggle('dragging', !!water.dragging);
       lab14AlcoholEl.classList.toggle('dragging', !!alcohol.dragging);
+      lab14WaterEl.classList.toggle('pouring', !!water.pouring);
+      lab14AlcoholEl.classList.toggle('pouring', !!alcohol.pouring);
+      lab14MixEl.classList.toggle('receiving',water.pouring || alcohol.pouring);
       lab14MixEl.classList.toggle('shaking', !!ap.shakeAnim);
 
-      const sourceInnerWater = Math.max(0, water.h - 16);
-      const sourceInnerAlcohol = Math.max(0, alcohol.h - 16);
-      lab14WaterFill.style.height = `${round(sourceInnerWater * clamp(ap.waterMl / 50, 0, 1), 1)}px`;
-      lab14AlcoholFill.style.height = `${round(sourceInnerAlcohol * clamp(ap.alcoholMl / 50, 0, 1), 1)}px`;
+      renderLab14SourceFill(lab14WaterFill,water,ap.waterMl);
+      renderLab14SourceFill(lab14AlcoholFill,alcohol,ap.alcoholMl);
       lab14WaterReadout.textContent = `${ap.waterMl.toFixed(1)} mL`;
       lab14AlcoholReadout.textContent = `${ap.alcoholMl.toFixed(1)} mL`;
 
       const mixInner = Math.max(0, mix.h - 18);
-      const waterHeight = round(mixInner * clamp(ap.mixWaterMl / 110, 0, 1), 1);
-      const alcoholHeight = round(mixInner * clamp(ap.mixAlcoholMl / 110, 0, 1), 1);
       const mixedHeight = round(mixInner * clamp(ap.mixMl / 110, 0, 1), 1);
-      if(ap.shaken){
-        lab14MixWater.style.height = '0px';
-        lab14MixAlcohol.style.height = '0px';
-        lab14MixMixed.style.height = `${mixedHeight}px`;
-        lab14MixWater.classList.remove('show');
-        lab14MixAlcohol.classList.remove('show');
-        lab14MixMixed.classList.toggle('show', mixedHeight > 0);
-        lab14MixParticles.style.opacity = mixedHeight > 10 ? '.9' : '0';
-      }else{
-        lab14MixMixed.style.height = '0px';
-        lab14MixMixed.classList.remove('show');
-        lab14MixParticles.style.opacity = '0';
-        lab14MixWater.style.height = `${waterHeight}px`;
-        lab14MixAlcohol.style.height = `${alcoholHeight}px`;
-        lab14MixAlcohol.style.bottom = `${round(8 + waterHeight, 1)}px`;
-        lab14MixWater.classList.toggle('show', waterHeight > 0);
-        lab14MixAlcohol.classList.toggle('show', alcoholHeight > 0);
-      }
+      lab14MixLiquid.style.height = `${mixedHeight}px`;
+      lab14MixLiquid.classList.toggle('show', mixedHeight > 0);
+      const equilibrium = lab14EquilibriumContraction(ap);
+      const mixing = equilibrium > 0 ? clamp(1-ap.mixContraction/equilibrium,0,1) : 0;
+      const streakStrength = clamp(Math.min(ap.mixWaterMl,ap.mixAlcoholMl)/5,0,1);
+      lab14MixStreaks.style.opacity = String(mixing*streakStrength*.54);
+      lab14MixStreaks.style.setProperty('--streak-drift',`${round((1-mixing)*58,1)}px`);
       lab14MixReadout.textContent = ap.mixRead === null ? `当前液面：${ap.mixMl.toFixed(1)} mL` : `当前读数：${ap.mixRead.toFixed(1)} mL`;
       updateLab14Stream(ap);
     }
@@ -3455,52 +3457,47 @@
     function updateDynamic(dt){
       const ap = state.apparatus;
       if(LAB_ID === 14){
-        if(ap.shaken) ap.bubblePhase += dt*0.004;
+        const elapsed = Math.min(dt,48);
         const layout = getLab14Layout(labArea.clientWidth || stageEl.clientWidth || 980, labArea.clientHeight || stageEl.clientHeight || 540);
-        const settle = Math.min(1, dt * 0.012);
-        const tiltSettle = Math.min(1, dt * 0.018);
-        ['water','alcohol'].forEach((key)=>{
+        Object.assign(ap.vessels.mix,layout.mix,{x:layout.mix.homeX,y:layout.mix.homeY});
+        const settle = Math.min(1, elapsed * 0.012);
+        const tiltSettle = Math.min(1, elapsed * 0.018);
+        const sources = [
+          ['water','waterMl','mixWaterMl','pouredWater'],
+          ['alcohol','alcoholMl','mixAlcoholMl','pouredAlcohol']
+        ];
+        for(const [key,remaining,added,poured] of sources){
           const v = ap.vessels[key];
-          v.homeX = layout[key].homeX;
-          v.homeY = layout[key].homeY;
-          v.w = layout[key].w;
-          v.h = layout[key].h;
+          Object.assign(v,layout[key]);
           if(!v.dragging){
             v.x += (v.homeX - v.x) * settle;
             v.y += (v.homeY - v.y) * settle;
             v.tilt += (0 - (v.tilt || 0)) * tiltSettle;
           }
-          if(v.pouring){
-            const remaining = key === 'water' ? ap.waterMl : ap.alcoholMl;
-            if(remaining > 0){
-              const delta = Math.min(remaining, dt * 0.055);
-              if(key === 'water'){
-                ap.waterMl = round(Math.max(0, ap.waterMl - delta), 1);
-                ap.mixWaterMl = round(ap.mixWaterMl + delta, 1);
-                ap.pouredWater = ap.waterMl <= 0.05;
-                if(ap.pouredWater) ap.waterMl = 0;
-              }else{
-                ap.alcoholMl = round(Math.max(0, ap.alcoholMl - delta), 1);
-                ap.mixAlcoholMl = round(ap.mixAlcoholMl + delta, 1);
-                ap.pouredAlcohol = ap.alcoholMl <= 0.05;
-                if(ap.pouredAlcohol) ap.alcoholMl = 0;
-              }
-              ap.mixMl = round(ap.mixWaterMl + ap.mixAlcoholMl, 1);
-              ap.shaken = false;
-              ap.mixRead = null;
-              state.analysisOk = false;
-            }else{
-              v.pouring = false;
-            }
+          if(!v.pouring) continue;
+          Object.assign(v,getLab14PourSnapPose(v,ap.vessels.mix));
+          ap[added] = Math.min(50,ap[added]+elapsed*.055);
+          ap[remaining] = 50-ap[added];
+          ap[poured] = ap[remaining] === 0;
+          v.pouring = !ap[poured];
+          ap.shaken = false;
+          ap.mixRead = null;
+          state.analysisOk = false;
+        }
+        const equilibrium = lab14EquilibriumContraction(ap);
+        const shaking = ap.shakeAnim > 0;
+        const progress = shaking ? Math.min(1,elapsed/ap.shakeAnim) : 1-Math.exp(-elapsed/2200);
+        ap.mixContraction += (equilibrium-ap.mixContraction)*progress;
+        ap.mixMl = ap.mixWaterMl+ap.mixAlcoholMl-ap.mixContraction;
+        if(shaking){
+          ap.shakeAnim = Math.max(0,ap.shakeAnim-elapsed);
+          if(ap.shakeAnim === 0){
+            ap.shaken = true;
+            ap.mixRead = round(ap.mixMl,1);
+            setStatus(`已摇匀并读数：${ap.mixRead.toFixed(1)} mL`);
+            scheduleChart();
           }
-        });
-        ap.vessels.mix.homeX = layout.mix.homeX;
-        ap.vessels.mix.homeY = layout.mix.homeY;
-        ap.vessels.mix.w = layout.mix.w;
-        ap.vessels.mix.h = layout.mix.h;
-        ap.vessels.mix.x = layout.mix.homeX;
-        ap.vessels.mix.y = layout.mix.homeY;
-        if(ap.shakeAnim > 0) ap.shakeAnim = Math.max(0, ap.shakeAnim - dt * 0.00075);
+        }
         updatePills();
       }
       if(LAB_ID === 17 && ap.pendulumOn){ ap.angle = Math.sin(performance.now()*0.006) * 0.38; }
@@ -3736,7 +3733,7 @@
       if(LAB_ID !== 14 || !lab14WaterEl) return;
       const sourceMap = { water:lab14WaterEl, alcohol:lab14AlcoholEl };
       const startDrag = (id, e)=>{
-        if(state.autoPlaying) return;
+        if(state.autoPlaying || state.pointerDrag || state.apparatus.shakeAnim > 0 || e.button !== 0) return;
         if(!canOperateLab14Source(id, true)) return;
         const vessel = state.apparatus.vessels[id];
         const area = labArea.getBoundingClientRect();
@@ -3760,7 +3757,7 @@
         e.preventDefault();
       };
       const moveDrag = (id, e)=>{
-        if(!state.pointerDrag || state.pointerDrag.type !== 'lab14-source' || state.pointerDrag.id !== id) return;
+        if(state.pointerDrag?.id !== id || state.pointerDrag.pointerId !== e.pointerId) return;
         const area = labArea.getBoundingClientRect();
         const vessel = state.apparatus.vessels[id];
         vessel.x = clamp(e.clientX - area.left - state.pointerDrag.offX, 8, area.width - vessel.w - 8);
@@ -3768,8 +3765,8 @@
         setLab14DragPose(id, vessel, vessel.x);
         e.preventDefault();
       };
-      const endDrag = (id)=>{
-        if(!state.pointerDrag || state.pointerDrag.id !== id) return;
+      const endDrag = (id,e)=>{
+        if(state.pointerDrag?.id !== id || state.pointerDrag.pointerId !== e.pointerId) return;
         const vessel = state.apparatus.vessels[id];
         vessel.dragging = false;
         vessel.pouring = false;
@@ -3787,8 +3784,9 @@
       Object.entries(sourceMap).forEach(([id, el])=>{
         el.addEventListener('pointerdown', (e)=>startDrag(id, e));
         el.addEventListener('pointermove', (e)=>moveDrag(id, e));
-        el.addEventListener('pointerup', ()=>endDrag(id));
-        el.addEventListener('pointercancel', ()=>endDrag(id));
+        for(const event of ['pointerup','pointercancel','lostpointercapture']){
+          el.addEventListener(event, e=>endDrag(id,e));
+        }
       });
       lab14MixEl.addEventListener('pointerdown', ()=>{
         if(state.autoPlaying) return;
@@ -3796,12 +3794,7 @@
           warnCurrentStep('步骤3需要轻点混合量筒进行摇匀并读数。');
           return;
         }
-        const before = state.apparatus.mixRead;
         performAction('shakeRead', true);
-        if(state.apparatus.mixRead !== before){
-          updatePills();
-          scheduleChart();
-        }
       });
     }
 
@@ -3854,30 +3847,32 @@
         renderLab14Stage(labArea.clientWidth || stageEl.clientWidth || 960, labArea.clientHeight || stageEl.clientHeight || 540);
         const vessel = ap.vessels[id];
         const target = ap.vessels.mix;
-        const side = 'right';
-        const snap = getLab14PourSnapPose(vessel, target, side, 78);
-        const dragX = snap.x;
-        const dragY = snap.y;
-        const cursorOffsetX = vessel.w * 0.5;
-        const cursorOffsetY = vessel.h * 0.36;
-        const startX = vessel.homeX + cursorOffsetX;
-        const startY = vessel.homeY + cursorOffsetY;
-        await moveDemoCursorTo(startX, startY, 220, wait);
+        const snap = getLab14PourSnapPose(vessel,target);
+        const startLip = getLab14VesselLip(vessel);
+        const endLip = getLab14VesselLip({...vessel,...snap});
+        const approach = {x:target.x-16,y:endLip.y-10};
+        const startGrip = getLab14VesselPoint(vessel,.5,.36);
+        await moveDemoCursorTo(startGrip.x, startGrip.y, 220, wait);
         await pulseDemoCursor(170, wait);
         demoCursorEl.classList.add('dragging');
         vessel.dragging = true;
         for(let i=1;i<=10;i++){
           ensure();
           const t = i / 10;
-          vessel.x = round(vessel.homeX + (dragX - vessel.homeX) * t, 1);
-          vessel.y = round(vessel.homeY + (dragY - vessel.homeY) * t, 1);
-          vessel.pourSide = side;
-          setLab14DragPose(id, vessel, vessel.x);
-          await moveDemoCursorTo(vessel.x + cursorOffsetX, vessel.y + cursorOffsetY, 70, wait);
+          const turning = t > .5;
+          const progress = turning ? (t-.5)*2 : t*2;
+          const from = turning ? approach : startLip;
+          const to = turning ? endLip : approach;
+          vessel.tilt = turning ? snap.tilt*progress : 0;
+          const lip = getLab14VesselLip({...vessel,x:0,y:0});
+          vessel.x = from.x+(to.x-from.x)*progress-lip.x;
+          vessel.y = from.y+(to.y-from.y)*progress-lip.y;
+          const grip = getLab14VesselPoint(vessel,.5,.36);
+          await moveDemoCursorTo(grip.x,grip.y,70,wait);
         }
-        vessel.tilt = snap.tilt;
+        Object.assign(vessel,snap);
         vessel.pouring = true;
-        while((id === 'water' ? ap.waterMl : ap.alcoholMl) > 0.05){
+        while((id === 'water' ? ap.waterMl : ap.alcoholMl) > 0){
           ensure();
           await wait(90);
         }
@@ -3889,9 +3884,10 @@
       };
       const doLab14ShakeRead = async ()=>{
         await clickEl(lab14MixEl, 240);
-        performAction('shakeRead', false);
-        updatePills();
-        await wait(1180);
+        if(!performAction('shakeRead',false)) throw new Error('AUTO_SHAKE_NOT_STARTED');
+        for(let i=0;i<30 && state.apparatus.mixRead === null;i++) await wait(100);
+        if(state.apparatus.mixRead === null) throw new Error('AUTO_READING_NOT_READY');
+        await wait(260);
       };
 
       try{
@@ -5567,7 +5563,7 @@
   window.addEventListener('pagehide', () => { clearTimeout(feedbackTimer); cancelDemo(); });
 })();
 </script>
-<script type="application/json" data-middle-task-config>{"steps":[{"title":"倒入 50 mL 水","hint":"把量筒 A 拖到混合量筒口上方，按住等清水自动倒完。观察后点“确认观察”。","when":[{"state":"apparatus.pouredWater","hint":"清水已倒入混合量筒，点“确认观察”。"}]},{"title":"再倒入 50 mL 酒精","hint":"把量筒 B 拖到同一个混合量筒口上方，按住等酒精自动倒完，再点“确认观察”。","when":[{"state":"apparatus.pouredAlcohol","hint":"酒精也已倒入混合量筒，点“确认观察”。"}]},{"title":"摇匀并读取总体积","hint":"轻点混合量筒摇匀，读取并记录总体积，与混合前的 100 mL 比较，再确认。","when":[{"status":"已记录，等待确认","hint":"本关数据已记录，点“确认观察”继续。"},{"state":"apparatus.shaken","hint":"已摇匀并获得读数，点“记录当前数据”，与混合前的 100 mL 比较。"}]},{"title":"比较混合前后的体积","hint":"点“分析结论”，用记录解释混合后体积如何变化，再确认。","when":[{"state":"analysisOk","hint":"分析已完成，查看结论后点“确认观察”。"}]}],"controls":[{"selector":"#controlFields .field:has(#pill_shakeLevel)","steps":[],"free":true},{"id":"recordBtn","steps":[3],"free":true},{"id":"checkBtn","steps":[1,2,3,4],"free":false},{"id":"analyzeBtn","steps":[4],"free":true}],"results":["#analysisText"],"stage":["#controlFields"],"data":[".chartWrap:has(> #chart)"],"recordCharts":[".chartWrap:has(> #chart)"],"hide":["#apparatusHint"],"freeHint":[{"state":"apparatus.shaken","hint":"查看混合量筒的读数，点“记录当前数据”。也可以继续加入液体，再摇匀读数。"},{"state":"freeMode","hint":"把量筒 A 或 B 拖到混合量筒口上方，按住即可自动倾倒，松手会停止。两种液体各倒入一些后，轻点混合量筒摇匀并读数。"}]}</script>
+<script type="application/json" data-middle-task-config>{"steps":[{"title":"倒入 50 mL 水","hint":"把量筒 A 拖到混合量筒口上方，按住等清水自动倒完。观察后点“确认观察”。","when":[{"state":"apparatus.pouredWater","hint":"清水已倒入混合量筒，点“确认观察”。"}]},{"title":"再倒入 50 mL 酒精","hint":"把量筒 B 拖到同一个混合量筒口上方，按住等酒精自动倒完，再点“确认观察”。","when":[{"state":"apparatus.pouredAlcohol","hint":"酒精也已倒入混合量筒，点“确认观察”。"}]},{"title":"摇匀并读取总体积","hint":"轻点混合量筒摇匀，读取并记录总体积，与混合前的 100 mL 比较，再确认。","when":[{"status":"正在摇匀","hint":"等液面稳定，再读取和记录混合后的总体积。"},{"status":"已记录，等待确认","hint":"本关数据已记录，点“确认观察”继续。"},{"state":"apparatus.shaken","hint":"已摇匀并获得读数，点“记录当前数据”，与混合前的 100 mL 比较。"}]},{"title":"比较混合前后的体积","hint":"点“分析结论”，用记录解释混合后体积如何变化，再确认。","when":[{"state":"analysisOk","hint":"分析已完成，查看结论后点“确认观察”。"}]}],"controls":[{"selector":"#controlFields .field:has(#pill_shakeLevel)","steps":[],"free":true},{"id":"recordBtn","steps":[3],"free":true},{"id":"checkBtn","steps":[1,2,3,4],"free":false},{"id":"analyzeBtn","steps":[4],"free":true}],"results":["#analysisText"],"stage":["#controlFields"],"data":[".chartWrap:has(> #chart)"],"recordCharts":[".chartWrap:has(> #chart)"],"hide":["#apparatusHint"],"freeHint":[{"status":"正在摇匀","hint":"等液面稳定后读数，也可以记录当前数据。"},{"state":"apparatus.shaken","hint":"查看混合量筒的读数，点“记录当前数据”。也可以继续加入液体，再摇匀读数。"},{"state":"freeMode","hint":"把量筒 A 或 B 拖到混合量筒口上方，按住即可自动倾倒，松手会停止。两种液体各倒入一些后，轻点混合量筒摇匀并读数。"}]}</script>
 <style data-middle-task-controls="v1">
 html[data-middle-task-controls] #taskCard #taskEntryActions,
 html[data-middle-task-controls] #taskCard #taskHint,
