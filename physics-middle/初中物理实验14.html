@@ -2145,7 +2145,12 @@
 
     function pushRecord(rec){
       state.records.push(rec);
-      if(state.records.length > 40) state.records.shift();
+      if(state.records.length > 40){
+        // 保留闯关分析仍需使用的最后一条引导记录。
+        const keepFirst = LAB_ID === 14 && rec.freeMode && isLab14GuidedRecord(state.records[0]) &&
+          !state.records.some((record,index)=>index > 0 && isLab14GuidedRecord(record));
+        state.records.splice(keepFirst ? 1 : 0,1);
+      }
       if(state.dataCollapsed){
         state.unseenRecordCount += 1;
         updateBadge();
@@ -2223,6 +2228,10 @@
     }
 
     function setFreeMode(on){
+      if(LAB_ID === 14 && state.freeMode !== !!on){
+        state.awaitingQuiz = false;
+        resetLab14AnalysisView();
+      }
       state.freeMode = !!on;
       stageEl.classList.toggle('free-mode', state.freeMode);
       updateModeHud();
@@ -2381,9 +2390,9 @@
       if(LAB_ID !== 14) return;
       state.analysisOk = false;
       analysisText.classList.remove('ok');
-      if(state.records.length === 0){
-        analysisText.textContent = '暂无。请先拖动两支量筒完成倾倒、摇匀并记录数据后分析。';
-      }
+      analysisText.textContent = state.records.length
+        ? '暂无。请点击“分析结论”查看实验记录。'
+        : '暂无。请先拖动两支量筒完成倾倒、摇匀并记录数据后分析。';
     }
 
     function canOperateLab14Source(id, showFail=true){
@@ -2643,8 +2652,9 @@
             c1:`水${ap.mixWaterMl.toFixed(1)}+酒精${ap.mixAlcoholMl.toFixed(1)}`,
             c2:theoretical.toFixed(1),
             c3:String(ap.mixRead),
-            c4:ap.mixRead < theoretical ? '体积缩小' : '无明显变化',
-            y:ap.mixRead
+            c4:ap.mixRead < theoretical ? '体积缩小' : (ap.mixRead === theoretical ? '无明显变化' : '读数增大'),
+            y:ap.mixRead,
+            freeMode:state.freeMode
           };
         }
         case 15:{
@@ -2685,12 +2695,13 @@
           warnCurrentStep('当前步骤还不需要记录数据，请先按步骤完成操作后再记录。');
           return false;
         }
-        if(LAB_ID === 14 && !(state.apparatus.shaken && state.apparatus.mixRead !== null && state.apparatus.mixRead < 100)){
+        if(LAB_ID === 14 && !(state.apparatus.shaken && isLab14GuidedRecord(rec))){
           warnCurrentStep('步骤3要求：先摇匀并读取到小于100mL的混合体积，再记录当前数据。');
           return false;
         }
       }
       pushRecord(rec);
+      if(state.freeMode && LAB_ID === 14) resetLab14AnalysisView();
       setStatus(state.freeMode ? '自由探索' : '已记录，等待确认');
       showToast('已记录当前数据');
       return true;
@@ -2709,14 +2720,43 @@
       }
     }
 
+    function isLab14GuidedRecord(record){
+      return record.freeMode === false && Number(record.c2) === 100 && Number(record.c3) < 100;
+    }
+
+    function analyzeLab14FreeRecords(records, showToastMsg){
+      let smaller = 0;
+      let equal = 0;
+      let larger = 0;
+      for(const {c2,c3} of records){
+        const before = Number(c2);
+        const after = Number(c3);
+        if(after < before) smaller++;
+        else if(after === before) equal++;
+        else if(after > before) larger++;
+      }
+      const observations = [];
+      if(smaller) observations.push(`${smaller} 组混合后体积缩小，说明分子之间存在间隙。`);
+      if(equal) observations.push(`${equal} 组混合前后读数相同，按当前精度，未观察到明显缩小。`);
+      if(larger) observations.push(`${larger} 组混合后读数增大，请复核读数。`);
+
+      const ok = observations.length > 0;
+      const guidance = '请先完成混合、读数并记录，再分析。';
+      analysisText.textContent = ok ? observations.join('') : guidance;
+      analysisText.classList.toggle('ok', ok);
+      setStatus(ok ? '自由探索 · 分析完成' : '自由探索');
+      if(showToastMsg) showToast(ok ? '已分析实验记录' : guidance);
+      return ok;
+    }
+
     function analyzeConclusion(showToastMsg=true){
       const rs = state.records;
       let ok = false;
       let msg = '';
       switch(LAB_ID){
         case 14:{
-          const hit = rs.find(r=>Number(r.c3) < 100);
-          ok = !!hit;
+          if(state.freeMode) return analyzeLab14FreeRecords(rs, showToastMsg);
+          ok = rs.some(isLab14GuidedRecord);
           msg = ok ? '结论：水和酒精混合后总体积小于100mL，说明分子之间存在间隙。' : '请至少获得一条“混合体积小于100mL”的记录。';
           break;
         }
@@ -2778,7 +2818,7 @@
         case 14:
           if(step===0) return ap.pouredWater;
           if(step===1) return ap.pouredAlcohol;
-          if(step===2) return ap.shaken && ap.mixRead !== null && ap.mixRead < 100 && rs.length >= 1;
+          if(step===2) return ap.shaken && ap.mixRead !== null && ap.mixRead < 100 && rs.some(isLab14GuidedRecord);
           if(step===3) return state.analysisOk;
           return false;
         case 15:
