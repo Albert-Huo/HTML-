@@ -1785,9 +1785,9 @@ updateDots();
       }
 
       function setAngle(angle, markAction = true) {
-        const min = state.freeMode ? 0 : 0;
         const max = state.freeMode ? 78 : 70;
-        state.incidentAngle = clamp(angle, min, max);
+        // Match the existing vertical-incidence tolerance used by currentObservation.
+        state.incidentAngle = Math.round(angle) <= 3 ? 0 : Math.min(angle, max);
         if (markAction) state.actionCount += 1;
         refreshObservation();
         updateReadouts();
@@ -1951,15 +1951,17 @@ function setDrawerCollapsed(drawer, collapsed) {
         const tankH = Math.min(isNarrow ? h * .56 : h * .62, 390);
         const tank = { x:origin.x - tankW / 2, y:Math.max(54, origin.y - tankH * .42), w:tankW, h:tankH };
         const waterTop = origin.y;
-        const rayLenAir = Math.min(tankW * .38, tankH * .42);
+        const rayLenAir = Math.min(tankW * .38, tankH * .42, origin.y - 102);
         const rayLenWater = Math.min(tankW * .38, tankH * .46);
         const i = degToRad(state.incidentAngle);
         const r = degToRad(refractedAngle());
         const incidentStart = { x:origin.x - Math.sin(i) * rayLenAir, y:waterTop - Math.cos(i) * rayLenAir };
         const straightEnd = { x:origin.x + Math.sin(i) * rayLenWater, y:waterTop + Math.cos(i) * rayLenWater };
         const refractEnd = { x:origin.x + Math.sin(r) * rayLenWater, y:waterTop + Math.cos(r) * rayLenWater };
-        const laser = { x:incidentStart.x - 30, y:incidentStart.y - 18, w:70, h:36 };
-        const mediumBtn = { x:tank.x + tank.w - 126, y:tank.y + 18, w:104, h:32 };
+        const laser = { x:incidentStart.x - 22 - Math.sin(i)*44, y:incidentStart.y - 22 - Math.cos(i)*44,
+          w:44 + Math.sin(i)*44, h:44 + Math.cos(i)*44 };
+        const buttonW = Math.min(104, tank.w / 2 - 24);
+        const mediumBtn = { x:tank.x + tank.w - buttonW - 8, y:tank.y + 44, w:buttonW, h:40 };
         return { origin, tank, waterTop, incidentStart, straightEnd, refractEnd, laser, mediumBtn, rayLenAir, rayLenWater };
       }
 
@@ -2048,7 +2050,7 @@ function setDrawerCollapsed(drawer, collapsed) {
         ctx.fillStyle = "rgba(255,255,255,.87)";
         ctx.font = "700 15px Arial";
         ctx.textAlign = "left";
-        ctx.fillText("空气", tank.x + 24, tank.y + 32);
+        ctx.fillText("空气", mediumBtn.x + mediumBtn.w / 2 - 15, tank.y + 28);
         ctx.fillText(mediumName(), tank.x + 24, waterTop + 34);
         ctx.fillStyle = state.freeMode ? "rgba(91,188,255,.88)" : "rgba(91,188,255,.32)";
         drawRoundRect(mediumBtn.x, mediumBtn.y, mediumBtn.w, mediumBtn.h, 8);
@@ -2056,7 +2058,7 @@ function setDrawerCollapsed(drawer, collapsed) {
         ctx.fillStyle = state.freeMode ? "#061018" : "rgba(255,255,255,.58)";
         ctx.font = "700 12px Arial";
         ctx.textAlign = "center";
-        ctx.fillText(state.medium === "glass" ? "切换水" : "切换玻璃", mediumBtn.x + mediumBtn.w / 2, mediumBtn.y + 21);
+        ctx.fillText(state.medium === "glass" ? "切换水" : "切换玻璃", mediumBtn.x + mediumBtn.w / 2, mediumBtn.y + 25);
         ctx.fillStyle = "rgba(255,213,79,.9)";
         ctx.beginPath();
         ctx.arc(origin.x, waterTop, 5, 0, Math.PI * 2);
@@ -2077,8 +2079,8 @@ function setDrawerCollapsed(drawer, collapsed) {
         ctx.fillStyle = "rgba(255,255,255,.9)";
         ctx.font = "700 14px Arial";
         ctx.textAlign = "center";
-        ctx.fillText("N", origin.x, tank.y + 16);
-        ctx.fillText("O", origin.x + 14, waterTop + 22);
+        ctx.fillText("N", origin.x + 21, tank.y + 16);
+        ctx.fillText("O", origin.x - 14, waterTop + 22);
         const radius = 86;
         ctx.strokeStyle = "rgba(255,255,255,.25)";
         ctx.lineWidth = 1.5;
@@ -2149,11 +2151,14 @@ function setDrawerCollapsed(drawer, collapsed) {
         ctx.fill();
       }
 
-      function drawLaser({ incidentStart, origin, laser }) {
+      function drawLaser({ incidentStart, origin }) {
         const angle = Math.atan2(origin.y - incidentStart.y, origin.x - incidentStart.x);
         ctx.save();
         ctx.translate(incidentStart.x, incidentStart.y);
         ctx.rotate(angle);
+        const scale = Math.min(1, (origin.x - 10) / (origin.x - incidentStart.x + 62),
+          (incidentStart.y - 56) / 62);
+        ctx.scale(scale, scale);
         ctx.fillStyle = "#ffd54f";
         drawRoundRect(-62, -13, 74, 26, 8);
         ctx.fill();
@@ -2166,33 +2171,22 @@ function setDrawerCollapsed(drawer, collapsed) {
         ctx.arc(15, 0, 9, 0, Math.PI * 2);
         ctx.fill();
         ctx.restore();
-        ctx.save();
-        ctx.strokeStyle = "rgba(255,213,79,.66)";
-        ctx.lineWidth = 2;
-        ctx.strokeRect(laser.x, laser.y, laser.w, laser.h);
-        ctx.restore();
       }
 
-      function drawLabels({ origin, incidentStart, refractEnd, straightEnd }) {
+      function drawLabels() {
         const i = Math.round(state.incidentAngle);
         const r = Math.round(refractedAngle());
         ctx.save();
         ctx.textAlign = "center";
-        ctx.fillStyle = "#eaf5ff";
-        ctx.font = "700 20px Arial";
-        ctx.fillText("光的折射观察台", origin.x, 34);
-        ctx.font = "13px Arial";
-        ctx.fillStyle = "rgba(234,245,255,.74)";
-        ctx.fillText(state.width < 420 ? "拖激光笔调角度，比较折射光方向" : "拖动黄色激光笔改变入射角；比较折射光与灰色直线延长方向", origin.x, 58);
         ctx.font = "700 14px Arial";
         ctx.fillStyle = "#ffd54f";
-        ctx.fillText(`入射角 i = ${i}°`, (incidentStart.x + origin.x) / 2 - 26, (incidentStart.y + origin.y) / 2 - 15);
+        const center = state.width / 2;
+        ctx.fillText(`入射角 i = ${i}°`, center - 66, 24);
         ctx.fillStyle = "#26e3d1";
-        ctx.fillText(i <= 3 ? "垂直入射：方向不变" : `折射角 r ≈ ${r}°`, (refractEnd.x + origin.x) / 2 + 34, (refractEnd.y + origin.y) / 2 + 22);
-        if (i > 3) {
-          ctx.fillStyle = "rgba(255,255,255,.56)";
-          ctx.fillText("不偏折的直线方向", straightEnd.x + 8, straightEnd.y + 18);
-        }
+        ctx.fillText(i === 0 ? "折射角 r = 0°" : `折射角 r ≈ ${r}°`, center + 66, 24);
+        ctx.font = "12px Arial";
+        ctx.fillStyle = "rgba(234,245,255,.84)";
+        ctx.fillText(i === 0 ? "垂直入射，传播方向不变" : "拖动激光笔，灰色虚线表示原传播方向", center, 46);
         ctx.restore();
       }
 

@@ -2192,7 +2192,7 @@ body #app .toolbar button:disabled{
         case 17:{
           if(!ap.measured){ showToast('请先完成一次计时'); return null; }
           const single = round(ap.elapsed / ap.cyclesDone, 3);
-        return { c1:`${ap.cyclesDone}次完整摆动`, c2:String(ap.elapsed), c3:String(single), c4:`节奏:${ap.measurementTempo || state.vars.tempo}`, y:single };
+          return { c1:`${ap.cyclesDone}次完整摆动`, c2:String(ap.elapsed), c3:String(single), c4:`节奏：${tempoLabel(ap.measurementTempo)}`, y:single };
         }
         case 18:{
           if(ap.lastTime===null || ap.lastSpeed===null){ showToast('请先发车并计时'); return null; }
@@ -2675,20 +2675,30 @@ body #app .toolbar button:disabled{
       ctx.fillText('固体对象: 待测物体  测量器具: 刻度尺', W*0.06, H-26);
     }
 
+    function tempoLabel(value){
+      return LAB.controls.find(c=>c.key==='tempo').options.find(([key])=>key===value)?.[1] || '中';
+    }
+
     function draw17(ctx,W,H){
       const ap = state.apparatus;
-      const pivotX = W*0.30, pivotY = H-245;
-      const L = 160;
+      const watchW = Math.min(230, W * .43);
+      const sx = Math.min(W - watchW - 10, W * .50), sy = H-250;
+      const pivotX = sx/2, pivotY = H-245;
+      const L = Math.min(160, (pivotX - 22) / Math.sin(.38));
+      const halfBeam = Math.min(80, pivotX - 8);
+      const counterW = Math.min(172, sx - 8);
+      ctx.save();
+      ctx.textAlign = 'center';
       const theta = ap.pendulumOn ? ap.angle : 0.2;
       const bx = pivotX + Math.sin(theta) * L;
       const by = pivotY + Math.cos(theta) * L;
 
       ctx.fillStyle = '#7a8592';
-      ctx.fillRect(pivotX-80, pivotY-8, 160, 8);
-      ctx.fillRect(pivotX-4, pivotY-8, 8, 220);
+      ctx.fillRect(pivotX-halfBeam, pivotY-8, halfBeam*2, 8);
+      ctx.fillRect(pivotX-4, pivotY-8, 8, 196);
       ctx.fillStyle = '#dce9ff';
       ctx.font = '13px -apple-system,Segoe UI';
-      ctx.fillText('摆球装置', pivotX-34, pivotY-20);
+      ctx.fillText('摆球装置', pivotX, pivotY-20);
 
       ctx.strokeStyle = '#f2f8ff'; ctx.lineWidth = 2;
       ctx.beginPath(); ctx.moveTo(pivotX, pivotY); ctx.lineTo(bx, by); ctx.stroke();
@@ -2702,35 +2712,37 @@ body #app .toolbar button:disabled{
       ctx.strokeStyle = ap.overrun ? 'rgba(255,138,101,.58)' : 'rgba(147,181,216,.38)';
       ctx.lineWidth = 1.4;
       ctx.beginPath();
-      ctx.roundRect(pivotX-86, pivotY-66, 172, 34, 16);
+      ctx.roundRect(pivotX-counterW/2, pivotY-70, counterW, 34, 16);
       ctx.fill();
       ctx.stroke();
       ctx.fillStyle = '#e6f2ff';
       ctx.font = 'bold 13px -apple-system,Segoe UI';
-      ctx.fillText(counterText, pivotX-62, pivotY-44);
+      ctx.fillText(counterText, pivotX, pivotY-48, counterW-8);
       if(ap.stopwatchRunning && ap.waitingReference){
         ctx.fillStyle = '#ffd54f';
         ctx.font = '11px -apple-system,Segoe UI';
-        ctx.fillText('等待起始参考点', pivotX-42, pivotY-30);
+        ctx.fillText('等待起始参考点', pivotX, pivotY-80);
       }
 
-      const sx = W*0.45, sy = H-250;
+      const center = sx + watchW/2;
       ctx.fillStyle = '#16222f';
-      ctx.fillRect(sx, sy, 230, 170);
-      ctx.strokeStyle = '#95b6d9'; ctx.lineWidth = 2; ctx.strokeRect(sx, sy, 230, 170);
+      ctx.fillRect(sx, sy, watchW, 158);
+      ctx.strokeStyle = '#95b6d9'; ctx.lineWidth = 2; ctx.strokeRect(sx, sy, watchW, 158);
       ctx.fillStyle = '#e6f2ff';
       ctx.font = '13px -apple-system,Segoe UI';
-      ctx.fillText('秒表', sx+96, sy+20);
+      ctx.fillText('秒表（秒）', center, sy+22);
       ctx.fillStyle = '#000';
-      ctx.fillRect(sx+24, sy+34, 182, 56);
+      ctx.fillRect(sx+8, sy+34, watchW-16, 56);
       ctx.fillStyle = '#79c5ff';
       ctx.font = 'bold 34px Courier New';
       const disp = Number(ap.elapsed || 0).toFixed(2);
-      ctx.fillText(disp, sx+56, sy+74);
+      ctx.fillText(disp, center, sy+74, watchW-22);
       ctx.fillStyle = '#dce9ff';
       ctx.font = '12px -apple-system,Segoe UI';
-      ctx.fillText(`本组完整摆动: ${state.vars.cycles}次`, sx+30, sy+112);
-      ctx.fillText(`节奏: ${state.vars.tempo}`, sx+30, sy+132);
+      ctx.fillText(`本组完整摆动 ${state.vars.cycles} 次`, center, sy+112, watchW-8);
+      const tempo = ap.stopwatchRunning || ap.measured ? ap.measurementTempo : state.vars.tempo;
+      ctx.fillText(`节奏：${tempoLabel(tempo)}`, center, sy+136);
+      ctx.restore();
 
       ctx.fillStyle = '#eaf2ff';
       ctx.font = '14px -apple-system,Segoe UI';
@@ -2892,6 +2904,7 @@ body #app .toolbar button:disabled{
         if(ap.stopwatchRunning){
           if(ap.waitingReference && phase >= ap.measureStartPhase){
             ap.waitingReference = false;
+            if(!state.autoPlaying) setStatus('秒表计时中');
             ap.stopwatchStart = ap.measureStartMs;
             ap.elapsed = 0;
             ap.cyclesDone = 0;
