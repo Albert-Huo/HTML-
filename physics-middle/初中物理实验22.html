@@ -194,6 +194,7 @@
       animation:dataNoticeBlink .9s ease-in-out infinite;
     }
     .dataNotice.show{ display:inline-block; }
+    @media(prefers-reduced-motion:reduce){.dataNotice{animation:none!important}}
     @keyframes dataNoticeBlink{
       0%,100%{ transform:scale(1); opacity:1; }
       50%{ transform:scale(1.18); opacity:.56; }
@@ -1266,7 +1267,7 @@ body #app .toolbar button:disabled{
         </table>
         <div class="chartWrap"><canvas id="chart"></canvas></div>
       
-        <div class="chartWrap exp35-record-chart"><canvas id="recordChart"></canvas></div>
+        <div class="chartWrap exp35-record-chart" hidden><canvas id="recordChart"></canvas></div>
       </div>
     </div>
 
@@ -1523,22 +1524,22 @@ body #app .toolbar button:disabled{
         name:'用弹簧测力计测量力',
         catalog:'中小学实验教学目录 初中物理 22',
         textbook:'人教版初中物理 八下（弹簧测力计使用）',
-        apparatusHint:'先点击测力计观察量程和分度值，再拖动调零滑钮调零；随后拖挂钩感受 1N、3N、5N，最后测量悬挂文具袋的 F1 和水平拉文具袋的 F2。',
+        apparatusHint:'观察量程和分度值，空载调零后依次试拉 1、3、5 N。悬挂文具袋测 F₁，水平核零后向右慢拉测 F₂。',
         bullets:[
-          '先观察弹簧测力计的量程和分度值，再调零，使空载时指针与零刻度线重合。',
-          '用手拉挂钩，让指针分别到达 1N、3N、5N，感受不同大小的力。',
-          '先把文具袋挂在挂钩上测得 F1，再沿水平方向拉动桌面上的文具袋测得 F2。',
-          '结论应总结弹簧测力计的使用要求，而不只是比较读数大小。'
+          '先看量程和分度值，空载时调零。',
+          '依次拉到 1、3、5 N，分别松手回零。超过 5 N 应立即松手。',
+          '挂上文具袋，静止后记录 F₁。换向后核对空载零位，再沿桌面慢拉，稳定后记录 F₂。',
+          '观察施力方向和读数时机怎样影响测量。'
         ],
         tableHeaders:['项目','场景','示数(N)','备注'],
         controls:[],
         actions:[],
         tasks:[
-          {text:'先点击弹簧测力计，观察它的量程和每个小格表示多少牛。', hint:'本实验量程应识别为 0~5N，每小格表示 0.1N。'},
-          {text:'再拖动调零滑钮，使空载时指针与零刻度线重合。', hint:'必须在舞台中完成调零。'},
-          {text:'拖动挂钩，依次让指针指到 1N、3N、5N 的位置，感受这三个大小不同的力。', hint:'依次拉到 1N、3N、5N；每次到达目标后都松开挂钩，待指针回到 0N（与零刻度线重合）再继续。'},
-          {text:'先把文具袋挂在挂钩上测得 F1，再沿水平方向拖动桌面上的文具袋测得 F2，并分别记录。', hint:'F1 记录后会自动切换到水平拉动场景，再测量 F2。'},
-          {text:'点击“分析结论”，总结使用弹簧测力计时的操作要求。', hint:'结论应包含量程、调零、拉力方向、示数稳定后读数等要点。'}
+          {text:'观察量程和分度值', hint:'看清起止刻度，再数一数 1 N 之间有几个小格。'},
+          {text:'拖调零滑钮，使空载指针指零。', hint:'滑钮对准绿色中线后松手。'},
+          {text:'依次把挂钩拉到 1、3、5 N。', hint:'每次松手，等回零再试下一次。不要超过量程。'},
+          {text:'先静悬文具袋，再水平拉动，分别记录 F₁、F₂。', hint:'换向后先核对空载零位，再拖右侧圆环。'},
+          {text:'点击“分析结论”，总结测力计的使用要求。', hint:'结合量程、调零、方向和读数时机来分析。'}
         ]
       },
       23:{
@@ -1925,6 +1926,15 @@ body #app .toolbar button:disabled{
     function getElementStageCenter(el){
       if(!el) return null;
       const r = el.getBoundingClientRect();
+      if(taskCard.contains(el)){
+        // The task card sits above the clipping stage. Its overlay tracks the
+        // cursor's center, whereas in-scene drags follow the pointer tip.
+        const stage=stageEl.getBoundingClientRect();
+        return {
+          x:r.left+(r.width-demoCursorEl.offsetWidth)/2-stage.left-stageEl.clientLeft,
+          y:r.top+(r.height-demoCursorEl.offsetHeight)/2-stage.top-stageEl.clientTop
+        };
+      }
       return stagePointFromClient(r.left + r.width * 0.5, r.top + r.height * 0.5);
     }
 
@@ -2032,34 +2042,34 @@ body #app .toolbar button:disabled{
           inspectFlash:0,
           zeroOffset:0.18,
           zeroed:false,
-          displayN:0.32,
-          targetN:0.32,
-          verticalDisplayN:0.32,
-          verticalTargetN:0.32,
+          displayN:0.26,
+          verticalDisplayN:0.26,
           horizontalDisplayN:0,
-          horizontalTargetN:0,
+          overRange:false,
+          hitEnd:false,
+          horizontalZero:false,
+          samples:[],
+          timeMs:0,
+          lastMove:0,
           hookDragging:false,
           hookPullN:0,
           feelDone:{1:false,3:false,5:false},
           bagDragging:false,
           bagX:0,
           bagY:0,
-          bagSource:'home',
           bagOnHook:false,
           bagOnDesk:false,
           bagWeightN:1.8,
-          bagVelX:0,
+          bagShift:0,
+          pullShift:0,
           bagMoving:false,
-          f2Force:0,
-          f2NetForce:0,
-          f2Hint:'idle',
           readReady:false,
           stableMs:0,
           lastN:0,
           lastMeasureKind:'',
+          sampleMode:'',
           horizontalPullDragging:false,
-          horizontalLocked:false,
-          horizontalPullX:0
+          horizontalLocked:false
         };
         case 23: return { leftApplied:false, rightApplied:false, leftN:0, rightN:0, ringOffset:0, balanced:false, tests:[] };
         case 24: return { moving:false, cartX:0.18, launchSpeed:0, blockSlip:0, brakeProgress:0, lastSpeedLevel:0, lastMode:'slow', slowObserved:false, quickObserved:false, tests:[] };
@@ -2140,14 +2150,7 @@ body #app .toolbar button:disabled{
       updateModeTag();
       freeBtn.textContent = state.freeMode ? '退出自由模式' : '自由模式';
       refreshAutoDemoButton();
-      if(state.freeMode){
-        taskCard.style.opacity = '.74';
-        taskCard.style.filter = 'saturate(.8)';
-      }else{
-        taskCard.style.opacity = '1';
-        taskCard.style.filter = 'none';
-        recalcProgress();
-      }
+      if(!state.freeMode && LAB_ID!==22) recalcProgress();
     }
 
     function setStatus(msg){
@@ -2538,7 +2541,7 @@ body #app .toolbar button:disabled{
             setStatus('请在舞台中完成观察与调零');
           }
           if(actionId === 'hangWeight'){
-            showToast('请把文具袋拖到挂钩上，或把它放到桌面进行水平拉动');
+            showToast('请把文具袋拖到挂钩上，记录后再换向核零');
             setStatus('请在舞台中完成测量操作');
           }
           if(actionId === 'readForce'){
@@ -2548,7 +2551,7 @@ body #app .toolbar button:disabled{
               break;
             }
             changed = true;
-            setStatus(`稳定示数：${ap.lastN.toFixed(2)}N`);
+            setStatus('稳定示数 '+ap.lastN.toFixed(1)+' N');
           }
           break;
         }
@@ -2806,25 +2809,22 @@ body #app .toolbar button:disabled{
           return { c1:`${surf} / ${ap.lastNormal}N`, c2:String(ap.lastNormal), c3:String(ap.lastF), c4:'匀速拉动读数', y:ap.lastF };
         }
         case 22:{
-          if(state.currentTask === 2 && !state.freeMode){
-            showToast('本步骤请依次感受 1N、3N、5N 的力，无需记录');
-            return null;
-          }
-          if(!ap.readReady || ap.lastN <= 0){ showToast('请先等待示数稳定'); return null; }
-          const kind = ap.lastMeasureKind || (ap.bagOnHook ? 'F1' : (ap.bagOnDesk ? 'F2' : ''));
-          if(!kind){
-            showToast('请先完成 F1 或 F2 测量');
-            return null;
-          }
-          return {
-            c1:kind,
-            c2:kind === 'F1' ? '悬挂文具袋' : '水平拉文具袋',
-            c3:String(ap.lastN.toFixed(2)),
-            c4:state.freeMode ? '自由模式记录' : (kind === 'F1' ? '竖直悬挂测量' : '沿水平方向拉动'),
-            y:ap.lastN,
-            mode: state.freeMode ? 'free' : 'guided',
-            kind
+          const kind=ap.lastMeasureKind;
+          const vertical=kind==='F1' && ap.bagOnHook && !ap.bagDragging;
+          const horizontal=kind==='F2' && ap.bagOnDesk && ap.horizontalZero && ap.horizontalLocked;
+          const rec={
+            kind, mode:ap.sampleMode, c1:vertical?'F₁':'F₂',
+            c2:vertical?'悬挂文具袋':'水平拉文具袋',
+            c3:ap.lastN.toFixed(1),
+            c4:(state.freeMode?'自由':state.autoPlaying?'演示':'闯关')+' · '+(vertical?'静止':'稳拉'),
+            direction:vertical?'vertical':'horizontal',stableMs:ap.stableMs,
+            zeroChecked:ap.zeroed && (vertical || horizontal), y:ap.lastN
           };
+          if(!ap.readReady || ap.overRange || ap.horizontalPullDragging || !validLab22Record(rec)){
+            showToast(ap.bagOnDesk ? '请先完成水平核零和稳定拉动' : '请先挂好文具袋，等待示数稳定');
+            return null;
+          }
+          return rec;
         }
         case 23:{
           if(!(ap.leftApplied && ap.rightApplied)){ showToast('请先完成两侧施力'); return null; }
@@ -2878,7 +2878,10 @@ body #app .toolbar button:disabled{
       const rec = buildRecord();
       if(!rec) return;
       state.records.push(rec);
-      if(state.records.length > 40) state.records.shift();
+      if(state.records.length>40){
+        const firstFree=state.records.findIndex(r=>r.mode==='free');
+        state.records.splice(Math.max(0,firstFree),1);
+      }
       if(LAB_ID === 22) afterLab22Record(rec);
       renderRecords();
       scheduleChart();
@@ -2965,12 +2968,13 @@ body #app .toolbar button:disabled{
           break;
         }
         case 22:{
-          const relevant = state.freeMode ? rs : getLab22GuidedRecords();
-          const kinds = new Set(relevant.map(r=>r.kind || r.c1));
-          ok = state.freeMode ? relevant.length >= 2 : (kinds.has('F1') && kinds.has('F2'));
-          msg = ok
-            ? '结论：使用弹簧测力计前应先观察量程和分度值、调零；测量时拉力方向要沿弹簧轴线，且应在示数稳定后读数，不能超过量程。'
-            : '请先完成 F1、F2 两组测量（自由模式下至少保留 2 条记录）再分析。';
+          const rows=rs.filter(validLab22Record);
+          const f1=rows.findLast(r=>r.kind==='F1');
+          const f2=rows.findLast(r=>r.kind==='F2');
+          ok=!!(f1 && f2);
+          msg=ok
+            ? '静悬时 F₁ 为 '+f1.c3+' N，水平拉动时 F₂ 为 '+f2.c3+' N。先看量程和分度值，空载调零，换向后复核。沿弹簧轴线施力，示数稳定后读数，不能超过 5 N。'
+            : '还需记录'+(!f1 && !f2 ? '静悬 F₁ 和平拉 F₂' : f1 ? '平拉 F₂' : '静悬 F₁')+'，两种测量不能相互替代。';
           break;
         }
         case 23:{
@@ -3031,6 +3035,7 @@ body #app .toolbar button:disabled{
       state.analysisOk = ok;
       analysisText.textContent = msg;
       analysisText.classList.toggle('ok', ok);
+      if(LAB_ID===22 && ok) setDataCollapsed(false);
       if(showToastMsg) showToast(ok ? '分析完成：结论成立' : '分析未通过，请补充实验记录');
       if(!state.autoPlaying) tryPassStep(false);
       return ok;
@@ -3093,7 +3098,7 @@ body #app .toolbar button:disabled{
           if(step===1) return ap.zeroed;
           if(step===2) return !!(ap.feelDone[1] && ap.feelDone[3] && ap.feelDone[5]);
           if(step===3){
-            const kinds = new Set(getLab22GuidedRecords().map(r=>r.kind || r.c1));
+            const kinds = new Set(state.records.filter(validLab22Record).map(r=>r.kind));
             return kinds.has('F1') && kinds.has('F2');
           }
           if(step===4) return state.analysisOk;
@@ -3238,7 +3243,7 @@ body #app .toolbar button:disabled{
         case 22:
           pillA.textContent = '量程:0~5N';
           pillB.textContent = '分度:0.1N';
-          pillC.textContent = `示数:${(ap.displayN || 0).toFixed(2)}N`;
+          pillC.textContent = ap.overRange ? '超量程' : '示数 '+ap.displayN.toFixed(1)+' N';
           pillD.textContent = `进度:1N${ap.feelDone[1]?'✓':'○'} 3N${ap.feelDone[3]?'✓':'○'} 5N${ap.feelDone[5]?'✓':'○'}`;
           break;
         case 23:
@@ -4008,110 +4013,64 @@ body #app .toolbar button:disabled{
       ctx.fillText(`本次读数：${(ap.lastF || 0).toFixed(2)}N（需保持匀速）`, W*0.08, H-80);
     }
 
-    function getLab22GuidedRecords(){
-      return state.records.filter(r => r.mode !== 'free');
-    }
-
-    function getLab22F2StableHandleX(ap=state.apparatus){
-      if(LAB_ID !== 22) return 0;
-      const g = getLab22Layout();
-      const bagShift = (ap.bagX || g.deskBagX) - g.deskBagX;
-      const stableExtension = g.pullStableForce / g.forcePerPx;
-      return clamp(
-        g.pullRestX + bagShift + stableExtension,
-        g.pullRestX + (g.compact ? 18 : 20),
-        g.pullMaxX - (g.compact ? 4 : 12)
-      );
-    }
-
+    // Both orientations use the same 50 divisions. Displacements are stored in
+    // units of spring extension per newton, so resizing only changes the drawing.
+    const lab22SettleMs = 260;
+    const lab22MoveGap = 140;
     function getLab22Layout(){
       const ap = state.apparatus;
-      const rect = scene.getBoundingClientRect();
-      const W = rect.width;
-      const H = rect.height;
-      const compact = W <= 760;
-      const meterX = W * (compact ? 0.082 : 0.10);
-      const meterY = compact ? Math.max(12, H - 346) : H - 386;
-      const meterW = compact ? 58 : 66;
-      const meterH = compact ? 158 : 178;
-      const scaleTop = meterY + (compact ? 38 : 42);
-      const scaleBottom = meterY + meterH - (compact ? 30 : 34);
-      const hookX = meterX + meterW * 0.5;
-      const hookRestY = meterY + meterH + (compact ? 8 : 10);
-      const zeroTrackX = meterX + meterW + (compact ? 18 : 28);
-      const zeroTrackY = meterY + (compact ? 40 : 44);
-      const zeroTrackH = meterH - (compact ? 78 : 86);
-      const zeroTrackW = 12;
-      const zeroKnobX = zeroTrackX + zeroTrackW * 0.5;
-      const zeroKnobY = zeroTrackY + clamp(ap.zeroOffset || 0, 0, 1) * zeroTrackH;
-      const hookPxPerN = compact ? 13 : 15;
-      const hookDragY = hookRestY + (ap.hookPullN || 0) * hookPxPerN;
-      const zeroHitRadius = compact ? 22 : 16;
-      const hookHitRadius = compact ? 22 : 18;
-      const handleHitRadius = compact ? 22 : 28;
-      const minTouchSize = compact ? 44 : 36;
-      const bagW = compact ? 34 : 38;
-      const bagH = compact ? 50 : 56;
-      const bagHomeX = W * (compact ? 0.72 : 0.08);
-      const bagHomeY = H - (compact ? 98 : 190);
-      const hookBagX = hookX - bagW * 0.5;
-      const hookBagY = hookRestY + 8;
-      const deskX = W * (compact ? 0.06 : 0.38);
-      const deskY = H - 154;
-      const deskW = Math.round(W * (compact ? 0.88 : 0.40));
-      const deskH = 20;
-      const deskBagW = compact ? clamp(W * 0.16, 44, 58) : 64;
-      const deskBagH = compact ? 28 : 34;
-      const deskBagX = deskX + (compact ? 0 : 22);
+      const {width:W,height:H} = scene.getBoundingClientRect();
+      const compact = W < 530;
+      const meterW = compact ? 68 : 86;
+      const hookX = Math.round(compact ? W * .17 : W * .29);
+      const meterX = hookX - Math.round(meterW*.28);
+      const meterY = 28;
+      const hookPxPerN = clamp(Math.floor((H - 132) / 10), 17, 38);
+      const scaleTop = meterY + 36;
+      const scaleBottom = scaleTop + 5 * hookPxPerN;
+      const meterH = scaleBottom + 18 - meterY;
+      const hookRestY = meterY + meterH + 26;
+      const hookDragY = hookRestY + ap.hookPullN * hookPxPerN;
+      const zeroKnobX = meterX + meterW + (compact ? 24 : 47);
+      const zeroTrackH = Math.round(Math.min(126, hookPxPerN * 4.2));
+      const zeroTrackY = Math.round((scaleTop + scaleBottom - zeroTrackH) / 2);
+      const zeroKnobY = zeroTrackY + ap.zeroOffset * zeroTrackH;
+      const scaleInfoW = Math.min(290, W - zeroKnobX - (compact ? 37 : 68));
+      const scaleInfoX = compact ? W - scaleInfoW - 8 : (W + zeroKnobX - scaleInfoW) / 2;
+      const scaleInfoY = compact ? 16 : 53;
+      const scaleInfoH = Math.min(H - (compact ? 110 : 145), compact ? 206 : 235);
+      const bagW = compact ? 36 : 45;
+      const bagH = Math.min(compact ? 58 : 75, H - hookRestY - ap.bagWeightN * hookPxPerN - 31);
+      const bagHomeX = scaleInfoX + (scaleInfoW - bagW) / 2;
+      const bagHomeY = H - 15 - bagH;
+      const hookBagX = hookX - bagW / 2;
+      const hookBagY = hookDragY + 10;
+      const deskY = Math.round(H * .72);
+      const deskBagW = clamp(W * .18, 46, 102);
+      const deskBagH = clamp(deskBagW * .66, 44, 69);
+      const px = Math.min(50, Math.floor((W - deskBagW - 105) / 10));
+      const deskBagX = Math.round((W - (deskBagW + 78 + 10*px)) / 2);
       const deskBagY = deskY - deskBagH;
-      const deskBagRingX = deskBagX + deskBagW + 4;
-      const deskBagRingY = deskBagY + deskBagH * 0.5;
-      const hHookX = deskBagRingX + 12;
-      const hHookY = deskBagRingY;
-      const hGaugeW = compact ? clamp(W * 0.42, 120, 154) : 174;
-      const hGaugeX = compact ? hHookX + 12 : deskX + deskW - hGaugeW - 34;
-      const hGaugeY = deskY - (compact ? 64 : 68);
-      const hGaugeH = compact ? 54 : 58;
-      const pullRestX = hGaugeX + hGaugeW + (compact ? 12 : 18);
-      const pullMaxX = compact ? Math.max(pullRestX + 24, W - handleHitRadius) : pullRestX + 156;
-      const pullStableForce = compact ? 1.98 : 2.02;
-      const availablePull = Math.max(1, pullMaxX - pullRestX);
-      const stableExtension = compact ? Math.min(38, Math.max(18, availablePull - 4)) : pullStableForce / 0.040;
-      const forcePerPx = compact ? pullStableForce / stableExtension : 0.040;
-      const pullForceMax = availablePull * forcePerPx;
-      const pullStableX = pullRestX + stableExtension;
-      const deskZone = {
-        x:Math.max(0, deskX - 12),
-        y:deskY - deskBagH - 42,
-        w:Math.min(W - Math.max(0, deskX - 12), deskW + 32),
-        h:deskBagH + 92
-      };
-      const inspectRect = { x: meterX, y: meterY, w: meterW, h: meterH };
-      const scaleInfoX = compact ? meterX + meterW + 10 : meterX - 4;
-      const scaleInfoY = compact ? Math.max(8, meterY - 44) : meterY - 44;
-      const scaleInfoW = compact ? 132 : 184;
-      const scaleInfoH = 30;
-      const zeroLabelX = zeroTrackX - 10;
-      const zeroLabelY = zeroTrackY + zeroTrackH + 12;
-      const forceChipX = compact ? scaleInfoX : zeroTrackX + 20;
-      const forceChipY = compact ? meterY + 54 : meterY + 24;
-      if(!ap.bagX && !ap.bagY){
-        ap.bagX = bagHomeX;
-        ap.bagY = bagHomeY;
-      }
-      if(!ap.horizontalPullX) ap.horizontalPullX = pullRestX;
+      const deskBagRingX = deskBagX + deskBagW + 7;
+      const hHookY = deskBagY + deskBagH / 2;
+      const hGaugeX = deskBagRingX + 20;
+      const hGaugeW = 5 * px + 34;
+      const hGaugeH = deskBagH - 4;
+      const hGaugeY = hHookY - hGaugeH / 2;
+      const pullRestX = hGaugeX + hGaugeW + 17;
+      const pullMaxX = pullRestX + 5 * px;
+      const horizontalPullX = pullRestX + ap.pullShift * px;
+      const inspectRect = ap.bagOnDesk
+        ? {x:hGaugeX + ap.pullShift * px, y:hGaugeY, w:hGaugeW, h:hGaugeH}
+        : {x:meterX, y:meterY, w:meterW, h:meterH};
+      const returnRect = {x:W/2-64, y:H-51, w:128, h:44};
       return {
-        W, H, compact,
-        meterX, meterY, meterW, meterH, scaleTop, scaleBottom,
-        hookX, hookRestY, hookDragY, hookPxPerN,
-        zeroHitRadius, hookHitRadius, handleHitRadius, minTouchSize,
-        zeroTrackX, zeroTrackY, zeroTrackH, zeroTrackW, zeroKnobX, zeroKnobY,
-        scaleInfoX, scaleInfoY, scaleInfoW, scaleInfoH, zeroLabelX, zeroLabelY, forceChipX, forceChipY,
-        bagW, bagH, bagHomeX, bagHomeY, hookBagX, hookBagY,
-        deskX, deskY, deskW, deskH, deskBagX, deskBagY, deskBagW, deskBagH, deskBagRingX, deskBagRingY, deskZone,
-        hGaugeX, hGaugeY, hGaugeW, hGaugeH, hHookX, hHookY,
-        pullRestX, pullMaxX, pullStableX, pullStableForce, pullForceMax, forcePerPx,
-        inspectRect
+        W,H,compact,meterX,meterY,meterW,meterH,scaleTop,scaleBottom,hookX,hookRestY,hookDragY,hookPxPerN,
+        zeroHitRadius:22, hookHitRadius:22, handleHitRadius:22, minTouchSize:44,
+        zeroTrackY,zeroTrackH,zeroKnobX,zeroKnobY,scaleInfoX,scaleInfoY,scaleInfoW,scaleInfoH,
+        bagW,bagH,bagHomeX,bagHomeY,hookBagX,hookBagY,deskY,deskBagW,deskBagH,deskBagX,deskBagY,
+        deskBagRingX,hHookY,hGaugeX,hGaugeY,hGaugeW,hGaugeH,pullRestX,pullMaxX,horizontalPullX,
+        forcePerPx:1/px,inspectRect,returnRect
       };
     }
 
@@ -4139,12 +4098,11 @@ body #app .toolbar button:disabled{
       if(first && !state.autoPlaying) tryPassStep(false);
     }
 
-    function getLab22BagRect(){
+    function getLab22BagRect(g=getLab22Layout()){
       const ap = state.apparatus;
-      const g = getLab22Layout();
-      if(ap.bagOnHook) return { x:g.hookBagX, y:g.hookBagY, w:g.bagW, h:g.bagH };
-      if(ap.bagOnDesk) return { x:ap.bagX || g.deskBagX, y:ap.bagY || g.deskBagY, w:g.deskBagW, h:g.deskBagH };
-      return { x:ap.bagX || g.bagHomeX, y:ap.bagY || g.bagHomeY, w:g.bagW, h:g.bagH };
+      if(ap.bagOnHook) return {x:g.hookBagX, y:g.hookBagY, w:g.bagW, h:g.bagH};
+      if(ap.bagOnDesk) return {x:g.deskBagX+ap.bagShift/g.forcePerPx, y:g.deskBagY, w:g.deskBagW, h:g.deskBagH};
+      return {x:ap.bagDragging ? ap.bagX : g.bagHomeX, y:ap.bagDragging ? ap.bagY : g.bagHomeY, w:g.bagW, h:g.bagH};
     }
 
     function expandLab22TouchRect(rect, minSize){
@@ -4153,472 +4111,441 @@ body #app .toolbar button:disabled{
       return { x:rect.x - dx, y:rect.y - dy, w:rect.w + dx * 2, h:rect.h + dy * 2 };
     }
 
-    function getLab22HandleRect(){
-      const g = getLab22Layout();
-      const ap = state.apparatus;
-      const handleX = (ap.horizontalPullX || g.pullRestX);
-      return {
-        x:handleX - g.handleHitRadius,
-        y:g.hHookY - g.handleHitRadius,
-        w:g.handleHitRadius * 2,
-        h:g.handleHitRadius * 2
-      };
-    }
-
-    function getLab22HorizontalForce(ap=state.apparatus){
-      const g = getLab22Layout();
-      const ratio = clamp(((ap.horizontalPullX || g.pullRestX) - g.pullRestX) / Math.max(1, g.pullMaxX - g.pullRestX), 0, 1);
-      return round(ratio * (g.pullForceMax || 3), 2);
-    }
-
-    function resetLab22BagHome(){
-      if(LAB_ID !== 22) return;
-      const ap = state.apparatus;
-      const g = getLab22Layout();
-      ap.bagDragging = false;
-      ap.bagOnHook = false;
-      ap.bagOnDesk = false;
-      ap.bagX = g.bagHomeX;
-      ap.bagY = g.bagHomeY;
-      ap.bagVelX = 0;
-      ap.bagMoving = false;
-      ap.f2Force = 0;
-      ap.f2NetForce = 0;
-      ap.f2Hint = 'idle';
+    function clearLab22Sample(ap){
       ap.readReady = false;
       ap.stableMs = 0;
       ap.lastMeasureKind = '';
+      ap.sampleMode = '';
       ap.lastN = 0;
       ap.horizontalLocked = false;
-      ap.horizontalPullX = g.pullRestX;
-      ap.horizontalTargetN = 0;
-      ap.horizontalDisplayN = 0;
+      ap.samples = [];
     }
 
-    function updateLab22ZeroState(announce=false){
-      if(LAB_ID !== 22) return;
+    function setLab22Scene(desk){
       const ap = state.apparatus;
-      const centered = Math.abs((ap.zeroOffset || 0) - 0.5) <= 0.03;
-      const becameZeroed = centered && !ap.zeroed;
-      if(centered) ap.zeroOffset = 0.5;
-      ap.zeroed = centered;
-      if(becameZeroed){
-        if(!state.freeMode && state.currentTask === 1 && lab22Pointer.mode === 'zero'){
-          const pointerId = lab22Pointer.id;
-          lab22Pointer.id = null;
-          lab22Pointer.mode = '';
-          if(pointerId !== null && scene.hasPointerCapture(pointerId)){
-            try{
-              scene.releasePointerCapture(pointerId);
-            }catch(error){
-              console.warn('实验22调零完成后释放指针捕获失败', error);
-            }
-          }
-        }
-        setStatus('测力计已调零');
-        if(announce) showToast('已对准0N');
-        updatePills();
-        if(!state.autoPlaying) tryPassStep(false);
-      }else if(announce){
-        updatePills();
-      }
-    }
-
-    function updateLab22ZeroBySceneY(sceneY, snap=false){
-      if(LAB_ID !== 22) return;
-      const ap = state.apparatus;
-      const g = getLab22Layout();
-      let t = clamp((sceneY - g.zeroTrackY) / Math.max(1, g.zeroTrackH), 0, 1);
-      if(snap && Math.abs(t - 0.5) <= 0.08) t = 0.5;
-      ap.zeroOffset = t;
-      updateLab22ZeroState(snap);
-    }
-
-    function placeLab22BagOnDesk(announce=true){
-      if(LAB_ID !== 22) return;
-      const ap = state.apparatus;
-      const g = getLab22Layout();
-      ap.bagDragging = false;
-      ap.bagOnHook = false;
-      ap.bagOnDesk = true;
-      ap.bagX = g.deskBagX;
-      ap.bagY = g.deskBagY;
-      ap.bagVelX = 0;
-      ap.bagMoving = false;
-      ap.f2Force = 0;
-      ap.f2NetForce = 0;
-      ap.f2Hint = 'idle';
-      ap.horizontalLocked = false;
-      ap.horizontalPullX = g.pullRestX;
-      ap.readReady = false;
-      ap.stableMs = 0;
-      ap.lastMeasureKind = '';
-      ap.lastN = 0;
-      ap.horizontalTargetN = 0;
-      ap.horizontalDisplayN = 0;
-      setStatus('已切换为水平拉动测量');
+      clearLab22Sample(ap);
+      ap.bagDragging = ap.bagOnHook = ap.bagMoving = false;
+      ap.bagOnDesk = desk;
+      ap.horizontalZero = false;
+      ap.bagShift = ap.pullShift = ap.hookPullN = 0;
+      ap.horizontalPullDragging = false;
+      ap.horizontalDisplayN = ap.verticalDisplayN = ap.displayN = 0;
+      ap.retry = false;
+      setStatus(desk ? '水平空载，点表盘核零' : '已卸载，可重新挂袋');
       updatePills();
-      if(announce) showToast('已切换到水平拉动场景');
     }
 
-    function hangLab22Bag(announce=true){
-      if(LAB_ID !== 22) return false;
+    function updateLab22ZeroBySceneY(sceneY, release){
       const ap = state.apparatus;
-      if(!ap.zeroed){
-        if(announce){
-          warnCurrentStep('请先调零，再挂文具袋');
-          setStatus('未调零，无法挂文具袋');
-          showToast('请先把空载示数调到0N');
-        }
-        resetLab22BagHome();
-        return false;
-      }
+      if(ap.bagOnHook || ap.bagOnDesk || ap.hookDragging || ap.bagDragging) return;
       const g = getLab22Layout();
-      ap.bagDragging = false;
-      ap.bagOnHook = true;
-      ap.bagOnDesk = false;
-      ap.bagX = g.hookBagX;
-      ap.bagY = g.hookBagY;
-      ap.readReady = false;
-      ap.stableMs = 0;
-      ap.lastMeasureKind = 'F1';
-      setStatus('文具袋已挂好，等待 F1 示数稳定');
+      const offset = clamp((sceneY - g.zeroTrackY) / g.zeroTrackH, 0, 1);
+      ap.zeroOffset = Math.abs(offset - .5) <= .065 ? .5 : offset;
+      ap.zeroed = release && ap.zeroOffset === .5;
+      ap.displayN = ap.verticalDisplayN = getLab22ZeroBias(ap);
+      if(!release) return;
+      setStatus(ap.zeroed ? '空载已调零' : '请把滑钮对准中线');
       updatePills();
-      if(announce) showToast('已挂好文具袋，等待 F1 示数稳定');
+      if(ap.zeroed && !state.autoPlaying) tryPassStep(false);
+    }
+
+    function startLab22Hook(){
+      const ap = state.apparatus;
+      if(!ap.zeroed || ap.bagOnHook || ap.bagOnDesk || ap.hookPullN) return false;
+      ap.hookDragging = true;
+      ap.overRange = false;
+      setStatus('沿轴向下拉动挂钩');
+      clearLab22Sample(ap);
       return true;
     }
 
-    function commitLab22FeelTarget(force, announce=true){
-      if(LAB_ID !== 22) return false;
+    function moveLab22Hook(raw){
+      const ap = state.apparatus;
+      if(!ap.hookDragging || ap.overRange) return;
+      // Test the unsnapped displacement, including excursions before release.
+      ap.overRange = !Number.isFinite(raw) || raw > 5 + 1e-6;
+      const next = getLab22NextFeelTarget();
+      const snap = !ap.overRange && next !== null && Math.abs(next - raw) <= .1 + 1e-6;
+      ap.hookPullN = ap.overRange ? 5 : snap ? next : clamp(raw,0,5);
+      ap.displayN = ap.verticalDisplayN = ap.hookPullN;
+      if(ap.overRange) setStatus('超量程，请立即松手');
+    }
+
+    function endLab22Hook(cancel){
       const ap = state.apparatus;
       const next = getLab22NextFeelTarget();
-      if(next !== null && Math.abs(force - next) <= 0.18){
+      const met = ap.hookDragging && ap.zeroed && !cancel && !ap.overRange && ap.hookPullN === next;
+      ap.hookDragging = false;
+      if(met){
         ap.feelDone[next] = true;
-        setStatus(`已感受 ${next}N 的力`);
-        if(announce) showToast(`已感受 ${next}N 的力`);
-        updatePills();
+        setStatus('已感受 ' + next + ' N');
         if(!state.autoPlaying) tryPassStep(false);
-        return true;
+      }else if(ap.overRange){
+        setStatus('超量程，本次无效');
+      }else if(!cancel && next !== null){
+        setStatus('请再拉到 ' + next + ' N');
       }
-      if(announce && next !== null){
-        showToast(`请继续把挂钩拉到 ${next}N 附近`);
+      ap.overRange = false;
+      updatePills();
+      return met;
+    }
+
+    function moveLab22Bag(x,y){
+      const ap = state.apparatus, g = getLab22Layout();
+      if(!ap.bagDragging){
+        clearLab22Sample(ap);
+        ap.bagDragging = true;
+        ap.bagOnHook = false;
       }
-      return false;
+      ap.bagX = clamp(x,2,g.W-g.bagW-2);
+      ap.bagY = clamp(y,8,g.H-g.bagH-3);
+    }
+
+    function dropLab22Bag(cancel){
+      const ap = state.apparatus, g = getLab22Layout();
+      const dx = ap.bagX + g.bagW/2 - g.hookX;
+      const dy = ap.bagY - 10 - g.hookDragY;
+      const caught = !cancel && ap.zeroed && Math.abs(dx) < 31 && dy > -g.bagH && dy < 30;
+      ap.bagDragging = false;
+      ap.bagOnHook = caught;
+      setStatus(caught ? '静候 F₁ 示数稳定' : '已卸载，拖袋环到挂钩');
+      return caught;
+    }
+
+    function checkLab22HorizontalZero(){
+      const ap = state.apparatus;
+      if(!ap.bagOnDesk || ap.horizontalPullDragging || ap.horizontalZero) return;
+      ap.horizontalZero = ap.zeroed && ap.horizontalDisplayN === 0 && getLab22ZeroBias(ap) === 0;
+      setStatus(ap.horizontalZero ? '已核零，向右慢拉圆环' : '请先空载调零');
+    }
+
+    function beginLab22Pull(){
+      const ap = state.apparatus;
+      if(!ap.bagOnDesk || !ap.zeroed || !ap.horizontalZero) return false;
+      clearLab22Sample(ap);
+      ap.horizontalPullDragging = true;
+      ap.overRange = ap.hitEnd = ap.retry = false;
+      ap.lastMove = ap.timeMs;
+      setStatus('平稳向右拉，变绿时松手');
+      return true;
+    }
+
+    function stopLab22Motion(ap){
+      ap.samples = [];
+      ap.stableMs = 0;
+      ap.bagMoving = false;
+    }
+
+    function moveLab22Pull(input){
+      const ap = state.apparatus;
+      if(!ap.horizontalPullDragging || ap.hitEnd || ap.overRange) return;
+      const x = Math.max(0,input);
+      if(x === ap.pullShift) return;
+      const dt = ap.timeMs - ap.lastMove;
+      const delta = x - ap.pullShift;
+      ap.lastMove = ap.timeMs;
+      const previous = ap.bagShift;
+      // Slow horizontal pulls: static friction first, then sliding friction
+      // and velocity-dependent drag. Solve F = x − y, τ y′ = F − μG for
+      // linear handle motion between events, with x,y in N-equivalent travel.
+      const sliding = .75 * ap.bagWeightN;
+      const threshold = ap.bagMoving ? sliding : .95 * ap.bagWeightN;
+      const force = x - previous;
+      ap.overRange = !Number.isFinite(force) || force > 5 + 1e-6;
+      ap.hitEnd = x >= 5 - 1e-6;
+      // On the return stroke the unloaded hook stops at the bag's eyelet.
+      ap.pullShift = clamp(x,previous,5);
+      if(ap.overRange || ap.hitEnd || delta < 0 || force <= threshold){
+        stopLab22Motion(ap);
+      }else{
+        const t = clamp(dt,1,lab22MoveGap);
+        const response = 100;
+        const steady = sliding + delta * response/t;
+        const extension = steady + (ap.horizontalDisplayN - steady) * Math.exp(-t/response);
+        ap.bagShift = Math.max(previous,x-Math.max(sliding,extension));
+        if(dt > lab22MoveGap || delta > .7) stopLab22Motion(ap);
+        ap.bagMoving = ap.bagShift > previous;
+      }
+      ap.horizontalDisplayN = ap.displayN = clamp(ap.pullShift - ap.bagShift,0,5);
+      if(!ap.bagMoving) return;
+      const points = ap.samples;
+      points.push({at:ap.timeMs, force:ap.displayN});
+      while(points.some(p=>Math.abs(p.force - ap.displayN) > .1 + 1e-6)) points.shift();
+      while(points.length > 1 && points[1].at <= ap.timeMs-lab22SettleMs) points.shift();
+      ap.stableMs = ap.timeMs-points[0].at;
+    }
+
+    function endLab22Pull(cancel){
+      const ap = state.apparatus;
+      const valid = !cancel && ap.horizontalPullDragging && ap.horizontalZero && ap.zeroed &&
+        !ap.overRange && !ap.hitEnd && ap.bagMoving && ap.timeMs-ap.lastMove <= lab22MoveGap &&
+        ap.stableMs >= lab22SettleMs && ap.horizontalDisplayN > 0 && ap.horizontalDisplayN <= 5;
+      if(valid){
+        ap.horizontalLocked = ap.readReady = true;
+        ap.lastMeasureKind = 'F2';
+        ap.sampleMode = lab22Mode();
+        ap.lastN = ap.horizontalDisplayN;
+        setStatus('已保留稳拉示数，可记录');
+      }else{
+        clearLab22Sample(ap);
+        ap.retry = true;
+        setStatus(cancel ? '已取消，请重新拉动' : ap.hitEnd ? '拉到头了，请慢拉' : '未稳定，向右慢拉至变绿');
+      }
+      ap.bagMoving = ap.horizontalPullDragging = ap.hitEnd = ap.overRange = false;
+      ap.bagShift = ap.pullShift = ap.horizontalDisplayN = ap.displayN = 0;
+      return valid;
+    }
+
+    function lab22Mode(){
+      return state.freeMode ? 'free' : state.autoPlaying ? 'demo' : 'guided';
+    }
+
+    function validLab22Record(rec){
+      return rec.mode === lab22Mode() && rec.zeroChecked && rec.stableMs >= lab22SettleMs &&
+        Number.isFinite(rec.y) && rec.y > 0 && rec.y <= 5 && rec.c3 === rec.y.toFixed(1) &&
+        ((rec.kind === 'F1' && rec.direction === 'vertical') || (rec.kind === 'F2' && rec.direction === 'horizontal'));
     }
 
     function afterLab22Record(rec){
-      if(LAB_ID !== 22) return;
       const ap = state.apparatus;
-      ap.readReady = false;
-      ap.stableMs = 0;
+      state.analysisOk = false;
+      analysisText.classList.remove('ok');
+      analysisText.textContent = '已更新记录，集齐 F₁ 和 F₂ 后再分析。';
       if(rec.kind === 'F1'){
-        placeLab22BagOnDesk(false);
-        ap.lastMeasureKind = '';
-        setStatus('F1 已记录，请继续测量 F2');
-        if(!state.autoPlaying) showToast('已记录 F1，请沿水平方向拉动文具袋测 F2');
-      }else if(rec.kind === 'F2'){
-        ap.horizontalLocked = false;
-        ap.horizontalPullX = getLab22Layout().pullRestX;
-        ap.bagVelX = 0;
-        ap.bagMoving = false;
-        ap.f2Force = 0;
-        ap.f2NetForce = 0;
-        ap.f2Hint = 'idle';
-        ap.lastMeasureKind = '';
-        setStatus('F2 已记录');
-        if(!state.autoPlaying) showToast('已记录 F2');
+        setLab22Scene(true);
+      }else{
+        clearLab22Sample(ap);
+        setStatus('F₂ 已记录');
       }
       updatePills();
-    }
-
-    function drawLab22Bag(ctx, x, y, w, h){
-      if(w > h * 1.35){
-        ctx.fillStyle = '#35547c';
-        ctx.beginPath();
-        ctx.roundRect(x, y + 4, w, h - 4, 10);
-        ctx.fill();
-        ctx.strokeStyle = '#dfeaff';
-        ctx.lineWidth = 1.8;
-        ctx.stroke();
-        ctx.fillStyle = '#5479a9';
-        ctx.fillRect(x + 8, y + 10, w - 16, h - 16);
-        ctx.fillStyle = '#cfe5ff';
-        ctx.fillRect(x + 12, y + h * 0.38, w - 28, 6);
-        ctx.strokeStyle = '#dfeaff';
-        ctx.lineWidth = 2;
-        ctx.beginPath();
-        ctx.arc(x + w + 4, y + h * 0.5, 8, Math.PI * 0.38, Math.PI * 1.62);
-        ctx.stroke();
-        return;
-      }
-      ctx.fillStyle = '#29405f';
-      ctx.beginPath();
-      ctx.roundRect(x, y + 6, w, h - 6, 10);
-      ctx.fill();
-      ctx.fillStyle = '#3e5c86';
-      ctx.fillRect(x + 6, y + 14, w - 12, h - 18);
-      ctx.fillStyle = '#9bc6ff';
-      ctx.fillRect(x + w * 0.2, y + h * 0.42, w * 0.6, 8);
-      ctx.strokeStyle = '#dfeaff';
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      ctx.arc(x + w * 0.5, y + 8, w * 0.18, Math.PI, 0);
-      ctx.stroke();
     }
 
     let classroom22Layout = null;
     function draw22(ctx){
       const ap = state.apparatus;
       const g = getLab22Layout();
+      const {W,H,compact,hookX,hookDragY,meterX,meterY,meterW,meterH,scaleTop,scaleBottom,zeroKnobX}=g;
       classroom22Layout = {g,width:scene.clientWidth,height:scene.clientHeight,task:state.currentTask,free:state.freeMode};
-      const verticalDisplay = ap.verticalDisplayN ?? ap.displayN ?? 0;
-      const horizontalDisplay = ap.horizontalDisplayN ?? ((ap.bagOnDesk || ap.horizontalPullDragging || ap.horizontalLocked) ? (ap.displayN || 0) : 0);
-      const pointerRatio = clamp(verticalDisplay / 5, 0, 1);
-      const pointerY = g.scaleTop + (g.scaleBottom - g.scaleTop) * pointerRatio;
-      const f2Scene = ap.bagOnDesk || ap.horizontalPullDragging || ap.horizontalLocked;
-      const showVerticalMeter = !g.compact || !f2Scene;
-      const showDesk = !g.compact || f2Scene || (!ap.bagOnHook && (state.currentTask >= 3 || state.freeMode));
-
-      if(showDesk){
-        ctx.fillStyle = '#c79a62';
-        ctx.fillRect(g.deskX, g.deskY, g.deskW, g.deskH);
-        ctx.fillStyle = '#8a6134';
-        ctx.fillRect(g.deskX + 4, g.deskY + g.deskH, g.deskW - 8, 8);
+      const desk = ap.bagOnDesk;
+      const light = document.documentElement.dataset.theme === 'light';
+      const ink = light ? '#163149' : '#e4f3ff';
+      const muted = light ? '#48657b' : '#abc4d6';
+      const mint = '#67efc3', gold = '#ffca62', red = '#ff887b';
+      const warm = light ? '#97530d' : gold;
+      const lit = ap.overRange || ap.hitEnd ? red : ap.readReady || ap.stableMs>=lab22SettleMs ? mint : gold;
+      const live = ap.displayN;
+      const mark = Math.round(live * 10);
+      const center = clamp(mark,5,45);
+      const next = getLab22NextFeelTarget();
+      const trial = ap.zeroed && !ap.bagOnHook && !ap.bagDragging && next && !desk;
+      function fill(x,y,w,h,r,color,border){
+        ctx.beginPath(); ctx.roundRect(x,y,w,h,r);
+        ctx.fillStyle=color; ctx.fill();
+        if(border){ ctx.strokeStyle=border; ctx.lineWidth=1; ctx.stroke(); }
       }
-
-      if(showVerticalMeter){
-        ctx.fillStyle = '#dcecff';
-        ctx.fillRect(g.meterX, g.meterY, g.meterW, g.meterH);
-        ctx.strokeStyle = '#6eb4ff';
-        ctx.lineWidth = 3;
-        ctx.strokeRect(g.meterX, g.meterY, g.meterW, g.meterH);
-
-      const readoutX = g.meterX + 8;
-      const readoutY = g.meterY + 12;
-      const readoutW = g.meterW - 16;
-      const readoutH = 26;
-      ctx.fillStyle = '#0b1621';
-      ctx.fillRect(readoutX, readoutY, readoutW, readoutH);
-      ctx.fillStyle = '#7fd1ff';
-      ctx.font = `bold ${g.compact ? 14 : 16}px Courier New`;
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText(verticalDisplay.toFixed(2), readoutX + readoutW * 0.5, readoutY + readoutH * 0.5 + 1);
-      ctx.textAlign = 'start';
-      ctx.textBaseline = 'alphabetic';
-
-      ctx.strokeStyle = '#b8d7fa';
-      ctx.lineWidth = 1.2;
-      for(let i=0;i<=50;i++){
-        const yy = g.scaleTop + (g.scaleBottom - g.scaleTop) * (i / 50);
-        const long = i % 10 === 0 ? 18 : (i % 5 === 0 ? 12 : 7);
-        ctx.beginPath();
-        ctx.moveTo(g.meterX + 12, yy);
-        ctx.lineTo(g.meterX + 12 + long, yy);
-        ctx.stroke();
-        if(i % 10 === 0){
-          ctx.fillStyle = '#dfeaff';
-          ctx.font = '12px -apple-system,Segoe UI';
-          ctx.fillText(String(i / 10), g.meterX + g.meterW - 20, yy + 4);
+      function line(x,y,u,v,color,width=1){
+        ctx.beginPath(); ctx.moveTo(x,y); ctx.lineTo(u,v);
+        ctx.strokeStyle=color; ctx.lineWidth=width; ctx.stroke();
+      }
+      function ring(x,y,r,color,width=2){
+        ctx.strokeStyle=color; ctx.lineWidth=width;
+        ctx.beginPath(); ctx.arc(x,y,r,0,2*Math.PI); ctx.stroke();
+      }
+      function label(text,x,y,color,size=13,weight=600,align='center'){
+        ctx.font=weight+' '+size+'px -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif';
+        ctx.textBaseline='middle'; ctx.textAlign=align; ctx.fillStyle=color; ctx.fillText(text,x,y);
+      }
+      function grad(x,y,w,h,...colors){
+        const paint=ctx.createLinearGradient(x,y,x+w,y+h);
+        colors.forEach((c,i)=>paint.addColorStop(i/(colors.length-1),c));
+        return paint;
+      }
+      function steel(x,y,w,h){
+        return grad(x,y,w,h,'#5d7e94','#e8f3f9','#9cbbcd','#638099','#b6cfdd');
+      }
+      function coil(x,y,span,r,horizontal){
+        ctx.save(); ctx.translate(x,y); if(horizontal) ctx.rotate(Math.PI/2);
+        line(-r,0,r,0,'#abc9de',3);
+        const loops = horizontal && compact ? 5 : 8;
+        for(let i=0;i<loops;i++){
+          const pitch=span/loops;
+          line(-r,i*pitch,r,(i+.5)*pitch,'#577384',1.2);
+          line(r,(i+.5)*pitch,-r,(i+1)*pitch,'#c0dce9',Math.min(2,pitch*.42));
+        }
+        ctx.restore();
+      }
+      function ticks(from,to,fn){
+        for(let n=from;n<=to;n++) fn(n,n%10===0 ? 1 : n%5===0 ? .72 : .44);
+      }
+      function drawBag(b){
+        const {x,y,w,h}=b;
+        ctx.save(); ctx.translate(x,y);
+        const rx=desk?w+7:w/2, ry=desk?h/2:-8;
+        ring(rx,ry,7,'#b2c8d8',2.8);
+        fill(desk?w-6:w/2-6,desk?h/2-6:-3,12,12,3,'#28557a');
+        fill(0,0,w,h,9,grad(0,0,w,h,'#5fafd1','#32799f','#1c4c77'),'#91c8e5');
+        ctx.setLineDash([2,3]);
+        fill(4,4,w-8,h-8,6,'#13284033','#a1deef99');
+        ctx.setLineDash([]);
+        const zip=desk?h*.26:h*.32;
+        line(2,zip,w-2,zip,'#102e48',4);
+        line(2,zip-1,w-2,zip-1,'#abc7d3',1);
+        fill(w-13,zip-2,5,11,2,gold,'#725321');
+        fill(w*.27,h*.58,w*.46,8,2,'#c6edf2');
+        line(w*.32,h*.58+4,w*.64,h*.58+4,'#49799a');
+        ctx.restore();
+      }
+      function drawVertical(){
+        const x=hookX, y=scaleTop+live*g.hookPxPerN, end=meterY+meterH;
+        const springEnd=scaleTop+ap.hookPullN*g.hookPxPerN;
+        const edge=meterX+meterW, tickX=x+14;
+        const glow=(!ap.rangeObserved || ap.inspectFlash>0) && !ap.zeroed;
+        line(x,14,x,meterY,'#abc8d9',4);
+        ring(x,14,10,'#a7c4d4',4);
+        ring(x,14,10,'#e6f3ff',1);
+        fill(meterX,meterY,meterW,meterH,10,steel(meterX,0,meterW,0),glow?gold:'#7192a9');
+        fill(x-12,meterY+6,24,meterH-12,6,'#0c2231','#587184');
+        fill(tickX,meterY+6,edge-tickX-5,meterH-12,5,'#eef5f5','#8da5b6');
+        label('N',(tickX+edge-5)/2,meterY+17,'#163349',13,800);
+        ticks(0,50,(i,len)=>{
+          const ypos=scaleTop+(scaleBottom-scaleTop)*i/50;
+          line(tickX+1,ypos,tickX+1+(edge-tickX-23)*len,ypos,'#183547',len===1?1.5:.8);
+          if(len===1) label(String(i/10),edge-13,ypos,'#0e2b3e',12,700);
+        });
+        if(trial){
+          const aim=scaleTop+next*g.hookPxPerN;
+          fill(tickX,aim-7,edge-tickX-4,14,4,'#e4922133','#cb800b');
+        }
+        coil(x,meterY+10,springEnd-meterY-10,8,false);
+        fill(x-2.5,springEnd,5,hookDragY-springEnd-9,2,steel(x-2.5,0,5,0));
+        fill(x-8,end-6,16,9,2,steel(x-8,0,16,0),'#39556e');
+        fill(x-9,y-3,22,6,2,lit,'#66390c');
+        line(x+10,y,tickX+14,y,ap.overRange?'#c93335':'#cc540c',2.3);
+        if(ap.bagOnHook) drawBag(getLab22BagRect(g));
+        ctx.beginPath(); ctx.moveTo(x,hookDragY-12); ctx.lineTo(x,hookDragY-7);
+        ctx.bezierCurveTo(x+15,hookDragY+4,x-10,hookDragY+12,x-9,hookDragY-1);
+        ctx.strokeStyle='#4b6880'; ctx.lineWidth=5; ctx.stroke();
+        ctx.strokeStyle='#d6e8f0'; ctx.lineWidth=2.7; ctx.stroke();
+        if(trial || ap.bagDragging || ap.zeroed && !ap.bagOnHook){
+          ring(x,hookDragY,17,ap.overRange?red:warm,1.6);
+          if(!ap.hookDragging && !ap.hookPullN && !ap.bagDragging){
+            label(trial ? '↓ '+next+' N' : '挂这里',x,hookDragY+33,warm,14,700);
+          }
+        }
+        const track=g.zeroTrackY,mid=track+g.zeroTrackH/2;
+        fill(zeroKnobX-5,track-6,10,g.zeroTrackH+12,5,'#172e40','#7291a9');
+        line(zeroKnobX-17,mid,zeroKnobX+17,mid,light?'#018d6b':mint,2);
+        fill(zeroKnobX-12,g.zeroKnobY-10,24,20,6,
+          grad(0,g.zeroKnobY-10,0,20,'#fff2ce',ap.zeroed?mint:gold,ap.zeroed?'#36876d':'#b37928'),'#563e23');
+        for(const j of [-3,0,3]) line(zeroKnobX-6,g.zeroKnobY+j,zeroKnobX+6,g.zeroKnobY+j,'#524423aa');
+        label('调零',zeroKnobX,track+g.zeroTrackH+26,muted,12);
+        if(!ap.bagOnHook){
+          if(!ap.bagDragging && ap.zeroed && !trial) label('拖到挂钩',g.bagHomeX+g.bagW/2,g.bagHomeY-26,warm);
+          if(!ap.bagDragging) drawBag(getLab22BagRect(g));
         }
       }
-      ctx.strokeStyle = '#ffcf6f';
-      ctx.lineWidth = 3;
-      ctx.beginPath();
-      ctx.moveTo(g.meterX + g.meterW - 18, pointerY);
-      ctx.lineTo(g.meterX + 42, pointerY);
-      ctx.stroke();
-      ctx.fillStyle = '#ffcf6f';
-      ctx.beginPath();
-      ctx.arc(g.meterX + g.meterW - 18, pointerY, 4.5, 0, Math.PI * 2);
-      ctx.fill();
-
-      ctx.strokeStyle = '#f1f7ff';
-      ctx.lineWidth = 2.2;
-      const hookStemTop = g.meterY + g.meterH - 24;
-      const hookStemEnd = g.hookDragY - 18;
-      ctx.beginPath();
-      ctx.moveTo(g.hookX, hookStemTop);
-      ctx.lineTo(g.hookX, hookStemEnd);
-      ctx.stroke();
-      ctx.beginPath();
-      ctx.moveTo(g.hookX, hookStemEnd);
-      ctx.bezierCurveTo(g.hookX + 8, hookStemEnd + 10, g.hookX + 10, g.hookDragY - 2, g.hookX + 2, g.hookDragY + 8);
-      ctx.bezierCurveTo(g.hookX - 4, g.hookDragY + 14, g.hookX - 12, g.hookDragY + 10, g.hookX - 13, g.hookDragY + 2);
-      ctx.stroke();
-
-      ctx.strokeStyle = 'rgba(190,212,236,.72)';
-      ctx.lineWidth = 6;
-      ctx.lineCap = 'round';
-      ctx.beginPath();
-      ctx.moveTo(g.zeroKnobX, g.zeroTrackY);
-      ctx.lineTo(g.zeroKnobX, g.zeroTrackY + g.zeroTrackH);
-      ctx.stroke();
-      ctx.fillStyle = ap.zeroed ? '#7fe6b1' : '#ffcf6f';
-      ctx.beginPath();
-      ctx.arc(g.zeroKnobX, g.zeroKnobY, 12, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.strokeStyle = 'rgba(255,255,255,.74)';
-      ctx.lineWidth = 2;
-      ctx.stroke();
-
-        if(!g.compact || state.currentTask === 0 || ap.inspectFlash > 0){
-          const panelAlpha = ap.inspectFlash > 0 ? 0.96 : 0.78;
-          ctx.fillStyle = `rgba(12,20,30,${panelAlpha})`;
-          ctx.beginPath();
-          ctx.roundRect(g.scaleInfoX, g.scaleInfoY, g.scaleInfoW, g.scaleInfoH, 12);
-          ctx.fill();
-          ctx.strokeStyle = ap.rangeObserved ? 'rgba(127,230,177,.75)' : 'rgba(160,190,230,.45)';
-          ctx.lineWidth = 1.5;
-          ctx.stroke();
-          ctx.fillStyle = '#dfeaff';
-          ctx.font = `${g.compact ? 11 : 12}px -apple-system,Segoe UI`;
-          ctx.fillText(g.compact ? '0–5N · 0.1N/格' : '量程 0~5N  ｜  每小格 0.1N', g.scaleInfoX + (g.compact ? 10 : 12), g.scaleInfoY + 20);
+      function drawHorizontal(){
+        const b=getLab22BagRect(g);
+        drawBag(b);
+        const x=g.inspectRect.x,y=g.hGaugeY,w=g.hGaugeW,h=g.hGaugeH,axis=g.hHookY;
+        const zero=x+w-21, pointer=zero-live/g.forcePerPx;
+        const tip=b.x+b.w+7;
+        line(tip+6,axis,x+4,axis,'#bed6e6',4);
+        ctx.beginPath(); ctx.arc(tip+2,axis,7,.68,Math.PI*1.9);
+        ctx.strokeStyle='#eff8ff'; ctx.lineWidth=2.5; ctx.stroke();
+        fill(x,y,w,h,7,steel(x,y,0,h),ap.horizontalZero?'#9cb9ce':gold);
+        fill(x+4,y+3,w-8,h-6,4,'#eaf4f7');
+        fill(x+2,axis-4,w-5,10,3,'#102637');
+        const markY=axis+7;
+        ticks(0,50,(i,len)=>{
+          const u=zero-i/10/g.forcePerPx;
+          line(u,markY,u,markY+(h/2-11)*len,'#152f41',len===1?1.4:.65);
+          if(len===1) label(String(i/10),u,y+(h/2-1)/2,'#0a2a41',compact?10:13,700);
+        });
+        line(x,axis,pointer,axis,'#cde1ed',3);
+        coil(x+w-7,axis,x+w-7-pointer,3.5,true);
+        line(pointer,axis-5,pointer,markY+4,'#923808',4);
+        line(pointer,axis-5,pointer,markY+4,lit,2);
+        const handle=g.horizontalPullX;
+        line(x+w,axis,handle-9,axis,'#a9c3d5',4);
+        ring(handle,axis,10,'#cce2ee',4);
+        if(ap.horizontalZero){
+          ring(handle,axis,16,ap.hitEnd?red:warm,1.5);
+          if(!ap.horizontalPullDragging){
+            line(handle+21,axis,g.pullMaxX,axis,warm,2);
+            for(const s of [-1,1]) line(g.pullMaxX-7,axis+6*s,g.pullMaxX,axis,warm,2);
+          }
         }
-
-        if(!g.compact || !ap.zeroed || state.currentTask === 1){
-          ctx.fillStyle = 'rgba(12,20,30,.84)';
-          ctx.beginPath();
-          ctx.roundRect(g.zeroLabelX - 10, g.zeroLabelY - 14, 52, 22, 11);
-          ctx.fill();
-          ctx.strokeStyle = 'rgba(160,190,230,.45)';
-          ctx.lineWidth = 1.2;
-          ctx.stroke();
-          ctx.fillStyle = '#dfeaff';
-          ctx.fillText('调零', g.zeroLabelX + 6, g.zeroLabelY + 1);
+        if(state.freeMode){
+          const r=g.returnRect;
+          fill(r.x,r.y+5,r.w,r.h-10,9,light?'#e9f1fa':'#13283c','#506a82');
+          label('↺  重新悬挂',W/2,r.y+r.h/2,ink);
         }
-
-        if(g.compact && (state.currentTask === 2 || state.freeMode)){
-          ctx.fillStyle = 'rgba(20,30,44,.9)';
-          ctx.beginPath();
-          ctx.roundRect(g.forceChipX, g.forceChipY, 132, 30, 15);
-          ctx.fill();
-          ctx.strokeStyle = 'rgba(175,198,224,.45)';
-          ctx.lineWidth = 1.2;
-          ctx.stroke();
-          ctx.font = '11px -apple-system,Segoe UI';
-          [1,3,5].forEach((n, index) => {
-            const x = g.forceChipX + 19 + index * 38;
-            ctx.fillStyle = ap.feelDone[n] ? '#7fe6b1' : '#dfeaff';
-            ctx.fillText(`${n}N`, x, g.forceChipY + 19);
-            ctx.beginPath();
-            ctx.arc(x - 7, g.forceChipY + 15, 3.5, 0, Math.PI * 2);
-            ctx.fill();
+      }
+      function drawLens(){
+        const w=desk ? Math.min(350,W-28) : g.scaleInfoW;
+        const x=desk ? (W-w)/2 : g.scaleInfoX;
+        const y=desk ? (compact ? 12:30) : g.scaleInfoY;
+        const h=desk ? Math.min(170,g.hGaugeY-y-19) : g.scaleInfoH;
+        const mid=x+w/2;
+        fill(x,y,w,h,13,grad(x,y,w,h,'#152e42','#0a1b2b'),'#49697e');
+        const saved=desk && ap.horizontalLocked;
+        const text=ap.overRange ? '超量程' : ap.hitEnd ? '已到头' : live.toFixed(1)+' N';
+        if(desk){
+          label('水平 · 实时',x+51,y+23,'#c6dce8',12);
+          label(text,mid,y+22,lit,21,700);
+          label('每格 0.1 N',x+w-47,y+23,'#c6dce8',12);
+          const pitch=(w-58)/10,base=y+h-51;
+          ticks(center-5,center+5,(i,len)=>{
+            const pos=mid-(i-center)*pitch;
+            line(pos,base,pos,base-(h-113)*len,'#cde3f1',len===1?2:1);
+            if(i%2===0 || (i===mark && pitch>24)) label((i/10).toFixed(1),pos,y+49,i===mark?lit:'#cbdfed',12);
           });
-        }else if(!g.compact){
-          for(const n of [1,3,5]){
-            const x = g.forceChipX;
-            const y = g.forceChipY + [1,3,5].indexOf(n) * 34;
-            ctx.fillStyle = ap.feelDone[n] ? 'rgba(127,230,177,.22)' : 'rgba(20,30,44,.9)';
-            ctx.beginPath();
-            ctx.roundRect(x, y, 54, 24, 12);
-            ctx.fill();
-            ctx.strokeStyle = ap.feelDone[n] ? '#7fe6b1' : 'rgba(175,198,224,.45)';
-            ctx.lineWidth = 1.2;
-            ctx.stroke();
-            ctx.fillStyle = ap.feelDone[n] ? '#7fe6b1' : '#dfeaff';
-            ctx.font = '12px -apple-system,Segoe UI';
-            ctx.fillText(`${n}N`, x + 16, y + 16);
-          }
+          const pos=mid-(live*10-center)*pitch;
+          line(pos,y+59,pos,base+5,lit,2.4);
+          fill(pos-5,base+2,10,5,2,lit);
+        }else{
+          label('0–5 N  ·  每格 0.1 N',mid,y+19,'#cde3f1',12);
+          label(text,mid,y+47,lit,23,750);
+          const pitch=(h-105)/10,base=y+67;
+          ticks(center-5,center+5,(i,len)=>{
+            const pos=base+(i-center+5)*pitch;
+            line(x+w*.41,pos,x+w*.41+w*.29*len,pos,'#cde3f1',len===1?2:1);
+            if(i%2===0 || (i===mark && i%2!==0 && pitch>13))
+              label((i/10).toFixed(1),x+w*.24,pos,i===mark?lit:'#cbdfed',12);
+          });
+          const pos=base+(live*10-center+5)*pitch;
+          line(x+w*.40,pos,x+w*.84,pos,lit,2.4);
+          fill(x+w*.8,pos-3,10,6,2,lit);
         }
+        const hint=ap.overRange ? '超出量程，松手重试' : ap.hitEnd ? '已到行程末端，松手重试'
+          : saved ? '已保留 F₂  '+ap.lastN.toFixed(1)+' N，点记录'
+          : ap.readReady ? 'F₁ 稳定，点记录'
+          : desk ? !ap.horizontalZero ? '先点水平表盘，确认空载为零'
+            : !state.freeMode && state.currentTask===4 ? state.analysisOk ? '分析完成，查看数据面板' : '两次读数已记录，可分析'
+            : !ap.horizontalPullDragging ? '向右慢拉圆环，变绿松手'
+            : ap.stableMs>=lab22SettleMs ? '已稳定，现在松手'
+            : ap.bagMoving ? '保持慢拉，变绿松手' : '继续向右拉动'
+          : !ap.rangeObserved && !state.freeMode ? '点表盘看刻度'
+          : !ap.zeroed ? '滑钮对准绿线' : ap.bagOnHook ? '等待示数稳定'
+          : ap.bagDragging ? '袋环对准挂钩' : trial ? ap.hookPullN===next ? '到位，松手' : '下拉挂钩至 '+next+' N'
+          : '挂袋测 F₁';
+        if(desk && ap.horizontalPullDragging){
+          fill(x+20,y+h-34,w-40,3,2,'#3a536a');
+          fill(x+20,y+h-34,(w-40)*Math.min(1,ap.stableMs/lab22SettleMs),3,2,lit);
+        }
+        label(hint,mid,y+h-17,lit,desk?14:13,600);
       }
-
-      const bag = getLab22BagRect();
-      drawLab22Bag(ctx, bag.x, bag.y, bag.w, bag.h);
-
-      if(f2Scene){
-        const handleX = ap.horizontalPullX || g.pullRestX;
-        const bagShift = ap.bagOnDesk ? ((bag.x || g.deskBagX) - g.deskBagX) : 0;
-        const gaugeShift = handleX - g.pullRestX;
-        const gaugeX = g.hGaugeX + gaugeShift;
-        const hookX = g.hHookX + bagShift;
-        const hookY = g.hHookY;
-        ctx.fillStyle = '#b8dbff';
-        ctx.fillRect(gaugeX, g.hGaugeY, g.hGaugeW, g.hGaugeH);
-        ctx.strokeStyle = '#6eb4ff';
-        ctx.lineWidth = 2.5;
-        ctx.strokeRect(gaugeX, g.hGaugeY, g.hGaugeW, g.hGaugeH);
-        ctx.fillStyle = '#0b1621';
-        ctx.fillRect(gaugeX + 10, g.hGaugeY + 10, g.hGaugeW - 20, 20);
-        ctx.fillStyle = '#7fd1ff';
-        ctx.font = `bold ${g.compact ? 14 : 16}px Courier New`;
-        ctx.fillText(horizontalDisplay.toFixed(2), gaugeX + 20, g.hGaugeY + 25);
-        const tickY = g.hGaugeY + g.hGaugeH - 14;
-        ctx.strokeStyle = '#b8d7fa';
-        ctx.lineWidth = 1.1;
-        for(let i=0;i<=50;i++){
-          const tx = gaugeX + 12 + (g.hGaugeW - 24) * (i / 50);
-          const long = i % 10 === 0 ? 10 : (i % 5 === 0 ? 7 : 4);
-          ctx.beginPath();
-          ctx.moveTo(tx, tickY);
-          ctx.lineTo(tx, tickY - long);
-          ctx.stroke();
-        }
-        ctx.strokeStyle = '#e7f2ff';
-        ctx.lineWidth = 2;
-        const springLeft = hookX + 7;
-        const springRight = gaugeX;
-        if(springRight > springLeft + 6){
-          const span = springRight - springLeft;
-          const coils = 6;
-          ctx.beginPath();
-          ctx.moveTo(springLeft, g.hHookY);
-          for(let i = 1; i <= coils * 2; i++){
-            const t = i / (coils * 2);
-            const xx = springLeft + span * t;
-            const yy = g.hHookY + (i % 2 === 0 ? -4 : 4);
-            ctx.lineTo(xx, yy);
-          }
-          ctx.lineTo(springRight, g.hHookY);
-          ctx.stroke();
-        }
-        ctx.beginPath();
-        ctx.moveTo(gaugeX + g.hGaugeW, hookY);
-        ctx.lineTo(handleX - 10, hookY);
-        ctx.stroke();
-        ctx.beginPath();
-        ctx.moveTo(hookX - 2, hookY - 10);
-        ctx.bezierCurveTo(hookX + 5, hookY - 14, hookX + 8, hookY - 6, hookX + 8, hookY + 1);
-        ctx.bezierCurveTo(hookX + 8, hookY + 7, hookX, hookY + 8, hookX - 2, hookY + 2);
-        ctx.stroke();
-        ctx.beginPath();
-        ctx.moveTo(handleX - 10, hookY - 14);
-        ctx.lineTo(handleX - 10, hookY + 2);
-        ctx.stroke();
-        ctx.beginPath();
-        ctx.arc(handleX, hookY, 10, 0, Math.PI * 2);
-        ctx.stroke();
-        if(!g.compact){
-          ctx.fillStyle = '#dfeaff';
-          ctx.font = '12px -apple-system,Segoe UI';
-          ctx.fillText('水平拉动区', gaugeX + 4, g.hGaugeY - 10);
-        }
-        const f2HintTextMap = {
-          idle:'暂不可记录',
-          static:'未起动',
-          moving:'继续平稳拉动',
-          fast:'拉得过猛',
-          slow:'拉力不足',
-          ready:'示数稳定，可记录'
-        };
-        const f2HintKey = ap.f2Hint || (ap.readReady && ap.lastMeasureKind === 'F2' ? 'ready' : 'idle');
-        const f2HintReady = f2HintKey === 'ready';
-        const f2HintText = f2HintTextMap[f2HintKey] || f2HintTextMap.idle;
-        const f2HintW = f2HintReady ? 126 : 96;
-        const f2HintH = 24;
-        const f2HintX = gaugeX + g.hGaugeW - f2HintW - 6;
-        const f2HintY = g.hGaugeY - 36;
-        ctx.fillStyle = f2HintReady ? 'rgba(127,230,177,.22)' : 'rgba(255,207,111,.18)';
-        ctx.beginPath();
-        ctx.roundRect(f2HintX, f2HintY, f2HintW, f2HintH, 12);
-        ctx.fill();
-        ctx.strokeStyle = f2HintReady ? '#7fe6b1' : '#ffcf6f';
-        ctx.lineWidth = 1.4;
-        ctx.stroke();
-        ctx.fillStyle = f2HintReady ? '#7fe6b1' : '#ffcf6f';
-        ctx.font = '11px -apple-system,Segoe UI';
-        ctx.fillText(f2HintText, f2HintX + 12, f2HintY + 16);
-      }
+      ctx.save();
+      fill(0,0,W,H,0,light ? grad(0,0,0,H,'#eff7fb','#d5e5ec') : grad(0,0,0,H,'#0c1c2b','#09131d'));
+      const surface=desk?g.deskY:H-15;
+      fill(0,surface,W,15,0,grad(0,surface,0,15,'#dbad72','#996336','#7e512f','#523322'));
+      line(0,surface,W,surface,'#f2d099',2);
+      drawLens();
+      if(desk) drawHorizontal();
+      else drawVertical();
+      if(ap.bagDragging) drawBag(getLab22BagRect(g));
+      ctx.restore();
     }
 
     function draw23(ctx,W,H){
@@ -5183,220 +5110,87 @@ body #app .toolbar button:disabled{
       scene.addEventListener('pointercancel', endDrag);
     }
 
+    function lab22Hit(p,g){
+      const ap=state.apparatus;
+      const hits=rect=>rectContainsPoint(rect,p.x,p.y);
+      if(ap.bagOnDesk){
+        if(state.freeMode && hits(g.returnRect)) return 'return';
+        if(Math.abs(p.x-g.horizontalPullX)<=22 && Math.abs(p.y-g.hHookY)<=22) return 'hpull';
+        if(hits(g.inspectRect)) return 'inspect';
+      }else{
+        if(Math.hypot(p.x-g.zeroKnobX,p.y-g.zeroKnobY)<=g.zeroHitRadius) return 'zero';
+        if(hits(g.inspectRect)) return 'inspect';
+        if(Math.hypot(p.x-g.hookX,p.y-g.hookDragY)<=g.hookHitRadius && !ap.bagOnHook) return 'hook';
+      }
+      if(hits(expandLab22TouchRect(getLab22BagRect(g),g.minTouchSize))) return 'bag';
+      return '';
+    }
+
+    function finishLab22Drag(cancel,releaseY){
+      const drag=lab22Pointer;
+      if(drag.id===null) return;
+      const {id,mode}=drag;
+      drag.id=null;
+      drag.mode='';
+      if(mode==='zero'){
+        if(cancel){
+          const ap=state.apparatus;
+          ap.zeroOffset=drag.zeroOffset;
+          ap.zeroed=drag.zeroed;
+          ap.displayN=ap.verticalDisplayN=getLab22ZeroBias(ap);
+        }else updateLab22ZeroBySceneY(releaseY-drag.offY,true);
+      }
+      if(mode==='hook') endLab22Hook(cancel);
+      if(mode==='bag') dropLab22Bag(cancel);
+      if(mode==='hpull') endLab22Pull(cancel);
+      if(scene.hasPointerCapture(id)) scene.releasePointerCapture(id);
+    }
+
     function bindLab22StageInteraction(){
       if(LAB_ID !== 22) return;
-
-      const endDrag = (e)=>{
-        if(lab22Pointer.id !== e.pointerId) return;
-        const mode = lab22Pointer.mode;
-        lab22Pointer.id = null;
-        lab22Pointer.mode = '';
-        if(mode === 'zero'){
-          const p = scenePointFromEvent(e);
-          updateLab22ZeroBySceneY(p.y, true);
-          return;
-        }
-        if(mode === 'hook'){
-          const ap = state.apparatus;
-          commitLab22FeelTarget(ap.hookPullN, true);
-          ap.hookDragging = false;
-          ap.hookPullN = 0;
-          ap.readReady = false;
-          updatePills();
-          return;
-        }
-        if(mode === 'bag'){
-          const ap = state.apparatus;
-          const g = getLab22Layout();
-          const p = scenePointFromEvent(e);
-          const nearHook = Math.hypot(p.x - g.hookX, p.y - (g.hookRestY + 10)) <= (g.compact ? 42 : 48);
-          const inDesk = rectContainsPoint(g.deskZone, p.x, p.y);
-          if(nearHook){
-            hangLab22Bag(true);
-          }else if(inDesk){
-            placeLab22BagOnDesk(true);
-          }else{
-            if(ap.bagSource === 'hook') hangLab22Bag(false);
-            else if(ap.bagSource === 'desk') placeLab22BagOnDesk(false);
-            else resetLab22BagHome();
-            updatePills();
-          }
-          return;
-        }
-        if(mode === 'hpull'){
-          const ap = state.apparatus;
-          const g = getLab22Layout();
-          const stableHandleX = getLab22F2StableHandleX(ap);
-          ap.horizontalPullDragging = false;
-          const canLockF2 = ap.readReady ||
-            (ap.bagOnDesk &&
-             ap.bagMoving &&
-             ap.f2Hint === 'moving' &&
-             Math.abs((ap.horizontalPullX || g.pullRestX) - stableHandleX) <= (g.compact ? 26 : 30) &&
-             (ap.f2Force || 0) >= (g.pullStableForce - 0.18) &&
-             (ap.f2Force || 0) <= (g.pullStableForce + 0.48));
-          if((ap.readReady && ap.lastMeasureKind === 'F2') || canLockF2){
-            ap.horizontalLocked = true;
-            ap.readReady = true;
-            ap.lastMeasureKind = 'F2';
-            ap.lastN = round(ap.f2Force || g.pullStableForce, 2);
-            ap.f2Hint = 'ready';
-            ap.f2Force = ap.lastN;
-            ap.f2NetForce = 0;
-            const zeroBias = getLab22ZeroBias(ap);
-            ap.horizontalTargetN = ap.lastN + zeroBias;
-            ap.horizontalDisplayN = ap.horizontalTargetN;
-            ap.bagVelX = 0;
-            ap.bagMoving = false;
-            setStatus('F2 示数稳定，可记录');
-          }else{
-            ap.horizontalLocked = false;
-            ap.readReady = false;
-            ap.horizontalPullX = g.pullRestX;
-          }
-          updatePills();
-        }
+      const drag=lab22Pointer;
+      const move=e=>{
+        if(e.pointerId!==drag.id) return;
+        const p=scenePointFromEvent(e);
+        if(drag.mode==='zero') updateLab22ZeroBySceneY(p.y-drag.offY,false);
+        if(drag.mode==='hook') moveLab22Hook((p.y-drag.start.y)/drag.g.hookPxPerN);
+        if(drag.mode==='bag') moveLab22Bag(p.x-drag.offX,p.y-drag.offY);
+        if(drag.mode==='hpull') moveLab22Pull((p.x-drag.start.x)*drag.g.forcePerPx);
       };
-
-      scene.addEventListener('pointerdown', (e)=>{
-        if(state.autoPlaying) return;
-        const ap = state.apparatus;
-        const p = scenePointFromEvent(e);
-        const g = getLab22Layout();
-        const bagRect = getLab22BagRect();
-        const bagHitRect = expandLab22TouchRect(bagRect, g.minTouchSize);
-        const handleRect = getLab22HandleRect();
-        const onZeroKnob = Math.hypot(p.x - g.zeroKnobX, p.y - g.zeroKnobY) <= g.zeroHitRadius;
-        const onHook = Math.hypot(p.x - g.hookX, p.y - g.hookDragY) <= g.hookHitRadius;
-        const onBag = rectContainsPoint(bagHitRect, p.x, p.y);
-        const onHandle = rectContainsPoint(handleRect, p.x, p.y);
-        const onMeter = rectContainsPoint(g.inspectRect, p.x, p.y);
-
-        if(onMeter && !onZeroKnob && !onHook && !onBag){
-          inspectLab22Scale(true);
-          return;
+      const end=e=>{
+        if(e.pointerId!==drag.id) return;
+        const cancel=e.type!=='pointerup' || state.autoPlaying;
+        if(!cancel) move(e);
+        finishLab22Drag(cancel,cancel ? null : scenePointFromEvent(e).y);
+      };
+      scene.addEventListener('pointerdown',e=>{
+        if(state.autoPlaying || drag.id!==null || e.button!==0 || state.successCooldown) return;
+        const ap=state.apparatus, g=getLab22Layout(), p=scenePointFromEvent(e);
+        const mode=lab22Hit(p,g), bag=getLab22BagRect(g);
+        if(!mode) return;
+        e.preventDefault();
+        if(mode==='inspect') return ap.bagOnDesk ? checkLab22HorizontalZero() : inspectLab22Scale();
+        if(mode==='return') return setLab22Scene(false);
+        if(!ap.rangeObserved && !state.freeMode) return showToast('先点表盘观察量程和分度值');
+        if(mode==='zero'){
+          if(ap.bagOnHook || ap.hookPullN) return showToast('请先卸载，空载才能调零');
+          if(!state.freeMode && ap.zeroed) return showToast('已经调零，可以试拉');
+        }else{
+          if(!ap.zeroed) return showToast('请先空载调零');
+          if(mode==='hook' && !startLab22Hook()) return showToast('等挂钩回到零位再试');
+          if(mode==='bag'){
+            if(ap.bagOnDesk) return showToast(ap.horizontalZero ? '请拖右侧圆环' : '请先点表盘核零');
+            if(!state.freeMode && state.currentTask!==3) return showToast('请先依次拉到 1、3、5 N');
+            moveLab22Bag(bag.x,bag.y);
+          }
+          if(mode==='hpull' && !beginLab22Pull()) return showToast('先点水平表盘，确认空载指零');
         }
-
-        if(onZeroKnob){
-          if(ap.bagOnHook){
-            showToast('请先取下文具袋再调零');
-            return;
-          }
-          lab22Pointer.mode = 'zero';
-          lab22Pointer.id = e.pointerId;
-          scene.setPointerCapture(e.pointerId);
-          e.preventDefault();
-          return;
-        }
-
-        if(onHook){
-          if(!state.freeMode && state.currentTask < 2){
-            warnCurrentStep('请先完成观察和调零，再感受 1N、3N、5N');
-            setStatus('请先完成前两步');
-            return;
-          }
-          if(ap.bagOnHook || ap.bagOnDesk){
-            showToast('请先完成当前文具袋测量，再拖挂钩感受力');
-            return;
-          }
-          if(!ap.zeroed){
-            warnCurrentStep('请先调零，再感受不同大小的力');
-            setStatus('请先调零');
-            return;
-          }
-          ap.hookDragging = true;
-          ap.readReady = false;
-          lab22Pointer.mode = 'hook';
-          lab22Pointer.id = e.pointerId;
-          scene.setPointerCapture(e.pointerId);
-          updatePills();
-          e.preventDefault();
-          return;
-        }
-
-        if(onBag){
-          if(!state.freeMode && state.currentTask < 3){
-            warnCurrentStep('请先完成 1N、3N、5N 的感受，再测量 F1 和 F2');
-            setStatus('当前步骤不需要拖动文具袋');
-            return;
-          }
-          ap.bagDragging = true;
-          ap.readReady = false;
-          ap.stableMs = 0;
-          ap.horizontalLocked = false;
-          ap.lastMeasureKind = '';
-          ap.bagSource = ap.bagOnHook ? 'hook' : (ap.bagOnDesk ? 'desk' : 'home');
-          ap.bagOnHook = false;
-          ap.bagOnDesk = false;
-          lab22Pointer.mode = 'bag';
-          lab22Pointer.id = e.pointerId;
-          lab22Pointer.offX = clamp(p.x - bagRect.x, 0, bagRect.w);
-          lab22Pointer.offY = clamp(p.y - bagRect.y, 0, bagRect.h);
-          lab22Pointer.bagW = bagRect.w;
-          lab22Pointer.bagH = bagRect.h;
-          scene.setPointerCapture(e.pointerId);
-          updatePills();
-          e.preventDefault();
-          return;
-        }
-
-        if(onHandle && ap.bagOnDesk){
-          if(!state.freeMode && state.currentTask < 3){
-            warnCurrentStep('请先完成前面步骤，再进行 F2 测量');
-            setStatus('当前步骤未到 F2 测量');
-            return;
-          }
-          ap.horizontalPullDragging = true;
-          ap.horizontalLocked = false;
-          ap.readReady = false;
-          ap.stableMs = 0;
-          ap.f2Hint = ap.bagMoving ? 'moving' : 'idle';
-          ap.lastMeasureKind = 'F2';
-          ap.lastN = 0;
-          lab22Pointer.mode = 'hpull';
-          lab22Pointer.id = e.pointerId;
-          lab22Pointer.offX = p.x - (ap.horizontalPullX || g.pullRestX);
-          scene.setPointerCapture(e.pointerId);
-          updatePills();
-          e.preventDefault();
-        }
+        Object.assign(drag,{mode,id:e.pointerId,g,start:p,zeroOffset:ap.zeroOffset,zeroed:ap.zeroed,
+          offX:p.x-bag.x,offY:p.y-(mode==='zero'?g.zeroKnobY:bag.y)});
+        scene.setPointerCapture(e.pointerId);
       });
-
-      scene.addEventListener('pointermove', (e)=>{
-        if(lab22Pointer.id !== e.pointerId || !lab22Pointer.mode) return;
-        const p = scenePointFromEvent(e);
-        const g = getLab22Layout();
-        const ap = state.apparatus;
-        if(lab22Pointer.mode === 'zero'){
-          updateLab22ZeroBySceneY(p.y, false);
-          e.preventDefault();
-          return;
-        }
-        if(lab22Pointer.mode === 'hook'){
-          ap.hookPullN = clamp((p.y - g.hookRestY) / g.hookPxPerN, 0, 5);
-          e.preventDefault();
-          return;
-        }
-        if(lab22Pointer.mode === 'bag'){
-          const bw = lab22Pointer.bagW || g.bagW;
-          const bh = lab22Pointer.bagH || g.bagH;
-          ap.bagX = clamp(p.x - lab22Pointer.offX, 8, g.W - bw - 8);
-          ap.bagY = clamp(p.y - lab22Pointer.offY, g.meterY + 18, g.H - bh - 84);
-          e.preventDefault();
-          return;
-        }
-        if(lab22Pointer.mode === 'hpull'){
-          ap.horizontalPullX = clamp(p.x - lab22Pointer.offX, g.pullRestX, g.pullMaxX);
-          const stableHandleX = getLab22F2StableHandleX(ap);
-          if(Math.abs(ap.horizontalPullX - stableHandleX) <= 34){
-            ap.horizontalPullX += (stableHandleX - ap.horizontalPullX) * 0.58;
-          }
-          e.preventDefault();
-        }
-      });
-
-      scene.addEventListener('pointerup', endDrag);
-      scene.addEventListener('pointercancel', endDrag);
+      scene.addEventListener('pointermove',move);
+      for(const type of ['pointerup','pointercancel','lostpointercapture']) scene.addEventListener(type,end);
     }
 
     function updateDynamic(dt){
@@ -5422,155 +5216,29 @@ body #app .toolbar button:disabled{
       if(LAB_ID === 25 && ap.running){
         ap.progress = clamp(ap.progress + dt/900, 0, 1);
       }
-        if(LAB_ID === 22){
-          const g = getLab22Layout();
-          const zeroBias = getLab22ZeroBias(ap);
-          let verticalDesired = zeroBias;
-          let horizontalDesired = 0;
-        if(ap.hookDragging){
-          verticalDesired = clamp(ap.hookPullN + zeroBias, 0, 5);
-          ap.readReady = false;
-          ap.stableMs = 0;
-        }else if(ap.bagOnHook){
-          verticalDesired = ap.bagWeightN + zeroBias;
-          const stable = Math.abs((ap.verticalDisplayN ?? ap.displayN ?? 0) - verticalDesired) < 0.05;
-          ap.stableMs = stable ? (ap.stableMs + dt) : 0;
-          if(ap.stableMs >= 260){
-            if(!ap.readReady && !state.autoPlaying) setStatus('F1 示数稳定，可记录');
-            ap.readReady = true;
-            ap.lastMeasureKind = 'F1';
-            ap.lastN = round(ap.bagWeightN, 2);
-          }else{
-            ap.readReady = false;
+      if(LAB_ID === 22){
+        const elapsed = Math.min(50,Math.max(0,dt));
+        ap.timeMs += dt;
+        if(ap.horizontalPullDragging && ap.timeMs-ap.lastMove>lab22MoveGap) stopLab22Motion(ap);
+        if(!ap.bagOnDesk){
+          if(!ap.hookDragging){
+            const target = ap.bagOnHook ? ap.bagWeightN : 0;
+            ap.hookPullN += (target-ap.hookPullN)*(1-Math.exp(-elapsed/55));
+            if(Math.abs(ap.hookPullN-target)<.005) ap.hookPullN=target;
           }
-        }else if(ap.horizontalPullDragging || ap.horizontalLocked){
-          horizontalDesired = ap.f2Force + zeroBias;
-        }else{
-          ap.readReady = false;
-          ap.stableMs = 0;
-        }
-
-        if(ap.bagOnDesk){
-          const staticFriction = 1.82;
-          const kineticFriction = g.compact ? 1.46 : 1.52;
-          const accelScale = g.compact ? 0.00014 : 0.00016;
-          const damping = g.compact ? 0.00022 : 0.00020;
-          const dragCoeff = g.compact ? 0.018 : 0.017;
-          const forcePerPx = g.forcePerPx;
-          const bagShift = (ap.bagX || g.deskBagX) - g.deskBagX;
-          const stableHandleX = getLab22F2StableHandleX(ap);
-          let handleX = ap.horizontalPullX || g.pullRestX;
-          const nearStableHandle = Math.abs(handleX - stableHandleX) <= (g.compact ? 28 : 32);
-          if(ap.horizontalPullDragging && nearStableHandle){
-            handleX += (stableHandleX - handleX) * Math.min(1, dt * 0.016);
-            ap.horizontalPullX = clamp(handleX, g.pullRestX, g.pullMaxX);
-          }
-          const gaugeShift = handleX - g.pullRestX;
-          const gaugeX = g.hGaugeX + gaugeShift;
-          const clampedMaxBagX = Math.min(
-            g.deskX + g.deskW - g.deskBagW - 12,
-            gaugeX - g.deskBagW - 42
-          );
-          const extensionPx = Math.max(0, gaugeShift - bagShift);
-          const lockedStableF2 = ap.horizontalLocked && ap.readReady && ap.lastMeasureKind === 'F2' && ap.lastN > 0;
-          let force = lockedStableF2 ? round(ap.lastN, 2) : round(extensionPx * forcePerPx, 2);
-          ap.bagY = g.deskBagY;
-          if(!lockedStableF2 && ap.bagMoving && ap.horizontalPullDragging && nearStableHandle){
-            force = Math.max(force, g.pullStableForce);
-          }
-          ap.f2Force = force;
-          horizontalDesired = (ap.horizontalPullDragging || ap.horizontalLocked || ap.bagMoving || force > 0.02) ? (force + zeroBias) : 0;
-
-          if(!lockedStableF2 && !ap.bagMoving && force >= staticFriction){
-            ap.bagMoving = true;
-            ap.bagVelX = Math.max(ap.bagVelX || 0, 0.05);
-          }
-          let netForce = 0;
-          if(lockedStableF2){
-            ap.bagVelX = 0;
-            netForce = 0;
-          }else if(ap.bagMoving){
-            let accel = 0;
-            if(ap.horizontalPullDragging || ap.horizontalLocked){
-              netForce = force - kineticFriction - (ap.bagVelX || 0) * dragCoeff * 100;
-              accel = netForce * accelScale;
-            }else{
-              netForce = -kineticFriction;
-              accel = -damping;
+          ap.displayN = ap.verticalDisplayN = ap.hookPullN + getLab22ZeroBias(ap);
+          if(ap.bagOnHook && !ap.readReady){
+            const stable = ap.zeroed && !ap.bagDragging && Math.abs(ap.displayN-ap.bagWeightN)<.05;
+            ap.stableMs = stable ? ap.stableMs+elapsed : 0;
+            if(ap.stableMs>=lab22SettleMs){
+              ap.readReady=true;
+              ap.lastMeasureKind='F1';
+              ap.sampleMode=lab22Mode();
+              ap.lastN=ap.displayN;
+              setStatus('F₁ 已稳定，可记录');
             }
-            ap.bagVelX = clamp((ap.bagVelX || 0) + accel * dt, 0, 0.34);
-            ap.bagX = clamp((ap.bagX || g.deskBagX) + ap.bagVelX * dt, g.deskBagX, clampedMaxBagX);
-            if(ap.bagX >= clampedMaxBagX - 0.5){
-              ap.bagX = clampedMaxBagX;
-              ap.bagVelX = 0;
-            }
-            if(!(ap.horizontalPullDragging || ap.horizontalLocked) && ap.bagVelX <= 0.002){
-              ap.bagVelX = 0;
-              ap.bagMoving = false;
-            }
-          }else{
-            ap.bagVelX = 0;
-          }
-          ap.f2NetForce = round(netForce, 2);
-          if(ap.horizontalLocked){
-            ap.readReady = true;
-            ap.lastMeasureKind = 'F2';
-            ap.lastN = round(force, 2);
-            ap.f2Hint = 'ready';
-          }else if(ap.horizontalPullDragging){
-            if(!ap.bagMoving){
-              ap.readReady = false;
-              ap.stableMs = 0;
-              ap.f2Hint = force >= staticFriction * 0.90 ? 'moving' : 'static';
-            }else{
-              const readyLatched = ap.readReady &&
-                                   ap.lastMeasureKind === 'F2' &&
-                                   force >= kineticFriction * 0.86 &&
-                                   force <= kineticFriction + 1.10 &&
-                                   Math.abs(netForce) <= 0.54;
-              const stable = nearStableHandle &&
-                             force >= kineticFriction - 0.02 &&
-                             force <= kineticFriction + 0.78 &&
-                             Math.abs(netForce) <= 0.42 &&
-                             ap.bagVelX >= 0.002 &&
-                             ap.bagVelX <= 0.20;
-              if(readyLatched){
-                ap.f2Hint = 'ready';
-              }else if(stable){
-                ap.stableMs += dt;
-                if(ap.stableMs >= 45){
-                  ap.readReady = true;
-                  ap.lastMeasureKind = 'F2';
-                  ap.lastN = round(force, 2);
-                  ap.f2Hint = 'ready';
-                }else{
-                  ap.readReady = false;
-                  ap.f2Hint = 'moving';
-                }
-              }else{
-                ap.stableMs = 0;
-                ap.readReady = false;
-                if(netForce > 0.46){
-                  ap.f2Hint = 'fast';
-                }else if(force < kineticFriction){
-                  ap.f2Hint = 'slow';
-                }else{
-                  ap.f2Hint = 'moving';
-                }
-              }
-            }
-          }else if(!ap.bagMoving){
-            ap.f2Hint = 'idle';
-            ap.stableMs = 0;
           }
         }
-
-        ap.verticalTargetN = verticalDesired;
-        ap.horizontalTargetN = horizontalDesired;
-        ap.verticalDisplayN += (ap.verticalTargetN - (ap.verticalDisplayN ?? 0)) * Math.min(1, dt * 0.016);
-        ap.horizontalDisplayN += (ap.horizontalTargetN - (ap.horizontalDisplayN ?? 0)) * Math.min(1, dt * 0.016);
-        ap.targetN = (ap.horizontalPullDragging || ap.horizontalLocked || ap.bagOnDesk) ? ap.horizontalTargetN : ap.verticalTargetN;
-        ap.displayN = (ap.horizontalPullDragging || ap.horizontalLocked || ap.bagOnDesk) ? ap.horizontalDisplayN : ap.verticalDisplayN;
         if(ap.inspectFlash > 0) ap.inspectFlash = Math.max(0, ap.inspectFlash - dt);
 
         const sig = `${ap.rangeObserved}|${ap.zeroed}|${round(ap.displayN,2)}|${ap.readReady}|${ap.bagOnHook}|${ap.bagOnDesk}|${ap.lastMeasureKind}|${ap.feelDone[1]}${ap.feelDone[3]}${ap.feelDone[5]}`;
@@ -5618,6 +5286,29 @@ body #app .toolbar button:disabled{
 
       ctx.fillStyle = 'rgba(6,10,16,.9)';
       ctx.fillRect(0,0,W,H);
+      if(LAB_ID===22){
+        // F₁ and F₂ are different measurements, never points on one trend.
+        ctx.fillStyle='#dce9ff';
+        ctx.font='600 13px -apple-system, sans-serif';
+        ctx.fillText('最近一次读数',14,21);
+        const rows=state.records.filter(r=>r.mode===lab22Mode() || (state.completed && r.mode==='demo'));
+        for(const [i,kind] of ['F1','F2'].entries()){
+          const row=rows.findLast(r=>r.kind===kind);
+          const cy=52+i*48;
+          ctx.fillStyle='#dce9ff';
+          ctx.fillText(i?'平拉 F₂':'静悬 F₁',14,cy);
+          ctx.fillText(row?row.c3+' N':'待测',W-57,cy);
+          ctx.fillStyle='#24394d';
+          ctx.fillRect(14,cy+8,W-28,9);
+          if(row){
+            ctx.fillStyle=i?'#67efc3':'#ffca62';
+            ctx.fillRect(14,cy+8,(W-28)*Number(row.c3)/5,9);
+          }
+        }
+        ctx.fillStyle='#a5bed0';
+        ctx.fillText('量程 0–5 N  ·  每格 0.1 N',14,H-16);
+        return;
+      }
       const left=38, right=W-10, top=12, bottom=H-24;
       const pw = right-left, ph = bottom-top;
 
@@ -5741,6 +5432,10 @@ body #app .toolbar button:disabled{
     function setDataCollapsed(on){
       state.dataCollapsed = !!on;
       dataBody.classList.toggle('collapsed', state.dataCollapsed);
+      if(LAB_ID===22){
+        dataDock.classList.toggle('collapsed', state.dataCollapsed);
+        window.dispatchEvent(new CustomEvent('exp35:panel-state-changed'));
+      }
       dataToggleBtn.textContent = state.dataCollapsed ? '展开' : '收起';
       if(!state.dataCollapsed){
         state.unseenRecordCount = 0;
@@ -5764,7 +5459,7 @@ body #app .toolbar button:disabled{
     }
 
     function clearData(showTip=true){
-      state.records = [];
+      state.records = showTip && state.freeMode ? state.records.filter(r=>r.mode!=='free') : [];
       state.analysisOk = false;
       state.unseenRecordCount = 0;
       refreshDataNotice();
@@ -5772,15 +5467,22 @@ body #app .toolbar button:disabled{
       analysisText.textContent = '暂无。请按步骤操作器材并记录数据后分析。';
       renderRecords();
       scheduleChart();
-      if(showTip) showToast('数据已清空');
+      if(showTip && LAB_ID===22 && !state.freeMode){
+        state.completed=false;
+        if(state.apparatus.bagOnDesk) setLab22Scene(false);
+        recalcProgress();
+      }
+      if(showTip) showToast(state.freeMode ? '已清空自由记录' : '数据已清空');
     }
 
     function resetFlow(showTip=true){
       clearAllTimers();
       lab15Pointer.id = null;
       lab15Pointer.mode = '';
-      lab22Pointer.id = null;
-      lab22Pointer.mode = '';
+      const held=lab22Pointer.id;
+      lab22Pointer.id=null;
+      lab22Pointer.mode='';
+      if(held!==null && scene.hasPointerCapture(held)) scene.releasePointerCapture(held);
       state.stepWarnIdx = -1;
       state.completed = false;
       state.successCooldown = false;
@@ -5792,6 +5494,7 @@ body #app .toolbar button:disabled{
       setStepUI(0);
       setStatus('已重置');
       updatePills();
+      if(LAB_ID===22) setDataCollapsed(true);
       if(showTip) showToast('实验已重置');
     }
 
@@ -5907,84 +5610,55 @@ body #app .toolbar button:disabled{
         updateLab22ZeroBySceneY(g.zeroTrackY + g.zeroTrackH * 0.5, true);
         await wait(240);
       };
-      const demoLab22Feel = async (target)=>{
-        const g = getLab22Layout();
-        const start = scenePointToStage(g.hookX, g.hookRestY);
-        const end = scenePointToStage(g.hookX, g.hookRestY + target * g.hookPxPerN);
-        await dragDemoCursorPath([start, end], 760, (pt)=>{
-          const p = stagePointToScene(pt.x, pt.y);
-          state.apparatus.hookDragging = true;
-          state.apparatus.hookPullN = clamp((p.y - g.hookRestY) / g.hookPxPerN, 0, 5);
+      const demoLab22Feel = async target=>{
+        const g=getLab22Layout();
+        const start=scenePointToStage(g.hookX,g.hookRestY);
+        const end=scenePointToStage(g.hookX,g.hookRestY+target*g.hookPxPerN);
+        if(!startLab22Hook()) throw new Error('hook-not-ready');
+        await dragDemoCursorPath([start,end],680,pt=>{
+          ensure();
+          moveLab22Hook((stagePointToScene(pt.x,pt.y).y-g.hookRestY)/g.hookPxPerN);
         });
-        state.apparatus.hookDragging = false;
-        commitLab22FeelTarget(target, false);
-        state.apparatus.hookPullN = 0;
-        await wait(260);
+        if(!endLab22Hook(false)) throw new Error('hook-missed-target');
+        await waitUntil(()=>!state.apparatus.hookPullN);
       };
       const demoLab22HangBag = async ()=>{
-        const g = getLab22Layout();
-        const start = scenePointToStage(g.bagHomeX + g.bagW * 0.5, g.bagHomeY + g.bagH * 0.5);
-        const end = scenePointToStage(g.hookX, g.hookRestY + g.bagH * 0.3);
-        await dragDemoCursorPath([start, end], 860, (pt)=>{
-          const p = stagePointToScene(pt.x, pt.y);
-          state.apparatus.bagDragging = true;
-          state.apparatus.bagOnHook = false;
-          state.apparatus.bagOnDesk = false;
-          state.apparatus.bagX = p.x - g.bagW * 0.5;
-          state.apparatus.bagY = p.y - g.bagH * 0.5;
+        const g=getLab22Layout();
+        const start=scenePointToStage(g.bagHomeX+g.bagW/2,g.bagHomeY+g.bagH/2);
+        const end=scenePointToStage(g.hookX,g.hookDragY+10+g.bagH/2);
+        await dragDemoCursorPath([start,end],780,pt=>{
+          ensure();
+          const p=stagePointToScene(pt.x,pt.y);
+          moveLab22Bag(p.x-g.bagW/2,p.y-g.bagH/2);
         });
-        hangLab22Bag(false);
-        await waitUntil(()=>state.apparatus.readReady, 2200, 80);
+        if(!dropLab22Bag(false)) throw new Error('hook-missed-ring');
+        await waitUntil(()=>state.apparatus.readReady && state.apparatus.lastMeasureKind==='F1');
       };
       const demoLab22PullHorizontal = async ()=>{
-        const g = getLab22Layout();
-        const start = scenePointToStage(g.pullRestX, g.hHookY);
-        const startForce = 2.35;
-        const holdForce = g.pullStableForce;
-        const forcePerPx = g.forcePerPx;
-        const startExtension = startForce / forcePerPx;
-        const holdExtension = holdForce / forcePerPx;
-        await moveDemoCursorToStage(start.x, start.y, 420);
-        await clickDemoCursor(140);
-        state.apparatus.horizontalPullDragging = true;
-        const kickTs = performance.now();
-        while(performance.now() - kickTs < 680){
+        const g=getLab22Layout();
+        const zero=scenePointToStage(g.hGaugeX+g.hGaugeW/2,g.hHookY);
+        await moveDemoCursorToStage(zero.x,zero.y,580);
+        await clickDemoCursor(180);
+        checkLab22HorizontalZero();
+        await wait(450);
+        const start=scenePointToStage(g.pullRestX,g.hHookY);
+        const end=scenePointToStage(g.pullRestX+.88*(g.pullMaxX-g.pullRestX),g.hHookY);
+        if(!beginLab22Pull()) throw new Error('horizontal-zero-not-confirmed');
+        await dragDemoCursorPath([start,end],1480,pt=>{
           ensure();
-          const bagShift = (state.apparatus.bagX || g.deskBagX) - g.deskBagX;
-          const nextPullX = clamp(g.pullRestX + bagShift + startExtension, g.pullRestX, g.pullMaxX);
-          const stagePt = scenePointToStage(nextPullX, g.hHookY);
-          await moveDemoCursorToStage(stagePt.x, stagePt.y, 80);
-          state.apparatus.horizontalPullX = nextPullX;
-          if(state.apparatus.bagMoving) break;
+          moveLab22Pull((stagePointToScene(pt.x,pt.y).x-g.pullRestX)*g.forcePerPx);
+          if(Math.abs(pt.x-end.x)<1e-5 && !endLab22Pull(false)) throw new Error('no-stable-pull');
+        });
+      };
+      const demoLab22Record = async kind=>{
+        const before=state.records.length;
+        await clickElementWithCursor(recordBtn,550);
+        ensure();
+        await doR();
+        const row=state.records[before];
+        if(state.records.length!==before+1 || !row || row.mode!=='demo' || row.kind!==kind || !validLab22Record(row)){
+          throw new Error('invalid-measurement');
         }
-        const holdTs = performance.now();
-        while(performance.now() - holdTs < 2200){
-          ensure();
-          const bagShift = (state.apparatus.bagX || g.deskBagX) - g.deskBagX;
-          const nextPullX = clamp(g.pullRestX + bagShift + holdExtension, g.pullRestX, g.pullMaxX);
-          const stagePt = scenePointToStage(nextPullX, g.hHookY);
-          await moveDemoCursorToStage(stagePt.x, stagePt.y, 90);
-          state.apparatus.horizontalPullX = nextPullX;
-          if(state.apparatus.readReady && state.apparatus.lastMeasureKind === 'F2') break;
-        }
-        if(!(state.apparatus.readReady && state.apparatus.lastMeasureKind === 'F2')){
-          const bagShift = (state.apparatus.bagX || g.deskBagX) - g.deskBagX;
-          state.apparatus.horizontalPullX = clamp(g.pullRestX + bagShift + holdExtension, g.pullRestX, g.pullMaxX);
-          state.apparatus.horizontalLocked = true;
-          state.apparatus.readReady = true;
-          state.apparatus.lastMeasureKind = 'F2';
-          state.apparatus.lastN = round(g.pullStableForce, 2);
-          state.apparatus.f2Hint = 'ready';
-          const zeroBias = getLab22ZeroBias(state.apparatus);
-          state.apparatus.horizontalTargetN = state.apparatus.lastN + zeroBias;
-          state.apparatus.horizontalDisplayN = state.apparatus.horizontalTargetN;
-        }
-        await waitUntil(()=>state.apparatus.readReady && state.apparatus.lastMeasureKind === 'F2', 800, 40);
-        state.apparatus.horizontalPullDragging = false;
-        if(state.apparatus.readReady){
-          state.apparatus.horizontalLocked = true;
-        }
-        await wait(180);
       };
 
       try{
@@ -6104,10 +5778,10 @@ body #app .toolbar button:disabled{
           await demoLab22Feel(5);
           await doStep(3, '步骤4：先测 F1，再测 F2');
           await demoLab22HangBag();
-          await doR();
+          await demoLab22Record('F1');
           await waitUntil(()=>state.apparatus.bagOnDesk, 1200, 60);
           await demoLab22PullHorizontal();
-          await doR();
+          await demoLab22Record('F2');
         }else if(LAB_ID===23){
           await doStep(0, '步骤1：施加左拉力');
           setVar('leftN',3); await doA('applyLeft', 850);
@@ -6192,6 +5866,7 @@ body #app .toolbar button:disabled{
       }catch(err){
         if(err && err.message !== 'auto-cancelled' && err.code !== 'MODE_CONTROL_CANCELLED' /* codex-physics-mode-source:cancel-catch */){
           console.error('[autoDemo] failed:', err);
+          if(LAB_ID===22) resetFlow(false);
           showToast('演示失败，请重试');
         }
       }finally{
@@ -6212,6 +5887,13 @@ body #app .toolbar button:disabled{
     }
 
     function bindEvents(){
+      if(LAB_ID===22){
+        // The toolbar can sit below the fold on a compact phone.
+        const revealTask=()=>requestAnimationFrame(()=>{
+          if(taskCard.getBoundingClientRect().top<0) taskCard.scrollIntoView({block:'start',behavior:'instant'});
+        });
+        for(const button of [freeBtn,resetBtn,autoDemoBtn]) button.addEventListener('click',revealTask,true);
+      }
       controlToggleBtn.addEventListener('click', ()=>setControlCollapsed(!state.controlCollapsed));
       dataToggleBtn.addEventListener('click', ()=>setDataCollapsed(!state.dataCollapsed));
 
@@ -6229,6 +5911,7 @@ body #app .toolbar button:disabled{
       const onResize = (()=>{
         let t = 0;
         return ()=>{
+          if(LAB_ID===22) finishLab22Drag(true);
           clearTimeout(t);
           t = setTimeout(()=>{
             if(!state.dockMoved.control || !state.dockMoved.data) initDockPositions(false);
@@ -6278,7 +5961,11 @@ body #app .toolbar button:disabled{
     /* classroom-canvas-pan:start */
     {
       const panCanvas = scene;
-      const blankAt = (p) => { const cached=classroom22Layout; if(!cached||cached.width!==scene.clientWidth||cached.height!==scene.clientHeight||cached.task!==state.currentTask||cached.free!==state.freeMode)return false; return ((p,g) => { if(!g) return false; const ap=state.apparatus,b=ap.bagOnHook?{x:g.hookBagX,y:g.hookBagY,w:g.bagW,h:g.bagH}:ap.bagOnDesk?{x:ap.bagX||g.deskBagX,y:ap.bagY||g.deskBagY,w:g.deskBagW,h:g.deskBagH}:{x:ap.bagX||g.bagHomeX,y:ap.bagY||g.bagHomeY,w:g.bagW,h:g.bagH},bh=expandLab22TouchRect(b,g.minTouchSize),hx=ap.horizontalPullX||g.pullRestX,hr={x:hx-g.handleHitRadius,y:g.hHookY-g.handleHitRadius,w:g.handleHitRadius*2,h:g.handleHitRadius*2}; return !(rectContainsPoint(g.inspectRect,p.x,p.y)||Math.hypot(p.x-g.zeroKnobX,p.y-g.zeroKnobY)<=g.zeroHitRadius||Math.hypot(p.x-g.hookX,p.y-g.hookDragY)<=g.hookHitRadius||rectContainsPoint(bh,p.x,p.y)||rectContainsPoint(hr,p.x,p.y)); })(p,cached.g); };
+      const blankAt = p => {
+        const c=classroom22Layout;
+        return c && c.width===scene.clientWidth && c.height===scene.clientHeight &&
+          c.task===state.currentTask && c.free===state.freeMode && !lab22Hit(p,c.g);
+      };
       const pointAt = e => scenePointFromEvent(e);
       const hasApparatusOwner = () => lab22Pointer.id !== null;
       const gestureEpoch = () => JSON.stringify([typeof codexModeController === "undefined" ? state.autoRunId : codexModeController?.currentRunId(),state.freeMode,state.autoPlaying,state.currentTask,state.task,state.scenarioIndex,state.stepIndex,panCanvas.width,panCanvas.height,panCanvas.clientWidth,panCanvas.clientHeight,state.drawTransform?.scale,state.drawTransform?.ox,state.drawTransform?.oy]);
@@ -6387,6 +6074,31 @@ body #app .toolbar button:disabled{
       const unsupported = (operation) => {
         throw new Error(`[mode-controls] legacy21_29 adapter has not implemented ${operation}`);
       };
+      let lab22Entry = null;
+      function restoreLab22Entry(snapshot,leaving=false){
+        const freeRows=leaving ? state.records.filter(r=>r.mode==='free') : null;
+        const unseen=state.unseenRecordCount;
+        restoreModeWorld(snapshot,{
+          getState:()=>state,
+          reset:()=>resetFlow(false),
+          restoreExtra:extra=>{
+            if(leaving){
+              state.records=state.records.filter(r=>r.mode!=='free').concat(freeRows);
+              state.unseenRecordCount=unseen;
+            }else{
+              clearLab22Sample(state.apparatus);
+            }
+            state.successCooldown=false;
+            state.lastTs=0;
+            analysisText.textContent=extra.analysis;
+            analysisText.classList.toggle('ok',state.analysisOk);
+            statusTag.textContent=extra.status;
+            setStepUI(state.currentTask);
+            setDataCollapsed(state.dataCollapsed);
+          },
+          refresh:()=>{updatePills();renderRecords();scheduleChart();}
+        });
+      }
       window.__codexRegisterModeAdapter({
         family:"legacy21_29",
         getState:() => state,
@@ -6409,13 +6121,20 @@ body #app .toolbar button:disabled{
           setFreeMode(false);
           resetFlow(false);
         },
-        setFreeMode:(on) => setFreeMode(on),
-        captureFreeEntry:() => captureModeWorld(() => state),
-        restoreFreeEntry:(snapshot) => restoreModeWorld(snapshot, {
-          getState:() => state,
-          reset:() => { setFreeMode(false); resetFlow(false); },
-          refresh:() => { updateModeTag(); refreshAutoDemoButton(); updatePills(); renderRecords(); scheduleChart(); },
-        }),
+        setFreeMode(on){
+          if(!on && lab22Entry){
+            restoreLab22Entry(lab22Entry,true);
+            lab22Entry=null;
+          }
+          setFreeMode(on);
+          if(on) clearLab22Sample(state.apparatus);
+        },
+        captureFreeEntry(){
+          finishLab22Drag(true);
+          lab22Entry=captureModeWorld(()=>state,()=>({analysis:analysisText.textContent,status:statusTag.textContent}));
+          return lab22Entry;
+        },
+        restoreFreeEntry:restoreLab22Entry,
         pauseApparatus() {
           codexModePauseStarted = performance.now();
           codexModePausedAnimations = demoCursorEl?.getAnimations({ subtree:true }) || [];
@@ -6824,6 +6543,7 @@ body #app .toolbar button:disabled{
     }
     const controlClosed = mirrorCollapsed(controlDock, controlBody);
     const dataClosed = mirrorCollapsed(dataDock, dataBody);
+    if(LAB_ID===22) state.dataCollapsed=dataClosed;
     const experimentOpen = !controlClosed;
     const dataOpen = !dataClosed;
     if (dataOpen) clearDataNotice();
@@ -7913,7 +7633,7 @@ body #app .toolbar button:disabled{
       syncModeLabels(demoCompletedPresentation);
     });
   });
-  for (const element of [resetBtn, autoDemoBtn, freeBtn, modeTag, statusTag]) {
+  for (const element of [resetBtn, autoDemoBtn, freeBtn, modeTag, statusTag, document.getElementById('taskStep')]) {
     ownershipObserver.observe(element, {
       attributes:true,
       attributeFilter:["disabled", "aria-pressed"],
@@ -8063,7 +7783,7 @@ body #app .toolbar button:disabled{
   window.addEventListener('pagehide', () => { clearTimeout(feedbackTimer); cancelDemo(); });
 })();
 </script>
-<script type="application/json" data-middle-task-config>{"steps":[{"title":"识别测力计的刻度","hint":"点弹簧测力计，观察量程和一小格的示数。"},{"title":"空载调零","hint":"在舞台拖动调零滑钮，使空载指针与零刻度线重合。"},{"title":"试拉挂钩到三个刻度","hint":"依次把指针拉到 1 N、3 N、5 N。每次达标后松手，等指针回零再做下一次。","when":[{"state":"apparatus.feelDone.5","hint":"三个目标都已体验，接下来测文具袋。"},{"state":"apparatus.feelDone.3","hint":"3 N 已达标。等指针回到 0 N，再把挂钩拉到 5 N。"},{"state":"apparatus.feelDone.1","hint":"1 N 已达标。等指针回到 0 N，再把挂钩拉到 3 N。"}]},{"title":"测文具袋的两种受力","hint":"先把文具袋拖到挂钩上，等示数稳定后记录 F₁。","when":[{"state":"apparatus.readReady","hint":"示数已稳定，点“记录当前数据”。"},{"status":"F1 已记录，请继续测量 F2","hint":"F₁ 已记录。拖动测力计右侧的圆环，沿桌面平稳拉动文具袋测 F₂。"},{"state":"apparatus.bagOnDesk","hint":"拖动测力计右侧的圆环，沿桌面平稳拉动文具袋，等示数稳定后记录 F₂。"},{"state":"apparatus.bagOnHook","hint":"文具袋已挂好，等待测力计示数稳定再记录 F₁。"}]},{"title":"总结测力计使用方法","hint":"点“分析结论”，结合量程、调零、拉力方向和稳定读数总结方法。","when":[{"state":"analysisOk","hint":"已生成结论，查看对照结果。"}]}],"controls":[{"id":"recordBtn","steps":[4],"free":true},{"id":"analyzeBtn","steps":[5],"free":true}]}</script>
+<script type="application/json" data-middle-task-config>{"steps":[{"title":"识别测力计的刻度","hint":"点弹簧测力计，观察量程和一小格的示数。"},{"title":"空载调零","hint":"在舞台拖动调零滑钮，使空载指针与零刻度线重合。"},{"title":"试拉挂钩到三个刻度","hint":"依次把指针拉到 1 N、3 N、5 N。每次达标后松手，等指针回零再做下一次。","when":[{"state":"apparatus.feelDone.5","hint":"三个目标都已体验，接下来测文具袋。"},{"state":"apparatus.feelDone.3","hint":"3 N 已达标。等指针回到 0 N，再把挂钩拉到 5 N。"},{"state":"apparatus.feelDone.1","hint":"1 N 已达标。等指针回到 0 N，再把挂钩拉到 3 N。"}]},{"title":"测文具袋的两种受力","hint":"先把文具袋拖到挂钩上，等示数稳定后记录 F₁。","when":[{"state":"apparatus.readReady","hint":"示数已稳定，点“记录当前数据”。"},{"state":"apparatus.horizontalZero","hint":"按住右侧圆环，缓慢向右拉，提示变绿时松手，再记录保留的 F₂。"},{"state":"apparatus.bagOnDesk","hint":"切换方向后先点水平表盘，确认空载指针指零。"},{"state":"apparatus.bagOnHook","hint":"文具袋已挂好，等待测力计示数稳定再记录 F₁。"}]},{"title":"总结测力计使用方法","hint":"点“分析结论”，结合量程、调零、拉力方向和稳定读数总结方法。","when":[{"state":"analysisOk","hint":"已生成结论，查看对照结果。"}]}],"controls":[{"id":"recordBtn","steps":[4],"free":true},{"id":"analyzeBtn","steps":[5],"free":true}],"freeHint":[{"state":"apparatus.readReady","hint":"示数已稳定，点“记录当前数据”。"},{"state":"apparatus.horizontalZero","hint":"按住右侧圆环，缓慢向右拉，提示变绿时松手，再记录保留的 F₂。"},{"state":"apparatus.bagOnDesk","hint":"切换方向后先点水平表盘，确认空载指针指零。"},{"state":"apparatus.bagOnHook","hint":"文具袋已挂好，等待测力计示数稳定再记录 F₁。"},{"state":"apparatus.zeroed","hint":"可试拉挂钩或悬挂文具袋。记录 F₁ 后可水平拉动，也能点“重新悬挂”重复测量。"}]}</script>
 <style data-middle-task-controls="v1">
 html[data-middle-task-controls] #taskCard #taskEntryActions,
 html[data-middle-task-controls] #taskCard #taskHint,
