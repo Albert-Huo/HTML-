@@ -2075,13 +2075,11 @@
     }
 
     function updateBadge(){
-      if(!dataNotice) return;
-      if(state.unseenRecordCount > 0){
-        dataNotice.textContent = state.unseenRecordCount > 99 ? '99+' : String(state.unseenRecordCount);
-        dataNotice.classList.add('show');
-      }else{
-        dataNotice.textContent = '0';
-        dataNotice.classList.remove('show');
+      const count = state.dataCollapsed ? state.unseenRecordCount : 0;
+      const text = count > 99 ? '99+' : String(count);
+      for(const badge of [dataNotice, $('#dataTabBadge')]){
+        if(badge.textContent !== text) badge.textContent = text;
+        badge.classList.toggle('show', count > 0);
       }
     }
 
@@ -4128,10 +4126,13 @@
 
     function setDataCollapsed(on){
       state.dataCollapsed = !!on;
+      dataDock.classList.toggle('collapsed', state.dataCollapsed);
       dataBody.classList.toggle('collapsed', state.dataCollapsed);
       dataToggleBtn.textContent = state.dataCollapsed ? '展开' : '收起';
+      dataToggleBtn.setAttribute('aria-expanded', String(!state.dataCollapsed));
       bringToFront('data');
       if(!state.dataCollapsed) clearBadge();
+      window.codexLabMobileSync?.();
       if(!state.dockMoved.control && !state.dockMoved.data) initDockPositions(false);
     }
 
@@ -4539,6 +4540,7 @@
           return;
         }
         resetFlow(true);
+        setDataCollapsed(true);
       });
       autoDemoBtn.addEventListener('click', ()=>{ if(state.autoPlaying) requestStopAutoDemo(); else autoDemo(); });
       freeBtn.addEventListener('click', ()=>{ if(!state.autoPlaying) setFreeMode(!state.freeMode); });
@@ -4664,8 +4666,6 @@
   var hintPop = $("#hintPop");
   var taskHint = $("#taskHint");
   var taskText = $("#taskText");
-  var dataDock = $("#dataDock");
-  var dataNotice = $("#dataNotice");
   var recordBody = $("#recordBody");
   var recordChart = $("#recordChart");
   var modalTitle = $("#doneMask .modal h3");
@@ -4750,17 +4750,6 @@
     setTimeout(drawRecordChart, 60);
   }
 
-  if (dataDock && dataNotice && !dataDock.dataset.exp35NoticeBound) {
-    dataDock.dataset.exp35NoticeBound = "1";
-    var clearNotice = function(){
-      dataNotice.textContent = "0";
-      dataNotice.classList.remove("show");
-      dataNotice.classList.add("hidden");
-    };
-    dataDock.addEventListener("click", function(evt){
-      if (evt.target && evt.target.id === "dataToggleBtn") setTimeout(clearNotice, 20);
-    });
-  }
 })();
 </script>
 
@@ -4898,7 +4887,6 @@
   const modeTag = $('#modeTag');
   const statusTag = $('#statusTag');
   const taskStep = $('#taskStep');
-  const dataNotice = $('#dataNotice');
   const resetBtn = $('#resetBtn');
   const autoDemoBtn = $('#autoDemoBtn');
   const freeBtn = $('#freeBtn');
@@ -4989,12 +4977,10 @@
   function isCollapsed(dock, body){ return dock.classList.contains('collapsed') || (body && body.classList.contains('collapsed')); }
   function mirrorCollapsed(dock, body){ const collapsed = isCollapsed(dock, body); dock.classList.toggle('collapsed', collapsed); if (body) body.classList.toggle('collapsed', collapsed); return collapsed; }
   function forceClassState(which, open){
-    const dock = which === 'control' ? controlDock : dataDock;
-    const body = which === 'control' ? controlBody : dataBody;
-    const toggle = which === 'control' ? controlToggle : dataToggle;
-    dock.classList.toggle('collapsed', !open);
-    if (body) body.classList.toggle('collapsed', !open);
-    if (toggle && /^(展开|收起)$/.test((toggle.textContent || '').trim())) toggle.textContent = open ? '收起' : '展开';
+    if (which === 'data') return setDataCollapsed(!open);
+    controlDock.classList.toggle('collapsed', !open);
+    if (controlBody) controlBody.classList.toggle('collapsed', !open);
+    if (controlToggle) controlToggle.textContent = open ? '收起' : '展开';
   }
   function clickToOpen(which){
     const targetDock = which === 'control' ? controlDock : dataDock;
@@ -5008,21 +4994,6 @@
     }
     syncMobileShell();
     setTimeout(syncMobileShell, 80);
-  }
-  function dataNoticeCount(){
-    const raw = (dataNotice?.textContent || dataBadge?.textContent || '').trim();
-    if (!raw) return 0;
-    if (raw === '99+') return 99;
-    const n = Number.parseInt(raw, 10);
-    return Number.isFinite(n) ? n : 0;
-  }
-  function syncBadge(){
-    const count = dataNoticeCount();
-    const dataClosed = isCollapsed(dataDock, dataBody);
-    if (dataBadge) {
-      dataBadge.textContent = count > 99 ? '99+' : String(count);
-      dataBadge.classList.toggle('show', dataClosed && count > 0);
-    }
   }
   function applyDataLabels(){
     if (!dataBody) return;
@@ -5042,22 +5013,20 @@
     const mobile = isMobile();
     controlDock.classList.toggle('mobile-sheet', mobile);
     dataDock.classList.toggle('mobile-sheet', mobile);
+    const dataOpen = !state.dataCollapsed;
+    dataTab?.classList.toggle('active', dataOpen);
+    dataTab?.setAttribute('aria-expanded', String(dataOpen));
     if (!mobile) {
       tabs.classList.remove('attached', 'experiment-open', 'data-open');
       return;
     }
     const controlClosed = mirrorCollapsed(controlDock, controlBody);
-    const dataClosed = mirrorCollapsed(dataDock, dataBody);
     const experimentOpen = !controlClosed;
-    const dataOpen = !dataClosed;
     tabs.classList.toggle('attached', experimentOpen || dataOpen);
     tabs.classList.toggle('experiment-open', experimentOpen);
     tabs.classList.toggle('data-open', dataOpen);
     experimentTab?.classList.toggle('active', experimentOpen);
-    dataTab?.classList.toggle('active', dataOpen);
     experimentTab?.setAttribute('aria-expanded', String(experimentOpen));
-    dataTab?.setAttribute('aria-expanded', String(dataOpen));
-    syncBadge();
   }
   window.codexLabMobileSync = syncMobileShell;
   function setInitialMobileState(){ if (isMobile()) { forceClassState('data', false); forceClassState('control', true); } syncMobileShell(); }
@@ -5066,7 +5035,7 @@
   controlClose?.addEventListener('click', () => { forceClassState('control', false); syncMobileShell(); });
   dataClose?.addEventListener('click', () => { forceClassState('data', false); syncMobileShell(); });
   [controlToggle, dataToggle, resetBtn].forEach(btn => btn?.addEventListener('click', () => setTimeout(syncMobileShell, 80), true));
-  setInterval(() => { normalizeLabels(); applyDataLabels(); syncBadge(); }, 700);
+  setInterval(() => { normalizeLabels(); applyDataLabels(); updateBadge(); }, 700);
   window.addEventListener('resize', syncMobileShell);
   window.addEventListener('orientationchange', syncMobileShell);
   requestAnimationFrame(setInitialMobileState);
@@ -5757,7 +5726,7 @@
         if (cancelTransaction) cancelPanelToggleTransaction("reset");
         resetDesktopPanelLayout();
         desktopPanels.forEach((panel) => {
-          setPanelOpen(panel, false);
+          setPanelOpen(panel, panel.id === "dataDock" && !state.dataCollapsed);
           syncPanel(panel);
         });
       };
