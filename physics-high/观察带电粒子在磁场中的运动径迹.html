@@ -976,10 +976,6 @@ body #app #stage #playfield{position:relative;inset:auto}
     font-family: var(--lab-stage-font);
     font-variant-numeric: tabular-nums;
   }
-#labBench .magnetic-bulb-labels{display:flex;justify-content:space-between;gap:4px;flex-wrap:wrap;padding:5px;color:#d8e9ee;font-size:13px;font-weight:650}
-#labBench #lessonInputs label{color:#dcebf0}
-#labBench #benchFeedback{color:#f6d092}
-#labBench :is(#beamField,#beamReading){font-size:16px;font-variant-numeric:tabular-nums}
 </style>
 </head>
 <body>
@@ -1095,7 +1091,7 @@ body #app #stage #playfield{position:relative;inset:auto}
     return true;
   }
   window.labSoundBus = {
-    unlock, play, setMuted, hush,
+    unlock, play, setMuted, hush, mountControls: mount,
     getContext: () => unlocked && ctx?.state === 'running' ? ctx : null,
     getInput: () => master,
     get muted() { return muted; },
@@ -1107,6 +1103,7 @@ body #app #stage #playfield{position:relative;inset:auto}
   document.addEventListener('visibilitychange', () => { if (document.hidden) hush(); });
   window.addEventListener('pagehide', hush);
   function mount() {
+    if (button) return;
     const stage = document.querySelector('#stage'); if (!stage) return;
     button = stage.querySelector('#audioToggle');
     if (!button) {
@@ -1207,36 +1204,215 @@ body #app #stage #playfield{position:relative;inset:auto}
   </div>
 
   <div class="task-card" id="taskCard">
-    <div class="task-step" id="taskStep">关卡 1 / 4</div>
+    <div class="task-step" id="taskStep">关卡 1 / 5</div>
     <div class="task-text">
-      <div id="taskText">留一条无磁场的直线作基准</div>
-      <div class="task-hint" id="taskHint">保持外磁场为零，接通电子枪，观察径迹。</div>
+      <div id="taskText">无场看直线</div>
+      <div class="task-hint" id="taskHint">保持 200 V 和线圈断开，开启电子枪。观察球泡中的发光径迹，等慢放结束后记录。</div>
     </div>
     <div class="progress-dots" id="dots"></div>
   </div>
 
-  <div class="quiz-card" id="quizCard" aria-live="polite" hidden>
-    <div class="quiz-prompt">
-      <span aria-hidden="true">🧠</span>
-      <span id="quizText">完成观察后显示结论小测。</span>
-    </div>
-    <div class="quiz-row" id="quizRow"></div>
-  </div>
-
   <main id="stage" aria-label="物理实验台">
     <div class="hud" id="hud">
-      <span class="tag mode-strip" id="modeTag">模式：闯关模式 · 关卡 1/4</span>
+      <span class="tag mode-strip" id="modeTag">闯关模式 · 关卡 1/4</span>
       <span class="tag" id="statusTag">状态：待操作</span>
     </div>
     <button class="hint-lamp" id="hintLamp" type="button" data-stage-hint="managed" aria-label="查看提示" aria-controls="hintPop" aria-expanded="false">💡</button>
     <div class="hint-pop" id="hintPop" role="status"></div>
     <div class="lab-area" id="labArea"><div class="playfield" id="playfield">
       <div id="labBench">
-<canvas class="instrument" id="tubeScene" aria-label="稀薄气体球泡、电子枪和前后励磁线圈" style="--ratio:1.65"></canvas>
-<div class="magnetic-bulb-labels"><span>电子枪</span><span>稀薄气体球泡</span><span>励磁线圈</span></div>
-<div class="bench-card bench-live" aria-label="当前径迹读数"><span><b>磁场</b> <output id="beamField">—</output></span><span><b>电子速率</b> <output id="beamSpeed">—</output></span><span><b>圆弧半径</b> <output id="beamReading">—</output></span></div>
+<style id="orbit-apparatus-style">
+#stage #labBench{display:grid;grid-template-columns:minmax(0,1.24fr) minmax(0,1fr);align-items:center;max-width:895px;width:100%;margin:auto;gap:12px;--ra-ink:#e4eff6;--ra-dim:#b5ccd8;--ra-mint:#8aefd8;--ra-gold:#ffd093;--ra-panel:#102530;--ra-deep:#091c26;--ra-line:#476576}
+:root[data-theme="light"] #app #stage #labBench{--ra-ink:#12304a;--ra-dim:#36556c;--ra-mint:#006d61;--ra-gold:#93480b;--ra-panel:#edf5fa;--ra-deep:#fff;--ra-line:#9ab6c9}
 
-<p id="benchFeedback" class="readiness" role="status" hidden></p>
+
+
+#labBench .beam-card{min-width:0;border:1px solid var(--ra-line);border-radius:13px;overflow:hidden;background:var(--ra-panel);color:var(--ra-ink)}
+#labBench .beam-band{display:flex;align-items:center;justify-content:space-between;padding:8px 10px;gap:4px;line-height:1.3;font-size:14px}
+#labBench .beam-band output,#labBench .beam-band span{font-weight:700;color:var(--ra-mint)}
+#app #stage #labBench [hidden]{display:none!important}
+#labBench .beam-note{line-height:1.45;color:var(--ra-dim);font-size:14px;margin:0;padding:7px 10px}
+#labBench #beamHint,#labBench #benchFeedback{font-weight:650;color:var(--ra-gold)}
+.beam-controls{display:flex;align-items:center;flex-wrap:wrap;gap:6px;padding:4px 8px 8px}
+#app #stage .beam-controls :is(button,select){flex:1;min-width:0;min-height:44px;padding:5px 7px;font-size:14px;margin:0;border:1px solid var(--ra-line);background:var(--ra-deep);color:var(--ra-ink);border-radius:9px}
+.beam-controls:not(:has(:not([hidden]))){display:none}
+#labBench .beam-data{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;padding:7px}
+#labBench .beam-data>div{min-width:0;background:var(--ra-deep);border-radius:8px;padding:8px}
+#labBench .beam-data b{display:block;color:var(--ra-ink);font-size:15px;line-height:1.5}
+#labBench .beam-data small{font-size:13px;display:block;color:var(--ra-dim);line-height:1.4}
+#app #stage #dataDock #recordChart{aspect-ratio:auto}
+#app #stage #dataDock #recordChart svg{background:#0c2530;width:100%;display:block;border-radius:8px}
+#app #stage #dataDock #recordChart text{font-size:14px;fill:#edfbff}
+#app #stage :is(#dataDock,#dataTab) :is(#dataNotice,#mobileNotice).show{color:#fff!important}
+#app #stage #dataDock #recordsTable:not([hidden]){display:block;width:100%;table-layout:fixed}
+#app #stage #dataDock #recordsTable thead{display:none}
+#app #stage #recordBody{display:grid;gap:7px}
+#app #stage #recordBody tr{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));border:1px solid #637783;border-radius:10px;padding:5px}
+#app #stage #recordBody td{display:block;white-space:normal;word-break:break-word;padding:4px;font-size:15px;border:0;text-align:center}
+#app #stage #recordBody td::before{content:attr(data-label);display:block;opacity:.88;font-size:12px}
+#app #stage #recordBody td:last-child::before{display:none}
+#app #stage #recordBody .remove-reading{min-height:44px;min-width:54px}
+#app #stage #dataDock #recordBody tr{gap:4px}
+#app #stage #dataDock #recordBody td{min-width:0;font-size:14px}
+#app #stage #dataDock #recordBody td:last-child{display:flex;align-items:center;justify-content:center}
+#app #stage #dataDock #recordBody td:last-child{gap:4px;flex-wrap:wrap}
+#app #stage #dataDock #recordBody td:last-child button{margin:0;min-width:44px;padding:4px}
+@media(min-width:721px){#stage #labBench{padding-top:39px}}
+@media(max-width:820px){
+  #stage #labBench{grid-template-columns:minmax(0,1fr);gap:8px;max-width:450px}
+  #labBench .beam-band{font-size:13px;padding:6px}
+  #labBench .beam-note{font-size:13px;padding:6px 8px}
+}
+#tubeScene,#endScene{display:block;width:100%;height:auto;background:radial-gradient(ellipse at 48% 43%,#193e50,#081726);user-select:none}
+#tubeScene text,#endScene text{text-anchor:middle;fill:#cee7ef;font-size:24px;font-weight:660;font-family:inherit}
+#tubeScene .beam-letter{font-size:25px;paint-order:stroke;stroke:#0b2a34;stroke-width:5px}
+#app #stage #labBench .beam-controls button[data-cue="true"]{background:#165641;color:white;border-color:#87dbb9}
+#labBench .beam-controls{padding-top:8px}
+#app #stage #labBench .beam-controls button{cursor:pointer}
+#labBench #gunPower:before{content:"";width:10px;height:10px;display:inline-block;background:#a4b5b9;box-shadow:inset 0 0 0 1px #172c32;border-radius:50%;margin-right:6px}
+#labBench #gunPower[aria-pressed="true"]:before{background:#b6ff86;box-shadow:0 0 7px #7def88}
+#labBench #beamLocator{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:8px;padding:0 9px;font-size:14px}
+#app #stage #labBench #beamProbe{height:44px;width:100%;min-width:0;accent-color:#4cb99a;cursor:ew-resize;margin:0;padding:0}
+#labBench .beam-note{min-height:1.45em}
+#labBench #beamReadout b{font-variant-numeric:tabular-nums}
+#labBench #beamOffset{color:var(--ra-mint)}
+#app #stage #labBench .beam-controls :disabled{cursor:default;opacity:.55}
+#app #stage #labBench .settings button{padding:4px 2px;font-variant-numeric:tabular-nums;font-weight:650}
+#app #stage #labBench .settings button[aria-pressed=true]{color:#112e39;background:#91ead3;border-color:#bff9ed;box-shadow:inset 0 -3px #54b8a6}
+#app #stage #labBench [data-cue=true]{outline:2px solid var(--ra-gold);outline-offset:-3px}
+#labBench .settings .beam-band{padding-bottom:0}
+#labBench #probeX{min-width:3.4em;text-align:right;font-variant-numeric:tabular-nums}
+#labBench #beamSpeed{white-space:nowrap;font-size:clamp(12px,3.9vw,15px)}
+#labBench .keys{display:flex;justify-content:center;gap:15px;align-items:center;font-size:13px;color:var(--ra-dim);padding-bottom:6px}
+#labBench .keys b{background:#0d2333;border-radius:5px;padding:1px 5px}
+#labBench #beamHint{padding-top:3px}
+#labBench .beam-controls button{touch-action:manipulation}
+@media(max-width:480px){#labBench #beamReadout b{font-size:14px}#labBench #beamLocator{font-size:13px}}
+</style>
+<section class="beam-card">
+  <div class="beam-band"><strong id="beamTitle">洛伦兹力演示仪</strong><span id="beamStatus">电子枪关闭</span></div>
+  <svg id="tubeScene" viewBox="0 0 620 492" role="img" aria-label="正视双线圈和稀薄气体玻璃球泡">
+    <defs>
+      <linearGradient id="steel">
+            <stop stop-color="#496375"/><stop offset=".22" stop-color="#bbd4db"/>
+            <stop offset=".45" stop-color="#fff"/><stop offset=".78" stop-color="#92aab5"/><stop offset="1" stop-color="#426378"/>
+          </linearGradient>
+          <linearGradient id="brass" x1="0" y1="0" x2="0.8" y2="1">
+            <stop stop-color="#754520"/><stop offset=".21" stop-color="#fff4c0"/>
+            <stop offset=".45" stop-color="#dea756"/><stop offset=".61" stop-color="#824f29"/>
+            <stop offset=".8" stop-color="#f8ca78"/><stop offset="1" stop-color="#603820"/>
+          </linearGradient>
+      <linearGradient id="copper" x2="0" y2="1">
+            <stop stop-color="#b3521c"/><stop offset=".15" stop-color="#ffb665"/>
+            <stop offset=".24" stop-color="#ffeeb6"/><stop offset=".38" stop-color="#fc9646"/>
+            <stop offset=".74" stop-color="#c05217"/><stop offset=".91" stop-color="#ffb55f"/>
+            <stop offset="1" stop-color="#8a3b17"/>
+          </linearGradient>
+      <radialGradient id="bulbGlass" cx=".42" cy=".34" r=".66">
+        <stop stop-color="#144155"/><stop offset=".54" stop-color="#0a2433"/><stop offset=".83" stop-color="#112e40"/>
+        <stop offset=".95" stop-color="#326176"/><stop offset=".988" stop-color="#90c6d5"/><stop offset="1" stop-color="#284457"/>
+      </radialGradient>
+      <radialGradient id="winding">
+        <stop offset=".87" stop-color="#522813"/><stop offset=".92" stop-color="#de8543"/>
+        <stop offset=".955" stop-color="#ffd095"/><stop offset=".98" stop-color="#b95323"/><stop offset="1" stop-color="#52240d"/>
+      </radialGradient>
+      <clipPath id="tubeClip"><circle cx="310" cy="232" r="198"/></clipPath>
+      <filter id="beamGlow" filterUnits="userSpaceOnUse" x="90" y="20" width="440" height="425"><feGaussianBlur stdDeviation="4"/></filter>
+    </defs>
+    <g stroke="#8c9fa8" stroke-width="2">
+      <rect x="71" y="450" width="478" height="29" rx="7" fill="#2f4856"/>
+      <path d="M142 450L163 363L196 395L191 450ZM478 450L457 363L424 395L429 450Z" fill="url(#steel)"/>
+      <circle cx="96" cy="465" r="6"/><circle cx="524" cy="465" r="6"/>
+    </g>
+    <circle cx="310" cy="232" r="225" fill="url(#winding)" stroke="#81421e" stroke-width="2"/>
+    <g fill="none" stroke="#713616" stroke-width="1.6" opacity=".78">
+      <circle cx="310" cy="232" r="207"/><circle cx="310" cy="232" r="211"/>
+      <circle cx="310" cy="232" r="215"/><circle cx="310" cy="232" r="219"/>
+    </g>
+    <circle cx="310" cy="232" r="203" fill="#091b28"/>
+    <circle id="glassWall" cx="310" cy="232" r="198" fill="url(#bulbGlass)" stroke="#b1dfe6" stroke-width="2"/>
+    <g fill="none" stroke="#cbf7ff" stroke-linecap="round" opacity=".38">
+      <path d="M159 136Q199 68 284 55" stroke-width="7"/><path d="M177 136Q194 106 233 86" stroke-width="3"/>
+      <path d="M475 302Q450 364 391 392" stroke-width="6"/>
+    </g>
+    <path d="M229 232H508" stroke="#7ab3c7" stroke-dasharray="6 8" stroke-width="2"/>
+    <g transform="translate(229 232) scale(.83) translate(-118 -172)">
+      <g id="electronGun">
+      <path d="M10 166H36M10 181H36" stroke="#ebae63" stroke-width="6"/>
+      <rect x="31" y="135" width="76" height="74" rx="9" fill="url(#steel)" stroke="#0f1b25" stroke-width="4"/>
+      <rect x="39" y="145" width="62" height="54" rx="6" fill="#1e2e39"/>
+      <path d="M49 158H61L55 166L62 173L55 180L61 187H49" id="heater" stroke="#996e55" stroke-width="5" fill="none"/>
+      <path d="M71 152V192" stroke="#eca564" stroke-width="9"/>
+      <path d="M100 132H118V166H100ZM100 178H118V212H100Z" fill="url(#brass)" stroke="#704125" stroke-width="2"/>
+      <path id="acceleration" d="M76 164L118 171L76 180Z" fill="#c3ffa6" opacity=".65"/>
+    </g>
+    </g>
+    <path d="M34 192H82L153 226" stroke="#9dbac7" stroke-width="2.4" fill="none"/>
+    <text x="46" y="181">电子枪</text>
+    <g id="coilCurrent" fill="#fff8de" stroke="#633718" stroke-width="2">
+      <path d="M513 240L524 212L535 240Z"/><path d="M85 224L96 252L107 224Z"/>
+    </g>
+    <text x="568" y="48" id="fieldIcon" style="font-size:43px;fill:#82e8fa">—</text>
+    <text x="567" y="80" id="fieldWord">无场</text>
+    <path d="M496 425v12h90v-12M541 431v6" stroke="#cde4ee" stroke-width="3" fill="none"/>
+    <text x="541" y="419">5 cm</text>
+    <g id="radiusGuide" stroke="#b4d7fb" stroke-width="2.5">
+      <path id="radiusLine" fill="none" stroke-dasharray="6 5"/>
+      <circle id="orbitCenter" r="4" fill="#dbeaff"/>
+    </g>
+    <g clip-path="url(#tubeClip)"><g id="beamPath"><path id="halo" stroke="#65ff81" stroke-width="12" filter="url(#beamGlow)" fill="none"/>
+      <path id="ray" stroke="#bcff9d" stroke-linecap="round" stroke-width="5" fill="none"/>
+      <circle id="spot" r="6" fill="#efffb9"/>
+    </g></g>
+    <g id="vectors">
+      <g id="speedArrow"><path d="M6 -3H52V-10L71 0L52 10V3H6Z" fill="#ffdf79"/></g>
+      <text id="vLetter" class="beam-letter" style="fill:#ffdf79">v</text>
+      <g id="magneticForce"><path d="M6 -3H43V-10L62 0L43 10V3H6Z" fill="#ff99bd"/></g>
+      <text id="fLetter" class="beam-letter" style="fill:#ff99bd">F</text>
+      <circle r="8" stroke="#ecfbff" stroke-width="3" fill="#0e4651"/>
+    </g>
+  </svg>
+  <div class="beam-controls">
+    <button type="button" id="gunPower" aria-pressed="false">开启电子枪</button>
+    <button type="button" id="beamRepeat">慢放径迹</button>
+    <button type="button" id="beamReturn" hidden>回到现场</button>
+  </div>
+  <div class="beam-band"><strong id="beamRegion">正视 · 待发射</strong><output id="beamOffset">半径 —</output></div>
+  <label id="beamLocator">观察点<input type="range" id="beamProbe" min="0" max="100" value="25" step="1"><output id="probeX">—</output></label>
+  <div class="keys"><span><b style="color:#ffdf79">v</b> 速度</span><span><b style="color:#ff99bd">F</b> 洛伦兹力</span></div>
+  <p class="beam-note" id="benchFeedback" role="status" hidden></p>
+</section>
+<section class="beam-card settings">
+  <div class="beam-band" style="padding-bottom:8px"><strong>沿电子枪看</strong><span id="beamField"></span></div>
+  <svg id="endScene" viewBox="0 0 460 174" role="img" aria-label="左边是后线圈，右边是前线圈，球泡位于两环之间">
+    <rect x="100" y="153" width="260" height="13" rx="4" fill="#536c7e"/>
+    <circle cx="230" cy="85" r="65" fill="url(#bulbGlass)" stroke="#96c8d8" stroke-width="2"/>
+    <path d="M178 64Q189 39 214 34" stroke="#9dcede" stroke-linecap="round" stroke-width="5" fill="none"/>
+    <g fill="url(#copper)" stroke="#753a20" stroke-width="2">
+      <rect x="127" y="11" width="26" height="143" rx="8"/><rect x="307" y="11" width="26" height="143" rx="8"/>
+    </g>
+    <g stroke="#6c391f" stroke-width="2" opacity=".75"><path d="M135 14V151M145 14V151M315 14V151M325 14V151"/></g>
+    <text x="64" y="92">后线圈</text><text x="395" y="92">前线圈</text>
+    <g id="fieldArrow" transform="translate(230 85)">
+      <path d="M-71 -4H46V-14L74 0L46 14V4H-71Z" fill="#75ebee"/>
+    </g>
+    <text x="230" y="62" style="fill:#a2eced" id="axisText">B = 0</text>
+  </svg>
+  <div class="beam-band"><strong>加速电压</strong><output id="beamVoltage"></output></div>
+  <div id="gunVoltage" class="beam-controls" role="group" aria-label="加速电压，单位伏">
+    <button id="u140" type="button">140 V</button><button id="u200" type="button">200 V</button><button id="u260" type="button">260 V</button>
+  </div>
+  <div class="beam-band"><strong>磁场大小</strong><output id="levelText"></output></div>
+  <div id="fieldSelect" class="beam-controls" role="group" aria-label="磁感应强度大小，单位毫特斯拉">
+    <button id="b0" type="button">断开</button><button id="b85" type="button">0.85</button><button id="b120" type="button">1.20</button><button id="b165" type="button">1.65</button>
+  </div>
+  <div class="beam-controls"><button id="beamFlip" type="button">反转线圈电流</button></div>
+  <div id="beamReadout" class="beam-data">
+    <div><small>速率 · 模型</small><b id="beamSpeed"></b></div><div><small>观察到的径迹</small><b id="pathLabel"></b></div>
+  </div>
+  <p class="beam-note" id="beamHint"></p>
+</section>
+
 </div>
 
     </div></div>
@@ -1249,10 +1425,9 @@ body #app #stage #playfield{position:relative;inset:auto}
   <div class="dock-header"><span>实验面板</span><button id="controlToggleBtn" type="button">展开</button></div>
   <div class="dock-body"><button class="sheet-close" id="controlSheetCloseBtn" type="button" aria-label="收起实验面板" title="收起">⌄</button>
 <div class="control-content">
-<div class="lesson-actions"><div id="lessonInputs" class="bench-row" aria-label="电子束控制"><button type="button" id="gunPower" aria-pressed="false">开启电子枪</button><label>加速电压<select id="gunVoltage"><option value="140">140 V</option><option value="200" selected>200 V</option><option value="260">260 V</option></select></label><label>线圈磁场<select id="fieldSelect"><option value="-1.2">−1.20 mT</option><option value="0" selected>0 mT</option><option value="0.85">+0.85 mT</option><option value="1.2">+1.20 mT</option><option value="1.65">+1.65 mT</option></select></label></div></div>
-
-  <button id="recordBtn" class="primary" type="button">记录这条径迹</button>
-  <button id="analysisBtn" class="primary" type="button" hidden>比较观测记录</button>
+<div class="lesson-actions"></div>
+  <button id="recordBtn" class="primary" type="button">保存本次观察</button>
+  <button id="analysisBtn" class="primary" type="button" hidden>比较观察记录</button>
 </div></div></section>
 
     <section class="dock drawer data collapsed" id="dataDock" aria-label="数据面板">
@@ -1260,7 +1435,7 @@ body #app #stage #playfield{position:relative;inset:auto}
   <div class="dock-body"><button class="sheet-close" id="dataSheetCloseBtn" type="button" aria-label="收起数据面板" title="收起">⌄</button><div class="data-content">
       <p id="resultNote" hidden></p>
       <p id="emptyRecords" class="empty">等待有效的实验记录。</p>
-      <canvas id="recordChart" class="instrument" aria-label="根据实际观测绘制的实验图" hidden></canvas>
+      <div id="recordChart" hidden></div>
       <table id="recordsTable" hidden><thead><tr></tr></thead><tbody id="recordBody"></tbody></table>
     </div></div></section>
 
@@ -1283,23 +1458,23 @@ body #app #stage #playfield{position:relative;inset:auto}
     </div>
   </div>
 
-  <div class="explanation"><h2>实验名：观察带电粒子在磁场中的运动径迹</h2><p>电子枪的加速电压决定入射速率。电子进入与速度垂直的近匀强磁场后转动，稀薄气体被激发发光，显出径迹。</p><p>本实验用 r = mv/(|q|B) 关联半径、速率和磁感应强度。磁场只改变速度方向。径迹碰到球壁即结束，显示的是经过加速的电子在近匀强磁场中的模拟平面轨迹。</p></div>
+  <div class="explanation"><h2>实验名：观察带电粒子在磁场中的运动径迹</h2>
+<p>玻璃球泡内的稀薄气体受电子撞击而发光。先断开励磁线圈，开启电子枪观察直线，再接通两侧同向通电的线圈，观察电子在垂直磁场中的径迹。保持电子枪开启完成五组记录，关枪再开另起一组。</p>
+<p>正视图中，线圈上的箭头表示电流方向。⊗ 表示磁场向里，⊙ 表示磁场向外。沿电子枪看，左边是后线圈，右边是前线圈。拖动观察点，看速度与力的方向。虚线连接枪口和圆心。</p>
+<p>用理想匀强磁场模拟中心区域，忽略气体碰撞造成的能量损失。球泡内半径取 11 cm。正视图按比例显示径迹，忽略枪体遮挡。到达泡壁时只画出首次碰壁前的圆弧，完整圆显示一周。观察点的百分比表示这段路程的比例。慢放 1 s 对应模型中的 20 ns。数据均为模型计算值。</p>
+<p>电子从近似静止经电压 U 加速后，速率 v = √(2eU/m)。垂直进入磁场时，洛伦兹力垂直于速度，提供向心力，半径 r = mv/(e|B|)，其中 e 是元电荷。磁场只改变速度方向。固定速率增强磁场，半径变小。固定磁场提高速率，半径变大。等强反向时旋向相反，半径不变。</p>
+</div>
   </div>
 
   <!-- Runtime bundle slot: inline files selected from assets/runtime/manifest.js here. -->
   <script id="physicsRuntimeBundle"></script>
 
   <script id="experiment-model">
-const MAGNETIC_TUBE_KIND = "orbit";
 const MagneticBeam = (() => {
   const electronCharge = 1.602176634e-19;
   const electronMass = 9.1093837e-31;
-  const sourceX = -6.4;
+  const sourceX = -4.5;
   const bulbRadius = 11;
-  const entryX = 5;
-  const exitX = 14;
-  const screenX = 22;
-
   function beam(voltage, field) {
     if (!Number.isFinite(voltage) || voltage <= 0 || !Number.isFinite(field)) {
       throw new RangeError('Electron gun requires positive voltage and finite field');
@@ -1309,60 +1484,110 @@ const MagneticBeam = (() => {
     return {voltage, field, speed, radius};
   }
 
-  function deflect(field) {
-    const data = beam(2000, field);
-    const sign = Math.sign(field);
-    const {radius} = data;
-    const width = exitX - entryX;
-    if (radius !== null && radius <= width) throw new RangeError('Beam turns within the magnet');
-    const transverse = d => radius ? d ** 2 / (radius + Math.sqrt(radius ** 2 - d ** 2)) : 0;
-    const slope = radius ? width / Math.sqrt(radius ** 2 - width ** 2) : 0;
-    const points = Array.from({length:89}, (_, i) => {
-      const x = i / 4;
-      const inside = Math.min(width, Math.max(0, x - entryX));
-      const after = Math.max(0, x - exitX);
-      return {x, y:sign * (transverse(inside) + after * slope)};
-    });
-    return {...data, points, offset:points.at(-1).y};
+  const levels=[0,.85,1.2,1.65],voltages=[140,200,260];
+  const targets=[[200,0],[200,-1.2],[200,-1.65],[260,-1.65],[200,1.2]];
+  function orbit(voltage,field){
+    const data=beam(voltage,field),r=data.radius;
+    if(!r)return {...data,turn:0,length:bulbRadius-sourceX,hitsWall:true};
+    // First intersection on the forward arc, including hits beyond half a turn.
+    const d=Math.hypot(sourceX,r);
+    const hitsWall=d+r>=bulbRadius;
+    const cos=(r-(bulbRadius**2-sourceX**2)/(2*r))/d;
+    const turn=hitsWall?Math.atan2(-sourceX,r)+Math.acos(Math.max(-1,Math.min(1,cos))):2*Math.PI;
+    return {...data,turn,length:r*turn,hitsWall};
   }
-
-  function orbit(voltage, field) {
-    const data = beam(voltage, field);
-    const {radius} = data;
-    const sign = Math.sign(field);
-    const points = [{x:sourceX,y:0}];
-    const pose = a => ({x:sourceX + radius * Math.sin(a), y:sign * radius * (1 - Math.cos(a))});
-    const outside = p => Math.hypot(p.x,p.y) > bulbRadius;
-    let hitsWall = false;
-    if (!radius) {
-      for (let i=1; i<=128; i++) points.push({x:sourceX + i * (bulbRadius-sourceX) / 128, y:0});
-      hitsWall = true;
-    } else {
-      for (let i=1; i<=240; i++) {
-        const turn = i * 2 * Math.PI / 240;
-        const next = pose(turn);
-        if (!outside(next)) {
-          points.push(next);
-          continue;
-        }
-        let lastInside = (i-1) * 2 * Math.PI / 240;
-        let firstOutside = turn;
-        for (let j=0; j<34; j++) {
-          const midpoint = (lastInside+firstOutside)/2;
-          if (outside(pose(midpoint))) firstOutside = midpoint;
-          else lastInside = midpoint;
-        }
-        points.push(pose(lastInside));
-        hitsWall = true;
-        break;
+  function point(t,fraction){
+    const f=Math.max(0,Math.min(1,fraction));
+    if(!t.radius)return {x:sourceX+f*t.length,y:0,vx:1,vy:0,fx:0,fy:0};
+    const a=f*t.turn,sign=Math.sign(t.field),sin=Math.sin(a),cos=Math.cos(a);
+    return {x:sourceX+t.radius*sin,y:sign*t.radius*(1-cos),
+      vx:cos,vy:sign*sin,fx:-sin,fy:sign*cos};
+  }
+  function create(){
+    return {powered:false,voltage:200,level:0,polarity:-1,field:0,
+      run:0,revision:0,fraction:0,trace:null,probe:25,saved:false};
+  }
+  function operate(s,key,value){
+    if(key==='power'){
+      s.powered=!s.powered;
+      if(s.powered)s.run++;
+    }else if(key==='flip'&&s.level){
+      s.polarity=-s.polarity;
+    }else if(key==='level'&&levels.includes(value)&&value!==s.level){
+      s.level=value;
+    }else if(key==='voltage'&&voltages.includes(value)&&value!==s.voltage){
+      s.voltage=value;
+    }else return false;
+    s.revision++;s.saved=false;
+    s.field=s.level?s.level*s.polarity:0;
+    s.trace=s.powered?orbit(s.voltage,s.field):null;
+    s.fraction=0;
+    return true;
+  }
+  function advance(s,dt){
+    if(!s.trace||!Number.isFinite(dt)||dt<=0)return;
+    // One second of playback represents 20 ns.
+    s.fraction=Math.min(1,s.fraction+dt*s.trace.speed*2e-6/s.trace.length);
+  }
+  function valid(r){
+    if(!r||!['guided','demo','free'].includes(r.source)||r.powered!==true||r.fraction!==1||
+      !voltages.includes(r.voltage)||!levels.includes(r.level)||![1,-1].includes(r.polarity)||
+      r.field!==r.level*r.polarity||!Number.isInteger(r.revision)||r.revision<1||
+      !Number.isInteger(r.run)||r.run<1||!Number.isFinite(r.probe)||r.probe<0||r.probe>100)return false;
+    const t=orbit(r.voltage,r.field);
+    return t.speed===r.speed&&t.radius===r.radius&&t.hitsWall===r.hitsWall;
+  }
+  function fits(r,list){
+    const target=targets[list.length],prev=list.at(-1);
+    if(!target||!valid(r)||r.voltage!==target[0]||r.field!==target[1])return false;
+    if(!prev)return r.baselineId===null;
+    return r.baselineId===prev.id&&r.revision>prev.revision&&r.run===prev.run;
+  }
+  function group(records,source,s){
+    const list=[];
+    if(source!=='free')for(const row of records){
+      if(row.run===s.run&&row.source===source&&fits(row,list))list.push(row);
+    }
+    return list;
+  }
+  function reading(s,records,source){
+    if(!s.powered||!s.trace||s.saved||s.fraction!==1||
+      s.trace.field!==s.field||s.trace.voltage!==s.voltage)return null;
+    const list=group(records,source,s);
+    const {powered,voltage,polarity,level,field,run,revision,fraction,probe}=s;
+    const {speed,radius,hitsWall}=s.trace;
+    const r={source,powered,voltage,polarity,level,field,run,revision,fraction,probe,
+      speed,radius,hitsWall,baselineId:list.at(-1)?.id??null};
+    return (source==='free'?valid(r):fits(r,list))?r:null;
+  }
+  function take(s,records,source){
+    const r=reading(s,records,source);
+    if(r)s.saved=true;
+    return r;
+  }
+  function compare(a,b){
+    if(a.voltage!==b.voltage)return a.field&&a.field===b.field?'speed':null;
+    if(a.field===b.field)return null;
+    if(!a.field||!b.field)return 'presence';
+    if(a.field===-b.field)return 'reverse';
+    return a.polarity===b.polarity?'strength':null;
+  }
+  function pair(records){
+    const list=records.filter(r=>r.source==='free'&&valid(r));
+    for(let j=list.length-1;j>0;j--){
+      for(let i=j-1;i>=0;i--){
+        const key=compare(list[i],list[j]);
+        if(key)return {key,group:[list[i],list[j]]};
       }
     }
-    return {...data, points, hitsWall};
+    return null;
   }
-
-  return Object.freeze({deflect, orbit, sourceX, bulbRadius, entryX, exitX});
+  function restoreRow(r){
+    return {...r,trace:orbit(r.voltage,r.field),saved:true};
+  }
+  return Object.freeze({orbit,point,sourceX,bulbRadius,levels,voltages,targets,create,operate,
+    advance,valid,group,reading,take,compare,pair,restoreRow});
 })();
-
 </script>
 <script id="physicsLabShellTemplate">
 (()=>{
@@ -1370,73 +1595,33 @@ const MagneticBeam = (() => {
 const $ = id => document.getElementById(id);
 const visible = (id, enabled) => { $(id).hidden = !enabled; };
 const clamp = (n, min, max) => Math.min(max, Math.max(min, n));
-const fixed = (n, digits = 1) => Number(n).toFixed(digits);
-const colors = {ink:'#e6f1fa',muted:'#a9c7d9',line:'#728ea6',metal:'#42617a',brass:'#cf9e62',mint:'#a6ecd4'};
-function frame(id, width, height){
-  const canvas=$(id), r=canvas.getBoundingClientRect(), dpr=Math.min(devicePixelRatio||1,2);
-  if(!r.width||!r.height)return null;
-  const w=Math.round(r.width*dpr), h=Math.round(r.height*dpr);
-  if(canvas.width!==w||canvas.height!==h){canvas.width=w;canvas.height=h;}
-  const ctx=canvas.getContext('2d');
-  ctx.setTransform(w/width,0,0,h/height,0,0);
-  ctx.clearRect(0,0,width,height);
-  return ctx;
-}
-function rect(c,x,y,w,h,color,r=0){
-  c.fillStyle=color;
-  if(!r){c.fillRect(x,y,w,h);return;}
-  c.beginPath();c.roundRect(x,y,w,h,r);c.fill();
-}
-function line(c,x,y,u,v,color,width=1){
-  c.strokeStyle=color;c.lineWidth=width;c.beginPath();c.moveTo(x,y);c.lineTo(u,v);c.stroke();
-}
-function circle(c,x,y,r,fill,stroke,sw=1){
-  c.beginPath();c.arc(x,y,r,0,Math.PI*2);
-  if(fill){c.fillStyle=fill;c.fill();}
-  if(stroke){c.strokeStyle=stroke;c.lineWidth=sw;c.stroke();}
-}
-const stageTextFamily = 'system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif';
-function label(c,text,x,y,color=colors.ink,size=16,align='left'){
-  c.fillStyle = color;
-  if (c.canvas.closest('#labBench')) {
-    const scale = Math.abs(c.getTransform().a) / Math.min(devicePixelRatio || 1, 2);
-    const role = size >= 30 ? 'reading' : size >= 20 ? 'heading' : size >= 15 ? 'label' : 'scale';
-    const weights = {reading:700, heading:650, label:550, scale:450};
-    const limits = {reading:42, heading:24, label:20, scale:17};
-    const compact = scale > 0 && scale <= 0.8;
-    const length = String(text).length;
-    const shortLimits = {heading:12, label:6, scale:5};
-    const mobileMinimums = {heading:10, label:8.6, scale:7};
-    let displaySize = size;
-    if (scale > 0.8) {
-      displaySize = Math.min(size, limits[role] / scale);
-    } else if (compact && length <= shortLimits[role]) {
-      displaySize = Math.min(size * 1.13, Math.max(size, mobileMinimums[role] / scale));
-    }
-    const weight = compact && role === 'scale' ? 500 : weights[role];
-    c.font = weight + ' ' + displaySize + 'px ' + stageTextFamily;
-  } else {
-    c.font = '650 ' + size + 'px system-ui';
-  }
-  c.textAlign = align;
-  c.fillText(text,x,y);
-}
 const lab={
   auto:false,pause:false,free:false,unread:new Set(),nextId:1,token:0,result:null,done:false,
-  state:null,records:[],manual:null,demoSnapshot:null
+  state:null,records:[],manual:null,freeFresh:false
 };
-let specification;
+let specification,lastFrame=null;
 function note(message='',warning=false){
   $('benchFeedback').textContent=message;
   visible('benchFeedback',Boolean(message));
   $('hintPop').textContent=message||$('taskHint').textContent;
-  if(warning){$('hintLamp').classList.add('flash');globalThis.labSoundBus?.play?.('error');}
+  if(warning){
+    $('hintLamp').classList.add('flash');
+    globalThis.labSoundBus?.play?.(lab.free?'tap':'warn');
+  }
   return !warning;
 }
+const reviewing=()=>Boolean(lab.demoSnapshot&&!lab.auto);
+const locked=()=>lab.auto||reviewing();
 function action(id,fn,event='click'){
-  $(id).addEventListener(event,e=>{if(!lab.auto)fn(e);});
+  $(id).addEventListener(event,e=>{if(!locked())fn(e);});
 }
-function dataPanel(open){
+function dataPanel(open,fromToggle=false){
+  // Supersede any in-flight desktop drawer action when restoring a snapshot.
+  if(!fromToggle&&$('dataDock').dataset.codexDesktopPanel==='1'&&
+     open===$('dataDock').classList.contains('collapsed')){
+    $('dataToggleBtn').click();
+    return;
+  }
   const panel=$('dataDock');
   panel.classList.toggle('collapsed',!open);
   if(open){lab.unread.clear();renderRecords();}
@@ -1465,16 +1650,19 @@ function renderRecords(){
     remove.type = 'button';
     remove.className = 'remove-reading';
     remove.textContent = '删除';
-    remove.setAttribute('aria-label', '删除第 ' + (index + 1) + ' 条记录');
-    remove.disabled = lab.auto;
+    remove.setAttribute('aria-label', '删除记录 ' + record.id);
+    remove.disabled = locked();
     remove.onclick = () => {
-      if (lab.auto) return;
-      lab.records = lab.records.filter(saved => saved.id !== record.id);
-      lab.unread.delete(record.id);
+      if (locked()) return;
+      const removed=[record];
+      for(const row of lab.records)if(removed.some(r=>r.id===row.baselineId))removed.push(row);
+      lab.records=lab.records.filter(r=>!removed.includes(r));
+      if(removed.some(r=>r.revision===lab.state.revision))lab.state.saved=false;
+      for(const r of removed)lab.unread.delete(r.id);
       invalidateResult();
-      note();renderRecords();sync();
+      note(removed.length>1?'同时删除了依赖本次基准的对照记录。':'');renderRecords();sync();
     };
-    removeCell.append(remove);
+        removeCell.append(remove);
   });
   visible('recordsTable',lab.records.length>0);visible('emptyRecords',!lab.records.length);
   for(const id of ['dataNotice','mobileNotice']){
@@ -1483,15 +1671,15 @@ function renderRecords(){
   }
   $('resultNote').textContent=lab.result?.text||'';
   visible('resultNote',Boolean(lab.result));
-  visible('recordChart', Boolean(specification.chart && lab.result));
+  specification.renderHistory();
 }
 function storeRecord(record){
   if(!record)return false;
   invalidateResult();
   const id = lab.nextId++;
-  lab.records.push(Object.freeze({...record, id}));
+  lab.records.push(Object.freeze({...record,id,source:lab.free?'free':lab.auto?'demo':'guided'}));
   if($('dataDock').classList.contains('collapsed'))lab.unread.add(id);
-  note();renderRecords();sync();globalThis.labSoundBus?.play?.('success');return true;
+  note();renderRecords();sync();globalThis.labSoundBus?.play?.('record');return true;
 }
 function analysis(){
   const result=specification.analyze();
@@ -1499,9 +1687,9 @@ function analysis(){
   lab.result=typeof result==='string'?{text:result}:result;
   lab.done=!lab.free;
   renderRecords();sync();dataPanel(true);
-  if(lab.done){
+  if(lab.done&&!lab.auto){
     $('doneMask').style.display='flex';
-    globalThis.labSoundBus?.play?.('complete');
+    globalThis.labSoundBus?.play?.('finish');
   }
   return true;
 }
@@ -1515,45 +1703,75 @@ function sync(){
   $('taskHint').textContent=lab.free?specification.freeHint:steps[step][1];
   if($('benchFeedback').hidden)$('hintPop').textContent=$('taskHint').textContent;
   $('modeTag').textContent=lab.auto?(lab.pause?'演示模式 · 已暂停':'演示模式 · 自动运行'):
-    lab.free?'自由模式 · 自主探索':lab.done?'闯关模式 · 已通关':'闯关模式 · 关卡 '+(step+1)+'/'+n;
-  $('statusTag').textContent='状态：'+(lab.done?'已完成':specification.status());
-  $('autoDemoBtn').textContent=lab.auto?'退出演示':'演示模式';
+    reviewing()?'演示模式 · 回看':lab.free?'自由模式 · 自主探索':lab.done?'闯关模式 · 已通关':'闯关模式 · 关卡 '+(step+1)+'/'+n;
+  $('statusTag').textContent='状态：'+(lab.auto&&lab.pause?'演示已暂停':lab.free&&lab.freeFresh?'自由探索':lab.done?'已完成':specification.status());
+  $('autoDemoBtn').textContent=lab.auto?'退出演示':reviewing()?'返回手测':'演示模式';
   $('autoDemoBtn').disabled=lab.free;
-  $('freeBtn').disabled=lab.auto;
+  $('freeBtn').disabled=locked();$('resetBtn').disabled=reviewing();
   $('freeBtn').textContent=lab.free?'退出自由模式':'自由模式';
-  $('resetBtn').textContent=lab.auto?(lab.pause?'继续演示':'暂停演示'):lab.free?'重置自由实验':'重置关卡';
+  $('resetBtn').textContent=lab.auto?(lab.pause?'继续演示':'暂停演示'):lab.free?'重置操作':'重置关卡';
+  const challengeDone=lab.free?lab.manual?.done:lab.done;
   for(const [i,dot] of Array.from($('dots').children).entries()){
-    dot.classList.toggle('done',i<step||lab.done);
-    dot.classList.toggle('active',i===step&&!lab.done);
+    dot.classList.toggle('done',i<step||challengeDone);
+    dot.classList.toggle('active',i===step&&!challengeDone);
   }
-  $('labBench').inert=lab.auto;
-  $('recordBtn').disabled=lab.auto;$('analysisBtn').disabled=lab.auto;
+  $('labBench').inert=locked();
+  $('recordBtn').disabled=locked();$('analysisBtn').disabled=locked();
   visible('recordBtn',specification.showRecord());
   const fields = $('lessonInputs');
-  if (fields) fields.inert = lab.auto;
+  if (fields) fields.inert = locked();
   if (lab.auto) for (const button of $('recordBody').querySelectorAll('button')) button.disabled = true;
+  $('analysisBtn').textContent=lab.free?'分析自由记录':'比较五条径迹';
   visible('analysisBtn',specification.showAnalysis());
   specification.render();
+  syncCursor();
 }
 function snapshot(){
-  return structuredClone({state:lab.state,records:lab.records,free:lab.free,unread:lab.unread,nextId:lab.nextId,result:lab.result,done:lab.done});
+  const state=structuredClone(lab.state);
+  return structuredClone({state,records:lab.records,free:lab.free,
+    freeFresh:lab.freeFresh,unread:lab.unread,nextId:lab.nextId,result:lab.result,done:lab.done,
+    panelOpen:!$('dataDock').classList.contains('collapsed')});
 }
 function restore(saved){
-  Object.assign(lab,saved);note();renderRecords();dataPanel(false);sync();
+  const {panelOpen,...scene}=structuredClone(saved);
+  specification.reset?.();
+  Object.assign(lab,scene);
+  note();renderRecords();dataPanel(panelOpen);sync();specification.resume?.();
 }
 function reset(){
-  lab.token++;lab.auto=false;lab.pause=false;lab.state=specification.create();
+  lab.token++;lab.auto=false;lab.pause=false;lab.freeFresh=false;lab.state=specification.create();
   lab.records=[];lab.unread=new Set();lab.nextId=1;lab.result=null;lab.done=false;
   $('doneMask').style.display='none';
   $('autoCursor').hidden=true;$('autoCursor').classList.remove('press');
   specification.reset?.();note();renderRecords();dataPanel(false);sync();
 }
 function toggleFree(){
-  if(lab.auto)return;
-  if(lab.free){const previous=lab.manual;lab.manual=null;reset();restore(previous);}
-  else{lab.manual=snapshot();lab.free=true;reset();}
+  if(locked())return;
+
+  if(!lab.free){
+    lab.manual=snapshot();
+    lab.free=true;
+    resetFree();
+  }else{
+    const manual=lab.manual;
+    lab.manual=null;
+    reset();
+    restore(manual);
+  }
 }
-const AUTO_DEMO_TIMING={aim:400,press:220,drag:820,reading:1500,record:780,transition:780,analysis:1100};
+function resetFree(){
+  reset();
+  lab.freeFresh=true;
+  sync();
+}
+function returnToManual(){
+  const manual=lab.demoSnapshot;
+  lab.demoSnapshot=null;
+  globalThis.labSoundBus?.hush?.();
+  reset();
+  restore(manual);
+}
+const AUTO_DEMO_TIMING={aim:270,press:150,reading:820,record:640,transition:420,analysis:950};
 async function sleep(ms,token){
   let elapsed=0;
   while(elapsed<ms){
@@ -1562,7 +1780,28 @@ async function sleep(ms,token){
     if(!lab.pause&&!document.hidden)elapsed+=30;
   }
 }
+let cursorAnchor=null;
+function syncCursor(){
+  const cursor=$('autoCursor');
+  if(!lab.auto){cursorAnchor=null;return;}
+  if(lab.pause){
+    if(cursorAnchor&&!cursor.hidden){
+      cursorAnchor.paused=true;
+      cursor.hidden=true;
+    }
+  }else if(cursorAnchor?.paused){
+    cursorAnchor.el.scrollIntoView({block:'center',behavior:'instant'});
+    cursorAt(cursorAnchor.el,cursorAnchor.fraction);
+  }
+}
+function followCursor(){
+  if(lab.auto&&!lab.pause&&cursorAnchor&&!$('autoCursor').hidden)
+    cursorAt(cursorAnchor.el,cursorAnchor.fraction);
+}
+document.addEventListener('scroll',followCursor,true);
+globalThis.addEventListener?.('resize',followCursor);
 function cursorAt(el,fraction=.5){
+  cursorAnchor={el,fraction};
   const target=el.getBoundingClientRect(),cursor=$('autoCursor');
   cursor.hidden=false;cursor.style.left=target.left+target.width*fraction+'px';
   cursor.style.top=target.top+target.height/2+'px';
@@ -1570,36 +1809,26 @@ function cursorAt(el,fraction=.5){
 function demonstrator(token){
   return {
     async press(id,fn){
-      const el=$(id);el.scrollIntoView({block:'nearest'});
+      const el=$(id);el.scrollIntoView({block:'center',behavior:'instant'});
       cursorAt(el);await sleep(AUTO_DEMO_TIMING.aim,token);
       $('autoCursor').classList.add('press');await sleep(AUTO_DEMO_TIMING.press,token);
       const ok=fn();$('autoCursor').classList.remove('press');$('autoCursor').hidden=true;
       if(ok===false)throw new Error('DEMO_OPERATION_REJECTED '+id);
     },
-    async move(id,start,end,setter){
-      const el=$(id),min=Number(el.min),max=Number(el.max);
-      const point=value=>cursorAt(el,(value-min)/(max-min));
-      el.scrollIntoView({block:'nearest'});
-      point(start);await sleep(AUTO_DEMO_TIMING.aim,token);
-      const cursor=$('autoCursor');
-      cursor.classList.add('press');await sleep(AUTO_DEMO_TIMING.press,token);
-      for(let i=1;i<=12;i++){
-        const value=start+(end-start)*i/12;
-        setter(value);point(value);
-        await sleep(AUTO_DEMO_TIMING.drag/12,token);
+    async observe(id){
+      const el=$(id);
+      el.scrollIntoView({block:'center',behavior:'instant'});
+      cursorAt(el);await sleep(AUTO_DEMO_TIMING.reading,token);
+      $('autoCursor').hidden=true;
+    },
+    async until(done){
+      for(let n=0;n<500;n++){
+        await sleep(30,token);
+        if(done())return;
       }
-      cursor.classList.remove('press');cursor.hidden=true;
+      throw new Error('ORBIT_EVENT_TIMEOUT');
     },
     async wait(ms){await sleep(ms,token);},
-    async fill(id, value) {
-      const el = $(id);
-      el.scrollIntoView({block:'nearest'});
-      cursorAt(el);
-      await sleep(AUTO_DEMO_TIMING.aim, token);
-      el.value = value;
-      await sleep(AUTO_DEMO_TIMING.press, token);
-      $('autoCursor').hidden = true;
-    },
     async record(){
       const counts=lab.records.length;
       await this.press('recordBtn',specification.record);
@@ -1610,24 +1839,25 @@ function demonstrator(token){
   };
 }
 async function autoDemo(){
-  if(lab.auto){
-    const saved=lab.demoSnapshot;lab.demoSnapshot=null;reset();restore(saved);return;
-  }
   if(lab.free)return;
-  lab.demoSnapshot=snapshot();reset();lab.auto=true;sync();
+  if(locked())return returnToManual();
+
+  lab.demoSnapshot=snapshot();
+  reset();lab.auto=true;sync();
   const token=lab.token;
   try{
     await specification.demo(demonstrator(token));
     if(!lab.done)throw new Error('DEMO_COMPLETION_MISSING');
   }catch(error){
-    if(error.message!=='DEMO_CANCELLED'){
-      console.error(error);
-      const saved=lab.demoSnapshot;reset();restore(saved);
-      note('演示已停止，原操作已恢复。',true);
+    if(error.message!=='DEMO_CANCELLED'&&token===lab.token){
+      console.error(error);returnToManual();
+      note('演示已停止，已恢复手测。',true);
     }
   }finally{
-    if(token===lab.token){lab.auto=false;lab.pause=false;lab.demoSnapshot=null;renderRecords();
-      $('autoCursor').hidden=true;$('autoCursor').classList.remove('press');sync();}
+    if(token===lab.token){
+      lab.auto=false;lab.pause=false;renderRecords();
+      $('autoCursor').hidden=true;$('autoCursor').classList.remove('press');sync();
+    }
   }
 }
 function launch(spec){
@@ -1635,13 +1865,13 @@ function launch(spec){
   for(const _ of spec.steps){const dot=document.createElement('span');dot.className='dot';$('dots').append(dot);}
   action('recordBtn',spec.record);action('analysisBtn',analysis);
   $('freeBtn').onclick=toggleFree;$('autoDemoBtn').onclick=autoDemo;
-  $('resetBtn').onclick=()=>{if(lab.auto){lab.pause=!lab.pause;if(lab.pause)globalThis.labSoundBus?.hush?.();sync();}else reset();};
+  $('resetBtn').onclick=()=>{if(reviewing())return;if(lab.auto){lastFrame=null;lab.pause=!lab.pause;if(lab.pause)globalThis.labSoundBus?.hush?.();sync();}else if(lab.free)resetFree();else reset();};
   $('okBtn').onclick=()=>{$('doneMask').style.display='none';};
-  for(const id of ['dataTab','dataToggleBtn'])$(id).onclick=()=>dataPanel($('dataDock').classList.contains('collapsed'));
+  for(const id of ['dataTab','dataToggleBtn'])$(id).onclick=()=>dataPanel($('dataDock').classList.contains('collapsed'),true);
   $('dataSheetCloseBtn').onclick=()=>dataPanel(false);
-  document.addEventListener('visibilitychange',()=>{if(document.hidden&&lab.auto){lab.pause=true;sync();}});
+  document.addEventListener('visibilitychange',()=>{lastFrame=null;if(document.hidden)interrupt();if(document.hidden&&lab.auto){lab.pause=true;sync();}});
   globalThis.labSnapshot=()=>structuredClone({
-    state:lab.state, records:lab.records, free:lab.free, auto:lab.auto, pause:lab.pause,
+    state:lab.state, records:lab.records, free:lab.free, auto:lab.auto, pause:lab.pause, review:reviewing(),
     step:spec.progress(), unread:lab.unread.size, dataOpen:!$('dataDock').classList.contains('collapsed'),
     result:lab.result, done:lab.done
   });
@@ -1653,345 +1883,241 @@ function launch(spec){
     headings.append(heading);
   }
   spec.bind();reset();
-  const observer=new ResizeObserver(()=>{spec.render();if(lab.result)spec.chart?.(lab.result);});
+  const observer=new ResizeObserver(()=>{spec.render();spec.chart?.();});
   observer.observe($('labBench'));observer.observe($('dataDock'));
   observer.observe($('recordChart'));
 }
 
 
-const globe = MAGNETIC_TUBE_KIND === 'orbit';
-const comparisons = globe ? [[200,0],[200,1.2],[200,0.85],[260,1.2],[200,-1.2]] : [[2000,0],[2000,0.55],[2000,-0.55]];
-const steps = globe ? [
-  ['留一条无磁场的直线作基准','接通电子枪，保持线圈断电。观察发光径迹，并记录直线。'],
-  ['观察横向磁场中的圆弧','加速电压保持 200 V，将线圈调到 +1.20 mT。读出圆弧半径并记录。'],
-  ['固定电压减小磁场','保持 200 V，改用 +0.85 mT。看看同一把尺上圆弧的曲率如何改变。'],
-  ['固定磁场提高速度','选回 +1.20 mT，将电压升到 260 V，再记录半径。上一轮的记录会保留。'],
-  ['反转磁场并比较','恢复 200 V，改用 −1.20 mT。记录曲向和半径，再比较各组数据。']
-] : [
-  ['观察无外磁场的电子束','把磁铁移开，开启电子枪，在倾斜荧光板上找到笔直的基准。'],
-  ['把磁铁移到观察区','选择磁场朝向观察者，观察弯曲从哪里开始，再记录荧光束。'],
-  ['换向重复观察','翻转磁铁，保持加速电压和磁铁位置。观察弯曲的方向和大小，再记录。'],
-  ['比较荧光板上的三条束迹','查看观察图，分辨入场前、磁场区内，以及电子离开磁场后的运动。']
-];
-const fieldName = b => b > 0 ? '朝向观察者' : b < 0 ? '背向观察者' : '关闭';
-const fmt = value => (value > 0 ? '+' : value < 0 ? '−' : '') + fixed(Math.abs(value),2);
-const match = (record, test) => record.voltage === test[0] && record.field === test[1];
-const colorFor = field => field > 0 ? '#9cf4c3' : field < 0 ? '#f5bf87' : '#a9cad9';
-let animation;
-
-function create() {
-  return {voltage:globe ? 200 : 2000, field:0, powered:false, trace:null, fraction:0};
+const M=MagneticBeam;
+const steps=[["无场看直线","保持 200 V 和线圈断开，开启电子枪。观察球泡中的发光径迹，等慢放结束后记录。"],["向里加场，观察圆轨道","在励磁控制区点 1.20，确认磁场向里。观察电子绕行一周后记录。"],["固定速率，增强磁场","保持 200 V，将向里的磁场增强到 1.65 mT。观察圆的大小并记录。"],["固定磁场，提高速率","保持向里 1.65 mT，将电压升至 260 V。比较前后两次半径并记录。"],["恢复原条件，反向励磁","调回 200 V、1.20 mT，反转线圈电流使磁场向外。记录后与首次有场的圆轨道对照。"],["比较五条径迹","查看两次同速、两次同场和等强反向的记录，比较速率、半径与旋向。"]];
+const attr=(id,k,v)=>$(id).setAttribute(k,String(v));
+const textAt=(id,text)=>{if($(id).textContent!==text)$(id).textContent=text;};
+const xy=(id,x,y)=>{attr(id,'x',x);attr(id,'y',y);};
+const show=(id,ok)=>$(id).style.display=ok?'':'none';
+const source=()=>lab.free?'free':lab.auto||reviewing()?'demo':'guided';
+const rows=()=>M.group(lab.records,source(),lab.state);
+const progress=()=>rows().length;
+const signed=n=>(n>0?'+':n<0?'−':'')+Math.abs(n).toFixed(2);
+const fieldName=b=>!b?'无外磁场':b>0?'⊙ 向外':'⊗ 向里';
+const moving=s=>s.powered&&s.fraction<1;
+const rotation=b=>!b?'直线':b>0?'逆时针':'顺时针';
+const shape=t=>!t.field?'直线':t.hitsWall?'圆弧 · 碰壁':'完整圆';
+const radius=t=>t.radius?t.radius.toFixed(2):'—';
+const uId=u=>'u'+u,bId=b=>'b'+Math.round(100*Math.abs(b));
+let motion=0,replay=null;
+function path(t,fraction,ox,oy,scale){
+  const pos=f=>{const p=M.point(t,f);return (ox+p.x*scale)+','+(oy-p.y*scale);};
+  const start='M'+pos(0);
+  if(!t.radius)return start+'L'+pos(fraction);
+  // Two arcs keep both end points well-defined on a complete circle.
+  const r=t.radius*scale,arc='A'+r+' '+r+' 0 0 '+(t.field>0?0:1)+' ';
+  return start+arc+pos(fraction/2)+arc+pos(fraction);
 }
-
-function progress() {
-  const first = comparisons.findIndex(test => !lab.records.some(row => match(row,test)));
-  return first < 0 ? steps.length-1 : first;
-}
-
-function illuminate() {
-  const state = lab.state;
-  cancelAnimationFrame(animation);
-  state.fraction = 0;
-  state.trace = state.powered ? (globe ? MagneticBeam.orbit(state.voltage,state.field) : MagneticBeam.deflect(state.field)) : null;
-  note();
-  sync();
-  if (!state.trace) return true;
-  let previous = performance.now();
-  let elapsed = 0;
-  function glow(now) {
-    if (lab.state !== state) return;
-    if (!lab.pause && !document.hidden) elapsed += Math.min(50,now-previous);
-    previous = now;
-    state.fraction = Math.min(1,elapsed / 760);
-    render();
-    if (state.fraction < 1) animation = requestAnimationFrame(glow);
-    else sync();
+function draw(s){
+  const t=s.trace;
+  show('beamPath',!!t);show('vectors',!!t);show('magneticForce',!!t?.field);
+  show('fLetter',!!t?.field);show('radiusGuide',!!t?.radius&&!moving(s));
+  if(!t)return;
+  const d=path(t,s.fraction,310,232,18);
+  for(const id of ['halo','ray'])attr(id,'d',d);
+  const end=M.point(t,s.fraction);
+  attr('spot','cx',310+18*end.x);attr('spot','cy',232-18*end.y);
+  if(t.radius&&!moving(s)){
+    const cy=232-Math.sign(t.field)*18*t.radius;
+    attr('radiusLine','d','M229 232V'+cy);
+    attr('orbitCenter','cx',229);attr('orbitCenter','cy',cy);
   }
-  animation = requestAnimationFrame(glow);
-  return true;
-}
-
-function setVoltage(value) {
-  lab.state.voltage = value;
-  return illuminate();
-}
-
-function setField(value) {
-  lab.state.field = value;
-  return illuminate();
-}
-
-function toggle() {
-  lab.state.powered = !lab.state.powered;
-  return illuminate();
-}
-
-function record() {
-  const s = lab.state;
-  if (!s.trace || s.fraction < 1) return note('先开启电子枪，等荧光径迹稳定后再记录。',true);
-  if (lab.records.some(row => match(row,[s.voltage,s.field]))) return note('本组条件已经记录。请改变一个条件。',true);
-  if (!lab.free && !match(s,comparisons[progress()])) {
-    return note('请按关卡所列的电压与磁场条件进行对照，再记录。',true);
+  const f=moving(s)?s.fraction:s.probe/100;
+  const p=M.point(t,f);
+  attr('vectors','transform','translate('+(310+p.x*18)+' '+(232-p.y*18)+')');
+  function arrow(id,letter,x,y,length){
+    const angle=Math.atan2(-y,x)*180/Math.PI;
+    const back=Math.hypot(p.x*18+x*55,p.y*18+y*55)>201;
+    attr(id,'transform','rotate('+angle+') scale(.68)'+(back?' translate(-'+length+' 0)':''));
+    const k=back?-34:35;
+    const side=(letter==='vLetter'?-1:1)*(Math.sign(t.field)||1);
+    xy(letter,k*x-side*20*y,8-k*y-side*20*x);
   }
-  const {points,...values} = s.trace;
-  const data = globe ? {hitsWall:values.hitsWall} : {offset:values.offset};
-  return storeRecord({voltage:values.voltage, field:values.field, radius:values.radius, speed:values.speed, ...data});
+  arrow('speedArrow','vLetter',p.vx,p.vy,79);
+  if(t.field)arrow('magneticForce','fLetter',p.fx,p.fy,70);
+  textAt('probeX',Math.round(f*100)+'%');
+  $('beamProbe').value=String(Math.round(f*100));
 }
-
-function readyToCompare() {
-  if (lab.free) return lab.records.length >= 2;
-  return comparisons.every(test => lab.records.some(row => match(row,test)));
-}
-
-function analyze() {
-  if (!readyToCompare()) return null;
-  const selected = lab.records.slice();
-  if (globe) {
-    const nominal = selected.find(row => match(row,[200,1.2]));
-    const weak = selected.find(row => match(row,[200,0.85]));
-    const fast = selected.find(row => match(row,[260,1.2]));
-    const reversed = selected.find(row => match(row,[200,-1.2]));
-    const text = nominal && weak && fast && reversed
-      ? '200 V 时，磁场从 1.20 mT 减小到 0.85 mT，半径由 ' + fixed(nominal.radius,2) + ' cm 增为 ' + fixed(weak.radius,2) +
-        ' cm。保持 1.20 mT，升至 260 V 后半径为 ' + fixed(fast.radius,2) +
-        ' cm。反向后曲向翻转，半径仍为 ' + fixed(reversed.radius,2) + ' cm；同一电压下磁场只改变速度方向。'
-      : selected.map(row => row.voltage + ' V、' + fmt(row.field) + ' mT：' + (row.radius ? '半径 ' + fixed(row.radius,2) + ' cm' : '直线')).join('；') + '。比较时一次只改一个条件。';
-    return {selected,text};
-  }
-  return {selected,text:selected.map(row => fieldName(row.field) + ' ' + fmt(row.offset) + ' cm').join('，') +
-    '。本次各组加速电压相同，正负表示屏上偏移的方向。磁场区域内电子束弯曲，电子出场后沿切线前进。'};
-}
-
-function gradient(c, x, y, dx, dy, stops) {
-  const fill = c.createLinearGradient(x,y,x+dx,y+dy);
-  stops.forEach(([position,color]) => fill.addColorStop(position,color));
-  return fill;
-}
-
-function path(c, points, color, width) {
-  if (!points.length) return;
-  c.beginPath();c.moveTo(...points[0]);
-  points.slice(1).forEach(p => c.lineTo(...p));
-  c.strokeStyle=color;c.lineWidth=width;c.lineJoin='round';c.stroke();
-}
-
-function fieldGlyph(c,x,y,field) {
-  if (!field) return;
-  circle(c,x,y,7,'#103446','#8cd4e7',1.5);
-  if (field > 0) circle(c,x,y,2.5,'#a9e8fb');
-  else {
-    line(c,x-3,y-3,x+3,y+3,'#a9e8fb',1.6);
-    line(c,x+3,y-3,x-3,y+3,'#a9e8fb',1.6);
-  }
-}
-
-function titleBase(c) {
-  rect(c,0,0,544,330,'#0a202c',12);
-  rect(c,17,39,510,248,'#0b1723',12);
-  rect(c,17,275,510,49,'#153043',6);
-  line(c,18,275,525,275,'#436075',2);
-}
-
-function glassTube(c,s) {
-  const origin = 104;
-  const scale = 15.5;
-  const axis = 167;
-  const x = value => origin + value * scale;
-  rect(c,35,83,480,177,gradient(c,0,83,0,177,[[0,'#658d9d'],[.10,'#274658'],[.54,'#163448'],[.88,'#153041'],[1,'#4a7386']]),58);
-  rect(c,47,90,454,163,'#112a37',48);
-  const fieldX = x(MagneticBeam.entryX);
-  const fieldEdge = x(MagneticBeam.exitX);
-  if (s.field) {
-    rect(c,fieldX,110,fieldEdge-fieldX,117,'#164052',4);
-    c.setLineDash([4,5]);
-    line(c,fieldX,108,fieldX,231,'#82cce1',1.7);
-    line(c,fieldEdge,108,fieldEdge,231,'#82cce1',1.7);
-    c.setLineDash([]);
-    for (const y of [132,209]) for (const px of [fieldX+25,fieldX+80,fieldX+135]) fieldGlyph(c,px,y,s.field);
-  }
-  c.setLineDash([7,6]);
-  line(c,104,axis,460,axis,'#7aabb3',1);
-  c.setLineDash([]);
-  c.beginPath(); c.moveTo(103,139);c.lineTo(460,99);c.lineTo(460,237);c.lineTo(103,201);c.closePath();
-  c.fillStyle='#4b725465';c.fill();
-  c.strokeStyle='#7b9f8a';c.lineWidth=1.5;c.stroke();
-  rect(c,48,147,44,40,'#4a6071',4);
-  rect(c,54,156,39,22,'#9b7852',3);
-  rect(c,95,150,9,34,'#90a2af',2);
-  line(c,25,173,47,173,'#db996f',3);
-  line(c,25,171,25,276,'#db996f',3);
-  if (s.field) {
-    const magnet = gradient(c,161,0,160,0,[[0,'#434c63'],[.5,'#75535d'],[1,'#bc686a']]);
-    rect(c,180,63,123,37,magnet,7);
-    rect(c,214,80,66,17,s.field > 0 ? '#986972' : '#59829c',3);
-    label(c,s.field > 0 ? '磁极 N' : '磁极 S',248,94,'#f5e8d3',15,'center');
-    rect(c,180,237,123,25,'#405b75',6);
-    label(c,s.field > 0 ? 'S' : 'N',244,254,'#e5edf4',15,'center');
-    label(c,'近似匀强磁场区',232,55,'#c7e9f5',20,'center');
-  } else {
-    rect(c,407,51,105,32,'#653e48',6);
-    label(c,'磁铁移开',459,74,'#f8d5c0',18,'center');
-  }
-  if (s.trace) {
-    const p = s.trace.points.slice(0,Math.ceil(s.trace.points.length*s.fraction)).map(({x:value,y})=>[x(value),axis-y*scale]);
-    c.save();c.shadowBlur=12;c.shadowColor='#86fd80';
-    path(c,p,'#5fc076aa',6);path(c,p,'#c2ffad',2.5);
-    if (p.length) circle(c,...p.at(-1),4,'#d6ffc0');
-    c.restore();
-  }
-  label(c,'电子枪',76,306,'#c6dbe6',22,'center');
-  label(c,'倾斜荧光板（投影视图）',405,306,'#c6dbe6',21,'center');
-}
-
-function coil(c,x,y,layer) {
-  c.save();
-  const foreground=layer==='front';
-  const [start,end]=foreground?[-.9,3.95]:layer==='occluded'?[3.95,Math.PI*2-.9]:[0,Math.PI*2];
-  c.beginPath();c.ellipse(x,y,108,113,0,start,end);
-  c.strokeStyle=foreground?'#543a30':'#3f3832';c.lineWidth=15;c.stroke();
-  for(const delta of [-8,-4,0,4,8]){
-    c.beginPath();c.ellipse(x+delta,y,108,113,0,start,end);
-    c.strokeStyle=foreground?(delta===0?'#e0ad78':'#ad7953'):'#92674c';
-    c.lineWidth=2.1;c.stroke();
-  }
-  c.restore();
-}
-
-function bulb(c,s) {
-  const cx = 281, cy = 158, scale = 9.2;
-  rect(c,88,247,373,24,gradient(c,0,247,0,24,[[0,'#637979'],[1,'#29434d']]),7);
-  for(const x of [203,358]){
-    rect(c,x-12,225,24,34,'#435e64',6);
-    rect(c,x-18,247,36,12,'#818f86',4);
-    circle(c,x,252,4,'#b3b9ab','#3d4e54',1.1);
-  }
-  coil(c,260,151,'back');
-  coil(c,306,160,'occluded');
-  const glass = c.createRadialGradient(245,119,5,281,158,107);
-  glass.addColorStop(0,'#274c5e');glass.addColorStop(.64,'#142d3e');glass.addColorStop(.93,'#274454');glass.addColorStop(1,'#87baca');
-  circle(c,cx,cy,103,glass,'#b3d6de',1.8);
-  c.beginPath();c.arc(cx,cy,94,3.46,4.76);c.strokeStyle='#bdd7e096';c.lineWidth=3;c.stroke();
-  c.beginPath();c.arc(cx,cy,96,.6,1.34);c.strokeStyle='#8cb7c56d';c.lineWidth=2;c.stroke();
-  c.beginPath();c.arc(cx-11,cy-8,88,3.53,4.28);c.strokeStyle='#e1f2ed51';c.lineWidth=1.6;c.stroke();
-  rect(c,103,148,114,20,gradient(c,0,148,0,20,[[0,'#8da2b0'],[.5,'#43596c'],[1,'#153546']]),5);
-  rect(c,193,145,19,27,gradient(c,0,145,0,27,[[0,'#ded6ab'],[.45,'#a89366'],[1,'#584836']]),3);
-  for(const x of [197,207])line(c,x,146,x,172,'#d7c393',1.5);
-  rect(c,106,184,43,43,gradient(c,0,184,0,43,[[0,'#6b8188'],[1,'#28465b']]),5);
-  circle(c,116,193,3,'#aeb7a5','#3d545d',1);
-  const lead = s.powered ? '#c79e76' : '#6e8598';
-  path(c,[[107,158],[80,158],[80,207],[106,207]],lead,3);
-  path(c,[[126,227],[126,237],[171,237],[171,162]],lead,3);
-  for (const x of [221,327]) for (const y of [112,209]) fieldGlyph(c,x,y,s.field);
-  c.setLineDash([5,5]);line(c,213,cy,379,cy,'#6f99a7',1);c.setLineDash([]);
-  if (s.trace) {
-    const coords = s.trace.points.slice(0,Math.ceil(s.trace.points.length*s.fraction)).map(({x,y})=>[cx+x*scale,cy-y*scale]);
-    c.save();c.shadowBlur=11;c.shadowColor='#7efe90';
-    path(c,coords,'#58d88088',6);path(c,coords,'#c1fca9',2.2);
-    c.restore();
-    if (s.fraction === 1 && s.trace.radius) {
-      const yCenter = cy - Math.sign(s.field) * s.trace.radius * scale;
-      const xCenter = cx + MagneticBeam.sourceX*scale;
-      c.setLineDash([4,4]);line(c,xCenter,cy,xCenter,yCenter,'#f5c88a',1.8);c.setLineDash([]);
-      circle(c,xCenter,yCenter,3,'#f6d89d');
-      label(c,'r',xCenter+8,(cy+yCenter)/2,'#f6d89d',20);
+function stop(){cancelAnimationFrame(motion);motion=0;lastFrame=null;}
+function wake(){
+  if(motion||replay||!moving(lab.state))return;
+  function tick(now){
+    motion=0;
+    const s=lab.state;
+    if(replay||!moving(s))return;
+    if(!lab.pause&&!document.hidden){
+      M.advance(s,lastFrame===null?0:clamp(now-lastFrame,0,64)/1000);
+      if(!moving(s)){lastFrame=null;sync();return;}
+      draw(s);
     }
+    lastFrame=now;wake();
   }
-  coil(c,306,160,'front');
-  path(c,[[367,253],[419,253],[419,226],[461,226]],'#c59474',2.5);
-  path(c,[[385,237],[432,237],[432,211],[461,211]],'#a9745c',2.5);
-  rect(c,452,191,63,59,gradient(c,0,191,0,59,[[0,'#839294'],[.24,'#4b6875'],[1,'#284754']]),6);
-  rect(c,462,201,44,34,'#263d48',5);
-  for(const y of [211,226]){
-    circle(c,461,y,5.5,'#243b49','#c5b497',1.3);
-    circle(c,461,y,2.9,'#bb8b61');
-  }
-  circle(c,477,218,4,s.field ? '#8ee3ae' : '#526e7b');
-  circle(c,497,218,5,'#1c3342','#9ab3bf',1);
-  const scaleStart = 425;
-  line(c,scaleStart,77,scaleStart+5*scale,77,'#d2e9f0',2);
-  for (const x of [scaleStart,scaleStart+5*scale]) line(c,x,72,x,83,'#d2e9f0',2);
-  label(c,'5 cm',scaleStart+2.5*scale,63,'#d2e9f0',15,'center');
-  label(c,'圆弧在观察平面上的投影',271,306,'#c6dbe6',19,'center');
+  motion=requestAnimationFrame(tick);
 }
-
-function render() {
-  const s = lab.state;
-  if (!lab.auto && s.trace && s.fraction < 1) {
-    $('freeBtn').disabled = true;
-    $('autoDemoBtn').disabled = true;
-  }
-  $('gunPower').textContent = s.powered ? '关闭电子枪' : '开启电子枪';
-  $('gunPower').setAttribute('aria-pressed',String(s.powered));
-  $('fieldSelect').value = String(s.field);
-  if (globe) $('gunVoltage').value = String(s.voltage);
-  const trace = s.fraction === 1 && s.trace;
-  $('beamSpeed').textContent = trace ? fixed(trace.speed / 1e6,2) + ' ×10⁶ m/s' : '—';
-  $('beamField').textContent = s.field ? fieldName(s.field) + ' · ' + fmt(s.field) + ' mT' : '0.00 mT';
-  $('beamReading').textContent = trace ? globe ? (trace.radius ? fixed(trace.radius,2) + ' cm' : '直线') : (fmt(trace.offset) + ' cm') : '—';
-  const c = frame('tubeScene',544,330);
-  if (!c) return;
-  titleBase(c);
-  label(c,globe ? '均匀磁场的平面视图' : '真空电子束管',24,28,'#bddde8',22);
-  label(c,!s.powered ? '待通电' : s.fraction < 1 ? '观察荧光径迹…' : '径迹已稳定',519,28,'#97d6bd',17,'right');
-  if (globe) bulb(c,s);
-  else glassTube(c,s);
+function operate(key,value){
+  if(replay)return false;
+  const s=lab.state;
+  if(key==='repeat'){
+    if(!s.trace||moving(s))return false;
+    s.fraction=0;
+  }else if(!M.operate(s,key,value))return false;
+  if(key==='power'&&s.powered&&!lab.free&&lab.result){invalidateResult();renderRecords();}
+  stop();lab.freeFresh=false;note();sync();wake();return true;
 }
-
-function chart(result) {
-  if (!result) return;
-  const c = frame('recordChart',356,207);
-  if (!c) return;
-  rect(c,0,0,356,207,'#0a2635',6);
-  label(c,globe ? '圆弧半径 / cm' : '荧光板横向投影',12,25,'#d2eaf5',16);
-  if (globe) {
-    for (const [i, record] of result.selected.entries()) {
-      const y = 53 + i*30;
-      label(c,record.voltage + ' V  ' + fmt(record.field) + ' mT',12,y+3,'#c4dfec',12);
-      if (record.radius) {
-        rect(c,146,y-10,Math.min(135,record.radius*19),12,colorFor(record.field),3);
-        label(c,fixed(record.radius,2),340,y+2,'#e6f5f7',13,'right');
-      } else label(c,'直线',146,y+3,'#c4dfec',13);
-    }
-  } else {
-    c.setLineDash([4,4]);
-    for (const x of [100,218]) line(c,x,43,x,170,'#82bec6',1);
-    line(c,34,107,336,107,'#57828f',1);
-    c.setLineDash([]);
-    for (const record of result.selected) {
-      const {points} = MagneticBeam.deflect(record.field);
-      path(c,points.map(({x,y})=>[34+x*13.15,107-y*18]),colorFor(record.field),2.4);
-    }
-    label(c,'入场',100,190,'#c4dfec',14,'center');
-    label(c,'离场',218,190,'#c4dfec',14,'center');
-  }
+function interrupt(){lastFrame=null;}
+function candidate(){
+  return !replay&&M.reading(lab.state,lab.records,source());
 }
-
+function record(){
+  if(!candidate())return note('按提示设置电压和磁场，等慢放结束后再记录。',true);
+  return storeRecord(M.take(lab.state,lab.records,source()));
+}
+function comparison(){
+  if(replay||moving(lab.state))return null;
+  if(lab.free)return M.pair(lab.records);
+  const group=rows();
+  return group.length===5?{group,key:'guided'}:null;
+}
+function analyze(){
+  const pair=comparison();
+  if(!pair)return null;
+  const {group,key}=pair;
+  if(key==='guided'){
+    const [line,base,strong,fast,flip]=group;
+    return {group,text:'记录 '+line.id+' 无场，径迹笔直。记录 '+base.id+'、'+strong.id+' 同速，磁场增强，半径由 '+radius(base)+' cm 减至 '+radius(strong)+' cm。记录 '+strong.id+'、'+fast.id+' 同场，速率提高，半径增至 '+radius(fast)+' cm。记录 '+base.id+'、'+flip.id+' 只反转磁场，旋向相反，半径均为 '+radius(base)+' cm。'};
+  }
+  const [a,b]=group;
+  const why={
+    presence:'同一电压下，无磁场时沿直线运动，有横向磁场时径迹弯曲。',
+    reverse:'同一电压下，磁场等强反向，旋向相反，半径不变。',
+    strength:'速率相同，磁场越强，半径越小。',
+    speed:'磁场相同，加速电压越高，速率越大，半径越大。'
+  };
+  const detail=r=>'记录 '+r.id+' 为'+(r.radius?rotation(r.field)+'，半径 '+radius(r)+' cm':'直线');
+  return {group,text:detail(a)+'。'+detail(b)+'。'+why[key]};
+}
+function history(){
+  if(replay&&!lab.records.some(r=>r.id===replay.id)){replay=null;wake();}
+  for(const [i,tr] of [...$('recordBody').rows].entries()){
+    const row=lab.records[i],button=document.createElement('button');
+    button.type='button';button.className='replay-reading';button.textContent='回看';
+    button.setAttribute('aria-label','回看记录 '+row.id);
+    button.disabled=locked();
+    button.onclick=()=>{
+      if(locked()||!M.valid(row))return;
+      stop();replay={...M.restoreRow(row),id:row.id};
+      dataPanel(false);note();sync();$('labBench').scrollIntoView({block:'nearest'});
+    };
+    tr.lastElementChild.prepend(button);
+  }
+  const rows=lab.result?.group;
+  visible('recordChart',!!rows);
+  const chart=$('recordChart');
+  if(!rows){chart.replaceChildren();return;}
+  const curves=rows.map((r,i)=>{
+    const color=['#a7d9ff','#fece78','#74edc1','#e8acff','#ff9682'][i];
+    const t=M.orbit(r.voltage,r.field);
+    return '<path d="'+path(t,1,155,93,7.8)+'" stroke="'+color+'" stroke-width="2" fill="none"/>'+
+      '<g transform="translate(0 '+(201+23*i)+')"><path d="M10 -5H26" stroke="'+color+'" stroke-width="3"/>'+
+      '<text x="32">#'+r.id+'</text><text x="83">'+r.voltage+' V</text><text x="145">'+signed(r.field)+' mT</text><text x="233">'+(r.radius?radius(r)+' cm':'直线')+'</text></g>';
+  });
+  chart.innerHTML='<svg viewBox="0 0 310 '+(193+rows.length*23)+'" aria-label="按同一比例叠加的径迹，编号对应表中记录">'+
+    '<circle cx="155" cy="93" r="85.8" fill="#123344" stroke="#71a7b9"/>'+curves.join('')+'</svg>';
+}
+function guide(s){
+  if(replay)return ['','正在回看记录 '+s.id+'，点“回到现场”继续。'];
+  if(!lab.free&&progress()===5)return ['',lab.done?'对照完成，可从数据面板回看。':'五组已记录，点“比较五条径迹”。'];
+  if(!s.powered)return ['gunPower','开启电子枪。改变线圈电流不影响电子枪的通断。'];
+  if(moving(s))return ['','正在慢放，注意速度和力的方向。'];
+  if(lab.free)return ['',s.saved?'只改一项再记录，或回看已保存的径迹。':'试试 0.85 mT，观察径迹到达泡壁的位置。'];
+  if(candidate())return ['','可以记录了。拖动观察点看速度与力的方向。'];
+  const [u,b]=M.targets[progress()];
+  if(u!==s.voltage)return [uId(u),'调节加速电压至 '+u+' V。'];
+  if(s.level!==Math.abs(b))return [bId(b),b?'将磁场大小调至 '+Math.abs(b).toFixed(2)+' mT。':'断开线圈，先观察无磁场的直线。'];
+  return ['beamFlip','反转线圈电流，使磁场'+(b>0?'向外。':'向里。')];
+}
+function render(){
+  const s=replay||lab.state,t=s.trace,field=s.field,ready=t&&!moving(s);
+  const [cue,hint]=guide(s);
+  textAt('beamTitle',replay?'回看 · 记录 '+s.id:'洛伦兹力演示仪');
+  textAt('beamHint',hint);
+  textAt('beamStatus',!s.powered?'电子枪关闭':moving(s)?'径迹慢放':rotation(field));
+  textAt('beamRegion',!s.powered?'正视 · 待发射':!field?'正视 · F = 0':'正视 · F ⊥ v');
+  textAt('beamOffset',ready?(field?'半径 '+radius(t)+' cm':'无场直线'):'半径 —');
+  textAt('gunPower',s.powered?'关闭电子枪':'开启电子枪');
+  attr('gunPower','aria-pressed',s.powered);
+  attr('heater','stroke',s.powered?'#ffd773':'#996e55');
+  show('acceleration',s.powered);
+  textAt('beamSpeed',ready?(t.speed/1e6).toFixed(2)+' ×10⁶ m/s':'—');
+  textAt('pathLabel',ready?shape(t):'—');
+  textAt('beamField',fieldName(field));textAt('beamVoltage',s.voltage+' V');
+  textAt('levelText',s.level.toFixed(2)+' mT');
+  textAt('axisText',field?'B':'B = 0');
+  textAt('fieldIcon',field>0?'⊙':field<0?'⊗':'—');
+  textAt('fieldWord',!field?'无场':field>0?'向外':'向里');
+  show('fieldArrow',!!field);show('coilCurrent',!!field);
+  attr('fieldArrow','transform','translate(230 85) rotate('+(field<0?180:0)+')');
+  attr('coilCurrent','transform',field<0?'translate(0 464) scale(1 -1)':'scale(1)');
+  attr('tubeScene','data-field',field);
+  attr('tubeScene','aria-label','正视球泡，'+fieldName(field)+'，'+(!t?'关闭电子枪':ready?shape(t)+'，'+rotation(field):'径迹慢放'));
+  for(const v of M.voltages)attr(uId(v),'aria-pressed',v===s.voltage);
+  for(const b of M.levels)attr(bId(b),'aria-pressed',b===s.level);
+  for(const id of ['gunPower','beamFlip',...M.voltages.map(uId),...M.levels.map(bId)]){
+    $(id).disabled=!!replay;
+    attr(id,'data-cue',cue===id);
+  }
+  $('beamFlip').disabled=!!replay||!s.level;
+  $('beamRepeat').disabled=!!replay||!ready;
+  visible('beamReturn',!!replay);
+  for(const id of ['gunPower','beamRepeat'])visible(id,!replay);
+  $('beamProbe').disabled=!!replay||!ready;
+  if(!t){textAt('probeX','—');$('beamProbe').value=String(s.probe);}
+  draw(s);
+}
+function bind(){
+  for(const v of M.voltages)action(uId(v),()=>operate('voltage',v));
+  for(const b of M.levels)action(bId(b),()=>operate('level',b));
+  for(const [id,key] of [['gunPower','power'],['beamFlip','flip'],['beamRepeat','repeat']])action(id,()=>operate(key));
+  action('beamProbe',e=>{
+    const s=lab.state;
+    if(replay||!s.trace||moving(s))return;
+    s.probe=Number(e.target.value);draw(s);
+  },'input');
+  action('beamReturn',()=>{replay=null;note();sync();wake();});
+  window.addEventListener('blur',interrupt);
+}
+async function demo(d){
+  const set=async(id,key,value)=>{
+    await d.press(id,()=>operate(key,value));
+    await d.until(()=>!moving(lab.state));
+  };
+  await set('gunPower','power');
+  for(const [u,b] of M.targets){
+    const s=lab.state;
+    if(s.voltage!==u)await set(uId(u),'voltage',u);
+    if(s.level!==Math.abs(b))await set(bId(b),'level',Math.abs(b));
+    if(s.field!==b)await set('beamFlip','flip');
+    await d.observe('tubeScene');
+    await d.record();
+  }
+  await d.analyze();
+}
 launch({
-  steps, create, progress, render, record, analyze, chart,
-  columns:['加速电压 / V','磁场 / mT','速率 / 10⁶ m·s⁻¹',globe ? '圆弧半径 / cm' : '屏上偏移 / cm'],
-  row:row=>[row.voltage,fmt(row.field),fixed(row.speed/1e6,2),
-    globe ? (row.radius ? fixed(row.radius,2) : '直线') : fmt(row.offset)],
-  showRecord:()=>!lab.done && (lab.free || !readyToCompare()),
-  showAnalysis:()=>!lab.done && (lab.free || readyToCompare()),
-  status:()=>!lab.state.powered ? '电子枪断开' : lab.state.fraction < 1 ? '观察径迹' : '可记录当前条件',
-  freeTitle:globe ? '改变磁场和电子初速度' : '自由比较三种磁场方向',
-  freeHint:'开启电子枪，比较不同条件。选择一次只改一个条件的两组记录，观察弯曲的大小与方向。',
-  bind() {
-    action('gunPower',toggle);
-    action('fieldSelect',event=>setField(Number(event.currentTarget.value)),'change');
-    if (globe) action('gunVoltage',event=>setVoltage(Number(event.currentTarget.value)),'change');
-  },
-  reset(){cancelAnimationFrame(animation);},
-  async demo(d) {
-    await d.press('gunPower',toggle);
-    for (const [voltage,field] of comparisons) {
-      if (voltage !== lab.state.voltage) await d.press('gunVoltage',()=>setVoltage(voltage));
-      if (field !== lab.state.field) await d.press('fieldSelect',()=>setField(field));
-      await d.wait(1740);
-      await d.record();
-    }
-    await d.analyze();
-  }
+  steps,progress,create:M.create,reset(){stop();replay=null;},resume:wake,
+  render,renderHistory:history,record,analyze,bind,demo,
+  status:()=>replay?'回看记录':!lab.state.powered?'电子枪关闭':moving(lab.state)?'慢放中':rotation(lab.state.field),
+  freeTitle:'调电压与磁场，观察径迹',
+  freeHint:'自动比较最近一对有效记录。固定电压单改磁场强弱或方向，或固定非零磁场只改电压。',
+  analysisHint:'请保存可比较的稳定径迹。',
+  columns:['记录','U / V','B / mT','径迹','半径 / cm','速率 / 10⁶ m·s⁻¹'],
+  row:r=>[r.id,r.voltage,signed(r.field),r.field?rotation(r.field)+(r.hitsWall?'弧':'圆'):'直线',radius(r),(r.speed/1e6).toFixed(2)],
+  showRecord:()=>Boolean(candidate()),showAnalysis:()=>!lab.result&&!!comparison()
 });
 
 })();
@@ -2771,7 +2897,7 @@ launch({
       installDesktopPanels();
     })();
   </script>
-<script type="application/json" data-middle-task-config>{"liveHint": true, "steps": [{"title": "留一条无磁场的直线作基准", "hint": "保持外磁场为零，接通电子枪，观察径迹。"}], "recordLabel": "记录这条径迹", "analysisLabel": "比较观测记录"}</script>
+<script type="application/json" data-middle-task-config>{"liveHint":true,"recordLabel":"保存本次观察","analysisLabel":"比较五条径迹","steps":[{"title":"无场看直线","hint":"保持 200 V 和线圈断开，开启电子枪。观察球泡中的发光径迹，等慢放结束后记录。"},{"title":"向里加场，观察圆轨道","hint":"在励磁控制区点 1.20，确认磁场向里。观察电子绕行一周后记录。"},{"title":"固定速率，增强磁场","hint":"保持 200 V，将向里的磁场增强到 1.65 mT。观察圆的大小并记录。"},{"title":"固定磁场，提高速率","hint":"保持向里 1.65 mT，将电压升至 260 V。比较前后两次半径并记录。"},{"title":"恢复原条件，反向励磁","hint":"调回 200 V、1.20 mT，反转线圈电流使磁场向外。记录后与首次有场的圆轨道对照。"},{"title":"比较五条径迹","hint":"查看两次同速、两次同场和等强反向的记录，比较速率、半径与旋向。"}],"controls":[]}</script>
 <style>
 #taskCard .lesson-actions,#taskCard .lesson-actions > :is(div,section,fieldset){
   display:flex;align-items:center;flex-wrap:wrap;gap:6px;min-width:0;max-width:100%;
@@ -3362,8 +3488,8 @@ html[data-middle-compact-header] #taskCard [data-task-tools] > #themeToggle {
       frame = 0;
     });
   }
-  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', mount, {once:true});
-  else mount();
+  window.labSoundBus?.mountControls();
+  mount();
 })();
 </script>
 </body>
