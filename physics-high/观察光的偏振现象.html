@@ -958,12 +958,6 @@ body #app #stage #playfield{position:relative;inset:auto}
   }
 </style>
 
-<style id="optical-apparatus-labels">
-#labBench .optical-key{display:flex;align-items:baseline;justify-content:space-between;gap:8px;flex-wrap:wrap;padding:0 4px;margin:1px 0 5px;color:#c6e1e9;font-size:13px;font-weight:650;line-height:1.3}
-#labBench .bench-live output{font-size:clamp(15px,1.55vw,18px);font-weight:750;font-variant-numeric:tabular-nums}
-#labBench .bench-live span{white-space:normal}
-#labBench :is(#polARead,#polBRead){font-size:16px}
-</style>
 <style id="lab-stage-typography">
   #stage {
     --lab-stage-font: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif;
@@ -1097,7 +1091,7 @@ body #app #stage #playfield{position:relative;inset:auto}
     return true;
   }
   window.labSoundBus = {
-    unlock, play, setMuted, hush,
+    unlock, play, setMuted, hush, mountControls: mount,
     getContext: () => unlocked && ctx?.state === 'running' ? ctx : null,
     getInput: () => master,
     get muted() { return muted; },
@@ -1109,6 +1103,7 @@ body #app #stage #playfield{position:relative;inset:auto}
   document.addEventListener('visibilitychange', () => { if (document.hidden) hush(); });
   window.addEventListener('pagehide', hush);
   function mount() {
+    if (button) return;
     const stage = document.querySelector('#stage'); if (!stage) return;
     button = stage.querySelector('#audioToggle');
     if (!button) {
@@ -1209,39 +1204,251 @@ body #app #stage #playfield{position:relative;inset:auto}
   </div>
 
   <div class="task-card" id="taskCard">
-    <div class="task-step" id="taskStep">关卡 1 / 4</div>
+    <div class="task-step" id="taskStep">关卡 1 / 6</div>
     <div class="task-text">
       <div id="taskText">让自然光通过一片</div>
-      <div class="task-hint" id="taskHint">开启普通灯，将 P 片放入光路。观察透过 0° 透振轴后的屏面，再记录。</div>
+      <div class="task-hint" id="taskHint">打开普通灯，比较无片时的白屏和插入 P 片后的白屏。保持 P 在 0°，移开 Q，保存观察。</div>
     </div>
     <div class="progress-dots" id="dots"></div>
   </div>
 
-  <div class="quiz-card" id="quizCard" aria-live="polite" hidden>
-    <div class="quiz-prompt">
-      <span aria-hidden="true">🧠</span>
-      <span id="quizText">完成观察后显示结论小测。</span>
-    </div>
-    <div class="quiz-row" id="quizRow"></div>
-  </div>
-
   <main id="stage" aria-label="物理实验台">
     <div class="hud" id="hud">
-      <span class="tag mode-strip" id="modeTag">模式：闯关模式 · 关卡 1/4</span>
+      <span class="tag mode-strip" id="modeTag">闯关模式 · 关卡 1/6</span>
       <span class="tag" id="statusTag">状态：待操作</span>
     </div>
     <button class="hint-lamp" id="hintLamp" type="button" data-stage-hint="managed" aria-label="查看提示" aria-controls="hintPop" aria-expanded="false">💡</button>
     <div class="hint-pop" id="hintPop" role="status"></div>
     <div class="lab-area" id="labArea"><div class="playfield" id="playfield">
       <div id="labBench">
-<div class="optical-key" aria-hidden="true"><span>普通灯</span><span>P 片</span><span>Q 片</span><span>光屏</span></div>
-<canvas id="scene" class="instrument" aria-label="普通灯、两片可转动偏振片、实际透光和光屏" style="--ratio:1.8"></canvas>
-<div class="bench-card bench-live" aria-label="当前观察">
-  <span><b>相对透射</b> <output id="polLightRead">—</output></span>
-  <span><b>透振轴夹角</b> <output id="polAngleRead">—</output></span>
-</div>
+<style id="polarization-style">
+#stage #labBench{display:grid;grid-template-columns:minmax(0,1.62fr) minmax(0,1fr);align-items:center;max-width:945px;width:100%;margin:auto;gap:12px;--ra-ink:#e4eff6;--ra-dim:#b5ccd8;--ra-mint:#8aefd8;--ra-gold:#ffd093;--ra-panel:#102530;--ra-deep:#091c26;--ra-line:#476576}
+:root[data-theme="light"] #app #stage #labBench{--ra-ink:#12304a;--ra-dim:#36556c;--ra-mint:#006d61;--ra-gold:#93480b;--ra-panel:#edf5fa;--ra-deep:#fff;--ra-line:#9ab6c9}
 
-<p id="benchFeedback" class="readiness" role="status" hidden></p>
+
+
+#labBench .field-card{min-width:0;border:1px solid var(--ra-line);border-radius:13px;overflow:hidden;background:var(--ra-panel);color:var(--ra-ink)}
+#labBench .field-band{display:flex;align-items:center;justify-content:space-between;padding:8px 10px;gap:4px;line-height:1.3;font-size:14px}
+#labBench .field-band output,#labBench .field-band span{font-weight:700;color:var(--ra-mint)}
+#app #stage #labBench [hidden]{display:none!important}
+#labBench .field-note{line-height:1.45;color:var(--ra-dim);font-size:14px;margin:0;padding:7px 10px}
+#labBench #fieldHint,#labBench #benchFeedback{font-weight:650;color:var(--ra-gold)}
+.field-controls{display:flex;align-items:center;flex-wrap:wrap;gap:6px;padding:4px 8px 8px}
+#app #stage .field-controls :is(button,select){flex:1;min-width:0;min-height:44px;padding:5px 7px;font-size:14px;margin:0;border:1px solid var(--ra-line);background:var(--ra-deep);color:var(--ra-ink);border-radius:9px}
+.field-controls:not(:has(:not([hidden]))){display:none}
+#labBench .field-data{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;padding:7px}
+#labBench .field-data>div{min-width:0;background:var(--ra-deep);border-radius:8px;padding:8px}
+#labBench .field-data b{display:block;color:var(--ra-ink);font-size:15px;line-height:1.5}
+#labBench .field-data small{font-size:13px;display:block;color:var(--ra-dim);line-height:1.4}
+#app #stage #dataDock #recordChart{aspect-ratio:auto}
+#app #stage #dataDock #recordChart svg{background:#0c2530;width:100%;display:block;border-radius:8px}
+#app #stage #dataDock #recordChart text{font-size:14px;fill:#edfbff}
+#app #stage :is(#dataDock,#dataTab) :is(#dataNotice,#mobileNotice).show{color:#fff!important}
+#app #stage #dataDock #recordsTable:not([hidden]){display:block;width:100%;table-layout:fixed}
+#app #stage #dataDock #recordsTable thead{display:none}
+#app #stage #recordBody{display:grid;gap:7px}
+#app #stage #recordBody tr{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));border:1px solid #637783;border-radius:10px;padding:5px}
+#app #stage #recordBody td{display:block;white-space:normal;word-break:break-word;padding:4px;font-size:15px;border:0;text-align:center}
+#app #stage #recordBody td::before{content:attr(data-label);display:block;opacity:.88;font-size:12px}
+#app #stage #recordBody td:last-child::before{display:none}
+#app #stage #recordBody .remove-reading{min-height:44px;min-width:54px}
+#app #stage #dataDock #recordBody tr{gap:4px}
+#app #stage #dataDock #recordBody td{min-width:0;font-size:14px}
+#app #stage #dataDock #recordBody td:last-child{display:flex;align-items:center;justify-content:center}
+#app #stage #dataDock #recordBody td:last-child{gap:4px;flex-wrap:wrap}
+#app #stage #dataDock #recordBody td:last-child button{margin:0;min-width:44px;padding:4px}
+@media(min-width:721px){#stage #labBench{padding-top:39px}}
+@media(max-width:820px){
+  #stage #labBench{grid-template-columns:minmax(0,1fr);gap:8px;max-width:580px}
+  #labBench .field-band{font-size:13px;padding:6px}
+  #labBench .field-note{font-size:13px;padding:6px 8px}
+}
+#labBench .field-controls{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));padding:5px 9px 9px;gap:7px}
+#app #stage #labBench .field-controls button{cursor:pointer;white-space:normal;padding:5px;line-height:1.35}
+#app #stage #labBench .field-controls button:disabled{opacity:.55;cursor:default}
+#app #stage #labBench .field-controls button[aria-pressed=true],#app #stage #labBench button[data-cue=true]{background:#145849;color:#fff;border-color:#7edbb5}
+#labBench .field-controls button b{font:700 15px/1.4 system-ui;letter-spacing:1px;margin-left:4px}
+#stage #labBench{grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);align-items:start;max-width:960px}
+#labBench #polTrack{position:relative;background:linear-gradient(#1a384a,#0b1d2b)}
+#labBench #polTrack svg,#labBench .pol-dial svg{display:block;width:100%;height:auto;margin:0;max-width:none;background:transparent}
+#labBench #polTrack text,#labBench .pol-dial text{font:600 14px system-ui;fill:#e3f0f5;text-anchor:middle}
+#labBench #polTrack text{font-size:32px}
+#labBench #polTrack #lamp{color:#ffdf8b}
+#labBench #polTrack[data-on="false"] #lamp{color:#637988}
+#labBench #polTrack[data-on="false"] #lamp :is(ellipse[fill="url(#shine)"],path:last-of-type){display:none}
+#app #stage #labBench .pol-hot{position:absolute;top:41.43%;transform:translate(-50%,-50%);width:17%;height:52%;min-width:44px;min-height:44px;padding:0;border:0;box-shadow:none;margin:0;background:transparent;cursor:pointer}
+#app #stage #labBench :is(.pol-hot,.pol-dial):focus-visible{outline:2px solid #ffce75;outline-offset:-3px}
+#labBench .pol-wheels{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;padding:0 6px}
+#labBench .pol-wheel{min-width:0}
+#app #stage #labBench .pol-dial{width:100%;max-width:190px;display:block;aspect-ratio:1;touch-action:none;cursor:grab;min-width:0;margin:0 auto 6px;background:transparent;padding:0;border:0;border-radius:50%;box-shadow:none}
+#app #stage #labBench .pol-dial:active{cursor:grabbing}
+#app #stage #labBench .pol-dial:disabled{opacity:.5;cursor:default}
+#labBench .pol-wheel .field-controls{padding:2px 0 6px;gap:5px}
+#labBench .pol-wheel .field-band{padding:7px 4px}
+#labBench .pol-wheel .field-controls button{font:600 14px system-ui}
+#labBench #polScreen{position:relative;display:flex;align-items:center;justify-content:space-between;gap:6px;margin:0 7px 7px;padding:8px;background:var(--ra-deep);border-radius:9px;font-size:14px}
+#labBench #polPatch{width:39%;height:53px;overflow:hidden;border-radius:6px;background:#344453;border:2px solid #657a88}
+#labBench #polPatch i{display:block;width:100%;height:100%;background:radial-gradient(ellipse closest-side,#fff9c8 32%,#fed675c9 76%,transparent 100%)}
+#labBench #polScreen b{display:block;font-size:19px;color:var(--ra-mint);font-variant-numeric:tabular-nums}
+#labBench #benchFeedback{grid-column:1/-1}
+#app #stage #dataDock #recordBody tr{grid-template-columns:repeat(2,minmax(0,1fr))}
+#app #stage #dataDock #recordBody tr[data-picked="true"]{border-color:#40bda7;box-shadow:inset 3px 0 #40bda7}
+#app #stage #dataDock #recordChart text{font:600 15px system-ui}
+#app #stage #dataDock #recordChart{margin-bottom:7px}
+#app #stage #dataDock #resultNote{white-space:pre-line}
+@media(max-width:820px){#stage #labBench{grid-template-columns:minmax(0,1fr);max-width:540px}}
+</style>
+<section class="field-card" id="polBench">
+  <div class="field-band"><strong>自然光 · 光具座</strong><output id="polStatus"></output></div>
+  <div id="polTrack" data-on="false">
+    <svg viewBox="0 0 770 420" role="img" aria-label="从左到右依次为普通灯、偏振片 P、偏振片 Q 和白屏">
+      <defs><linearGradient id="paper">
+              <stop stop-color="#b7c6d4"/><stop offset=".18" stop-color="#f2f5f4"/><stop offset=".94" stop-color="#e1ebec"/><stop offset="1" stop-color="#aabac0"/>
+            </linearGradient><linearGradient id="steel">
+            <stop stop-color="#354d64"/><stop offset=".2" stop-color="#8ca4b9"/><stop offset=".37" stop-color="#eff4ef"/>
+            <stop offset=".6" stop-color="#91a9bc"/><stop offset=".8" stop-color="#4c687c"/><stop offset="1" stop-color="#283b51"/>
+          </linearGradient>
+          <linearGradient id="metal" x1="0" y1="0" x2="0" y2="1">
+            <stop stop-color="#c2d7e6"/><stop offset=".18" stop-color="#7893aa"/><stop offset=".22" stop-color="#526778"/>
+            <stop offset=".6" stop-color="#283b4f"/><stop offset=".94" stop-color="#152637"/><stop offset="1" stop-color="#728fa1"/>
+          </linearGradient>
+          <linearGradient id="knurled" x1="0" y1="0" x2=".2" y2="1">
+            <stop stop-color="#ffde94"/><stop offset=".2" stop-color="#dd982d"/><stop offset=".7" stop-color="#b46916"/><stop offset="1" stop-color="#733408"/>
+          </linearGradient>
+          <linearGradient id="glass" x1="0" y1=".12" x2="1" y2=".96">
+            <stop stop-color="#75b5ed" stop-opacity=".6"/><stop offset=".42" stop-color="#74e4ed" stop-opacity=".19"/>
+            <stop offset=".46" stop-color="#fff" stop-opacity=".41"/><stop offset=".5" stop-color="#fff" stop-opacity=".16"/>
+            <stop offset=".64" stop-color="#4694c6" stop-opacity=".4"/><stop offset="1" stop-color="#9be6fb" stop-opacity=".74"/>
+          </linearGradient>
+          <radialGradient id="shine">
+            <stop stop-color="currentColor"/><stop offset=".22" stop-color="currentColor" stop-opacity=".65"/>
+            <stop offset="1" stop-color="currentColor" stop-opacity="0"/>
+          </radialGradient>
+          <pattern id="ruler" width="24" height="14" patternUnits="userSpaceOnUse">
+            <path d="M1 0v13M13 0v7" stroke="#16273a" stroke-width="3"/>
+          </pattern><g id="stand">
+            <rect x="-13" y="355" width="26" height="97" rx="4" fill="url(#steel)"/>
+            <rect x="-27" y="426" width="54" height="31" rx="5" fill="url(#metal)" stroke="#a5bdc9"/>
+            <rect x="-58" y="447" width="116" height="40" rx="7" fill="url(#metal)" stroke="#94aab9" stroke-width="2"/>
+            <circle cy="468" r="11" fill="url(#steel)" stroke="#061827" stroke-width="3"/><path d="M-5 472l10 -8" stroke="#334556" stroke-width="3"/>
+          </g>
+        <radialGradient id="polLight"><stop stop-color="#fff9c8"/><stop offset=".54" stop-color="#fed675" stop-opacity=".85"/><stop offset="1" stop-color="#fed675" stop-opacity="0"/></radialGradient>
+        <linearGradient id="polBeam" x1="0" y1="0" x2="0" y2="1">
+          <stop stop-color="#ffde8f" stop-opacity="0"/><stop offset=".5" stop-color="#ffedaa"/><stop offset="1" stop-color="#ffde8f" stop-opacity="0"/>
+        </linearGradient>
+      </defs>
+      <g transform="translate(0 -92)"><ellipse cx="386" cy="487" rx="371" ry="26" fill="#010812" opacity=".48"/>
+        <rect x="10" y="448" width="750" height="53" rx="12" fill="url(#metal)" stroke="#7d9aab" stroke-width="2"/>
+        <rect x="15" y="462" width="740" height="20" rx="4" fill="#abbfcc"/>
+        <rect x="15" y="462" width="740" height="14" fill="url(#ruler)"/>
+        <use href="#stand" x="70"/><use href="#stand" x="300"/><use href="#stand" x="497"/>
+      </g>
+      <rect x="61" y="211" width="18" height="159" fill="url(#steel)"/>
+      <path d="M141 174H664" stroke="#526f80" stroke-dasharray="7 8" stroke-width="2"/>
+      <g fill="url(#polBeam)">
+        <rect id="polIn" x="141" y="151" width="159" height="46"/>
+        <rect id="polMid" x="300" y="151" width="197" height="46"/>
+        <rect id="polOut" x="497" y="151" width="167" height="46"/>
+      </g>
+      <g id="lamp">
+          <text id="lampName" x="71" y="98"></text>
+          <rect x="9" y="115" width="104" height="121" rx="18" fill="url(#metal)" stroke="#9eb7c8" stroke-width="3"/>
+          <rect x="20" y="134" width="76" height="79" rx="11" fill="#172332" stroke="#0c1725" stroke-width="4"/>
+          <rect x="90" y="148" width="51" height="52" rx="6" fill="url(#metal)" stroke="#a5b6c2" stroke-width="2"/>
+          <path d="M106 149v50M116 149v50M126 149v50" stroke="#0b1625" stroke-width="5" opacity=".66"/>
+          <ellipse cx="141" cy="174" rx="7" ry="24" fill="currentColor" stroke="#64778c" stroke-width="3"/>
+          <ellipse cx="61" cy="174" rx="55" ry="54" fill="url(#shine)"/>
+          <path d="M47 198q0 -10 -8 -18A25 25 0 1 1 82 180q-8 8 -8 18Z" fill="currentColor" stroke="#e7eff3" stroke-width="3"/>
+          <path d="M52 194l-4 -25 10 7 11 -7 -3 25" stroke="#e5a93b" stroke-width="3" fill="none"/>
+          <rect x="43" y="197" width="34" height="12" fill="url(#steel)"/>
+          <path d="M141 163h25v22h-25Z" fill="currentColor" opacity=".7"/>
+          <ellipse cx="148" cy="174" rx="28" ry="33" fill="url(#shine)"/>
+        </g>
+      <g transform="translate(300 174)">
+    <g id="polPSlot"><ellipse rx="36" ry="98" fill="#163143" fill-opacity=".38" stroke="#7797a3" stroke-width="3" stroke-dasharray="7 7"/>
+    <path d="M-17 0H17M0 -17V17" stroke="#80ebdd" stroke-width="5"/></g>
+    <g id="polPPlate">
+      <rect x="-10" y="97" width="20" height="15" fill="url(#steel)"/>
+      <ellipse rx="40" ry="103" fill="url(#metal)" stroke="#adc6d2" stroke-width="3"/>
+      <ellipse rx="34" ry="94" fill="#132c40" stroke="#80ebdd" stroke-width="4"/>
+      <ellipse rx="31" ry="90" fill="#80ebdd" opacity=".26"/>
+      <g transform="scale(.346 1)"><path id="polPLine" d="M0 -87V87" stroke="#80ebdd" stroke-width="5" vector-effect="non-scaling-stroke"/></g>
+    </g>
+  </g><g transform="translate(497 174)">
+    <g id="polQSlot"><ellipse rx="36" ry="98" fill="#163143" fill-opacity=".38" stroke="#7797a3" stroke-width="3" stroke-dasharray="7 7"/>
+    <path d="M-17 0H17M0 -17V17" stroke="#f3b1da" stroke-width="5"/></g>
+    <g id="polQPlate">
+      <rect x="-10" y="97" width="20" height="15" fill="url(#steel)"/>
+      <ellipse rx="40" ry="103" fill="url(#metal)" stroke="#adc6d2" stroke-width="3"/>
+      <ellipse rx="34" ry="94" fill="#132c40" stroke="#f3b1da" stroke-width="4"/>
+      <ellipse rx="31" ry="90" fill="#f3b1da" opacity=".26"/>
+      <g transform="scale(.346 1)"><path id="polQLine" d="M0 -87V87" stroke="#f3b1da" stroke-width="5" vector-effect="non-scaling-stroke"/></g>
+    </g>
+  </g>
+      <g transform="translate(664 0)"><g id="mounting">
+          <use href="#stand" transform="translate(31 -92)"/><rect x="22" y="253" width="18" height="21" fill="url(#steel)"/>
+          <rect x="-8" y="68" width="78" height="212" rx="8" fill="url(#metal)" stroke="#a8bdc8" stroke-width="3"/>
+          <rect y="82" width="60" height="184" fill="url(#paper)"/>
+          <rect y="82" width="60" height="184" fill="#122132" opacity=".82"/><ellipse id="polSpot" cx="30" cy="174" rx="29" ry="63" fill="url(#polLight)"/>
+        </g></g>
+      <text x="73" y="46">普通灯</text><text x="300" y="46" id="polPLabel">P</text>
+      <text x="497" y="46" id="polQLabel">Q</text><text x="695" y="46">白屏</text>
+    </svg>
+    <button class="pol-hot" style="left:9%" id="polLampHit" aria-label="开关普通灯"></button>
+    <button class="pol-hot" style="left:38.96%" id="polPHit" aria-label="装卸 P 片"></button>
+    <button class="pol-hot" style="left:64.55%" id="polQHit" aria-label="装卸 Q 片"></button>
+  </div>
+  <div class="field-band"><strong>白屏 · 放大观察</strong><output id="polAngleRead"></output></div>
+  <div id="polScreen"><div id="polPatch"><i id="polGlow"></i></div>
+    <div>相对透射率 I / I₀<b id="polLightRead"></b></div></div>
+  <p class="field-note">点普通灯开关光源，点片架装卸。以无片时的入射光强 I₀ 为 100%。</p>
+</section>
+<section class="field-card" id="polFaces">
+  <div class="field-band"><strong>透振轴 · 正面</strong><span>每格 15°</span></div>
+  <div class="pol-wheels"><div class="pol-wheel">
+  <div class="field-band"><b>P 片</b><output id="polARead">移开</output></div>
+  <button class="pol-dial" id="polA" type="button" aria-label="转动 P 片透振轴" role="slider" aria-valuemin="0" aria-valuemax="165" aria-valuenow="0">
+    <svg viewBox="0 0 200 200" aria-hidden="true">
+      <circle cx="100" cy="100" r="99" fill="#112838" stroke="#819bad" stroke-width="2"/>
+      <path d="M100 3v8" transform="rotate(0 100 100)" stroke="#f9ead2" stroke-width="3"/><text x="100" y="28">0</text><path d="M100 3v5" transform="rotate(15 100 100)" stroke="#a1b5c2" stroke-width="1.7"/><path d="M100 3v5" transform="rotate(30 100 100)" stroke="#a1b5c2" stroke-width="1.7"/><path d="M100 3v8" transform="rotate(45 100 100)" stroke="#f9ead2" stroke-width="3"/><text x="154.44722215136414" y="50.552777848635834">45</text><path d="M100 3v5" transform="rotate(60 100 100)" stroke="#a1b5c2" stroke-width="1.7"/><path d="M100 3v5" transform="rotate(75 100 100)" stroke="#a1b5c2" stroke-width="1.7"/><path d="M100 3v8" transform="rotate(90 100 100)" stroke="#f9ead2" stroke-width="3"/><text x="177" y="105">90</text><path d="M100 3v5" transform="rotate(105 100 100)" stroke="#a1b5c2" stroke-width="1.7"/><path d="M100 3v5" transform="rotate(120 100 100)" stroke="#a1b5c2" stroke-width="1.7"/><path d="M100 3v8" transform="rotate(135 100 100)" stroke="#f9ead2" stroke-width="3"/><text x="154.44722215136417" y="159.44722215136414">135</text><path d="M100 3v5" transform="rotate(150 100 100)" stroke="#a1b5c2" stroke-width="1.7"/><path d="M100 3v5" transform="rotate(165 100 100)" stroke="#a1b5c2" stroke-width="1.7"/><path d="M100 3v8" transform="rotate(180 100 100)" stroke="#f9ead2" stroke-width="3"/><text x="100.00000000000001" y="182">0</text><path d="M100 3v5" transform="rotate(195 100 100)" stroke="#a1b5c2" stroke-width="1.7"/><path d="M100 3v5" transform="rotate(210 100 100)" stroke="#a1b5c2" stroke-width="1.7"/><path d="M100 3v8" transform="rotate(225 100 100)" stroke="#f9ead2" stroke-width="3"/><text x="45.55277784863587" y="159.4472221513642">45</text><path d="M100 3v5" transform="rotate(240 100 100)" stroke="#a1b5c2" stroke-width="1.7"/><path d="M100 3v5" transform="rotate(255 100 100)" stroke="#a1b5c2" stroke-width="1.7"/><path d="M100 3v8" transform="rotate(270 100 100)" stroke="#f9ead2" stroke-width="3"/><text x="23" y="105.00000000000001">90</text><path d="M100 3v5" transform="rotate(285 100 100)" stroke="#a1b5c2" stroke-width="1.7"/><path d="M100 3v5" transform="rotate(300 100 100)" stroke="#a1b5c2" stroke-width="1.7"/><path d="M100 3v8" transform="rotate(315 100 100)" stroke="#f9ead2" stroke-width="3"/><text x="45.55277784863583" y="50.552777848635856">135</text><path d="M100 3v5" transform="rotate(330 100 100)" stroke="#a1b5c2" stroke-width="1.7"/><path d="M100 3v5" transform="rotate(345 100 100)" stroke="#a1b5c2" stroke-width="1.7"/>
+      <circle cx="100" cy="100" r="61" stroke="url(#steel)" stroke-width="7" fill="#0a1825"/>
+      <circle cx="100" cy="100" r="56" fill="#80ebdd" opacity=".24"/>
+      <path d="M51 82Q91 14 150 80Q98 57 51 82" fill="#fff" opacity=".19"/>
+      <g id="polAAxis" fill="#80ebdd">
+        <path d="M100 45V155" stroke="#80ebdd" stroke-width="5" stroke-linecap="round"/>
+        <path d="M94 45l6 -10 6 10ZM94 155l6 10 6 -10Z"/>
+        <circle cx="100" cy="100" r="7" fill="#112439" stroke="#80ebdd" stroke-width="3"/>
+      </g>
+    </svg>
+  </button>
+  <div class="field-controls">
+    <button id="polAMinus" aria-label="P 片逆时针转 15 度">−15°</button>
+    <button id="polAPlus" aria-label="P 片顺时针转 15 度">+15°</button>
+  </div>
+</div><div class="pol-wheel">
+  <div class="field-band"><b>Q 片</b><output id="polBRead">移开</output></div>
+  <button class="pol-dial" id="polB" type="button" aria-label="转动 Q 片透振轴" role="slider" aria-valuemin="0" aria-valuemax="165" aria-valuenow="0">
+    <svg viewBox="0 0 200 200" aria-hidden="true">
+      <circle cx="100" cy="100" r="99" fill="#112838" stroke="#819bad" stroke-width="2"/>
+      <path d="M100 3v8" transform="rotate(0 100 100)" stroke="#f9ead2" stroke-width="3"/><text x="100" y="28">0</text><path d="M100 3v5" transform="rotate(15 100 100)" stroke="#a1b5c2" stroke-width="1.7"/><path d="M100 3v5" transform="rotate(30 100 100)" stroke="#a1b5c2" stroke-width="1.7"/><path d="M100 3v8" transform="rotate(45 100 100)" stroke="#f9ead2" stroke-width="3"/><text x="154.44722215136414" y="50.552777848635834">45</text><path d="M100 3v5" transform="rotate(60 100 100)" stroke="#a1b5c2" stroke-width="1.7"/><path d="M100 3v5" transform="rotate(75 100 100)" stroke="#a1b5c2" stroke-width="1.7"/><path d="M100 3v8" transform="rotate(90 100 100)" stroke="#f9ead2" stroke-width="3"/><text x="177" y="105">90</text><path d="M100 3v5" transform="rotate(105 100 100)" stroke="#a1b5c2" stroke-width="1.7"/><path d="M100 3v5" transform="rotate(120 100 100)" stroke="#a1b5c2" stroke-width="1.7"/><path d="M100 3v8" transform="rotate(135 100 100)" stroke="#f9ead2" stroke-width="3"/><text x="154.44722215136417" y="159.44722215136414">135</text><path d="M100 3v5" transform="rotate(150 100 100)" stroke="#a1b5c2" stroke-width="1.7"/><path d="M100 3v5" transform="rotate(165 100 100)" stroke="#a1b5c2" stroke-width="1.7"/><path d="M100 3v8" transform="rotate(180 100 100)" stroke="#f9ead2" stroke-width="3"/><text x="100.00000000000001" y="182">0</text><path d="M100 3v5" transform="rotate(195 100 100)" stroke="#a1b5c2" stroke-width="1.7"/><path d="M100 3v5" transform="rotate(210 100 100)" stroke="#a1b5c2" stroke-width="1.7"/><path d="M100 3v8" transform="rotate(225 100 100)" stroke="#f9ead2" stroke-width="3"/><text x="45.55277784863587" y="159.4472221513642">45</text><path d="M100 3v5" transform="rotate(240 100 100)" stroke="#a1b5c2" stroke-width="1.7"/><path d="M100 3v5" transform="rotate(255 100 100)" stroke="#a1b5c2" stroke-width="1.7"/><path d="M100 3v8" transform="rotate(270 100 100)" stroke="#f9ead2" stroke-width="3"/><text x="23" y="105.00000000000001">90</text><path d="M100 3v5" transform="rotate(285 100 100)" stroke="#a1b5c2" stroke-width="1.7"/><path d="M100 3v5" transform="rotate(300 100 100)" stroke="#a1b5c2" stroke-width="1.7"/><path d="M100 3v8" transform="rotate(315 100 100)" stroke="#f9ead2" stroke-width="3"/><text x="45.55277784863583" y="50.552777848635856">135</text><path d="M100 3v5" transform="rotate(330 100 100)" stroke="#a1b5c2" stroke-width="1.7"/><path d="M100 3v5" transform="rotate(345 100 100)" stroke="#a1b5c2" stroke-width="1.7"/>
+      <circle cx="100" cy="100" r="61" stroke="url(#steel)" stroke-width="7" fill="#0a1825"/>
+      <circle cx="100" cy="100" r="56" fill="#f3b1da" opacity=".24"/>
+      <path d="M51 82Q91 14 150 80Q98 57 51 82" fill="#fff" opacity=".19"/>
+      <g id="polBAxis" fill="#f3b1da">
+        <path d="M100 45V155" stroke="#f3b1da" stroke-width="5" stroke-linecap="round"/>
+        <path d="M94 45l6 -10 6 10ZM94 155l6 10 6 -10Z"/>
+        <circle cx="100" cy="100" r="7" fill="#112439" stroke="#f3b1da" stroke-width="3"/>
+      </g>
+    </svg>
+  </button>
+  <div class="field-controls">
+    <button id="polBMinus" aria-label="Q 片逆时针转 15 度">−15°</button>
+    <button id="polBPlus" aria-label="Q 片顺时针转 15 度">+15°</button>
+  </div>
+</div></div>
+  <p class="field-note" id="polHelp">装片后沿圆周拖动。竖直为 0°，顺时针增大，转过 180° 回到同一轴向。</p>
+</section>
+<p class="field-note" id="benchFeedback" role="status" hidden></p>
 </div>
 
     </div></div>
@@ -1254,16 +1461,11 @@ body #app #stage #playfield{position:relative;inset:auto}
   <div class="dock-header"><span>实验面板</span><button id="controlToggleBtn" type="button">展开</button></div>
   <div class="dock-body"><button class="sheet-close" id="controlSheetCloseBtn" type="button" aria-label="收起实验面板" title="收起">⌄</button>
 <div class="control-content">
-<div class="lesson-actions"><div id="lessonInputs" class="bench-row" aria-label="灯与偏振片操作">
-  <button id="polPower" type="button" aria-pressed="false">开启普通灯</button>
-  <button id="polP" type="button" aria-pressed="false">插入 P 片</button>
-  <button id="polQ" type="button" aria-pressed="false">插入 Q 片</button>
-  <label id="polPL" hidden>P 透振轴 <input type="range" id="polA" min="0" max="180" value="0" step="15"> <output for="polA" id="polARead">0°</output></label>
-  <label id="polQL" hidden>Q 透振轴 <input type="range" id="polB" min="0" max="180" value="0" step="15"> <output for="polB" id="polBRead">0°</output></label>
-</div></div>
-
-  <button id="recordBtn" class="primary" type="button">记录屏面亮度</button>
-  <button id="analysisBtn" class="primary" type="button" hidden>比较偏振记录</button>
+<div class="lesson-actions" id="lessonInputs">
+  <button id="polPower">开灯</button><button id="polP">插入 P</button><button id="polQ">插入 Q</button>
+</div>
+  <button id="recordBtn" class="primary" type="button">保存观察</button>
+  <button id="analysisBtn" class="primary" type="button" hidden>分析记录</button>
 </div></div></section>
 
     <section class="dock drawer data collapsed" id="dataDock" aria-label="数据面板">
@@ -1271,7 +1473,7 @@ body #app #stage #playfield{position:relative;inset:auto}
   <div class="dock-body"><button class="sheet-close" id="dataSheetCloseBtn" type="button" aria-label="收起数据面板" title="收起">⌄</button><div class="data-content">
       <p id="resultNote" hidden></p>
       <p id="emptyRecords" class="empty">等待有效的实验记录。</p>
-      <canvas id="recordChart" class="instrument" aria-label="根据实际观测绘制的实验图" hidden></canvas>
+      <div id="recordChart" hidden></div>
       <table id="recordsTable" hidden><thead><tr></tr></thead><tbody id="recordBody"></tbody></table>
     </div></div></section>
 
@@ -1294,8 +1496,11 @@ body #app #stage #playfield{position:relative;inset:auto}
     </div>
   </div>
 
-  <div class="explanation"><h2>实验名：观察光的偏振现象</h2><p>让普通灯发出的自然光通过一片偏振片，转动偏振片，观察屏面亮度。再插入第二片，转动它，观察两片透振轴从平行变为垂直时的明暗变化。</p>
-<p>自然光通过第一片理想偏振片后变为线偏振光。自然光经过任一方向的单片时，理想透射均为入射强度的一半。两片都在光路中时，理想透射强度为 I₀·cos²θ/2，其中 I₀ 为原始入射强度，θ 为两片透振轴的夹角。</p>
+  <div class="explanation"><h2>实验名：观察光的偏振现象</h2>
+<p>开启普通灯，让自然光照到白屏。放入一片偏振片 P，缓慢旋转它。观察白屏比无片时暗了多少，转动时亮度有没有改变。</p>
+<p>在 P 和白屏之间放入第二片偏振片 Q。固定 P，转动 Q，比较两条透振轴平行、相交和垂直时的亮度。标线表示透振轴。自由模式中，试着让两片一起转过相同的角度。</p>
+<p>这里用理想偏振片模拟。读数是相对于入射光的光强百分比，屏斑和光束只示意明暗。实际偏振片有吸收和漏光，正交时仍可能见到微光。</p>
+<p id="conclusionCopy" hidden>自然光通过理想偏振片后成为线偏振光，光强减半。第二片只透过沿其透振轴的振动分量。两轴夹角为 θ 时，透射光强 I = (I₀ / 2) cos²θ。偏振现象表明光是横波。</p>
 </div>
   </div>
 
@@ -1318,6 +1523,69 @@ const PolarizerModel = (() => {
   return {difference,measure};
 })();
 
+const Polarization=(()=>{
+  const {measure,difference}=PolarizerModel;
+  const axis=n=>((n%180)+180)%180;
+  const snap=n=>axis(Math.round(n/15)*15);
+  const bearing=(x,y)=>Math.atan2(x,-y)*180/Math.PI;
+  const turn=(from,to)=>((to-from+540)%360)-180;
+  const pct=v=>Number((v*100).toFixed(1))+'%';
+  const initial=()=>({power:false,p:false,q:false,a:0,b:0});
+  const read=s=>measure(s.power,s.p,s.q,s.a,s.b);
+  const pose=r=>(r.p?axis(r.a):'-')+'/'+(r.q?axis(r.b):'-');
+  const targets=['0/-','60/-','60/60','60/105','60/150'];
+  function valid(r){
+    if(!r||r.power!==true||typeof r.p!=='boolean'||typeof r.q!=='boolean')return false;
+    if(![r.a,r.b].every(v=>Number.isInteger(v)&&v%15===0&&v>=0&&v<180))return false;
+    const measured=read(r);
+    return ['angle','afterP','transmitted'].every(k=>r[k]===measured[k]);
+  }
+  function progress(rows){
+    const n=targets.findIndex(t=>!rows.some(r=>pose(r)===t));
+    return n===-1?targets.length:n;
+  }
+  function rejection(row,rows,free){
+    if(!valid(row))return '请先打开普通灯。';
+    if(rows.some(r=>pose(r)===pose(row)))return '这一组已保存。透振轴转过 180° 仍是同一方向。';
+    if(!free&&pose(row)!==targets[progress(rows)])return '按本关提示调整片架和透振轴，再保存观察。';
+    return '';
+  }
+  // Compare only the last free measurement and an actual matching control.
+  function pair(a,b){
+    if(!valid(a)||!valid(b)||a.p!==b.p||a.q!==b.q||pose(a)===pose(b))return null;
+    if(!a.p||!a.q)return 'single';
+    if(a.a===b.a||a.b===b.b)return 'fixed';
+    return axis(b.a-a.a)===axis(b.b-a.b)?'together':null;
+  }
+  function compare(rows,source){
+    if(!['free','guided','demo'].includes(source)||rows.length<2||
+      !rows.every(r=>r.source===source&&valid(r))||new Set(rows.map(pose)).size!==rows.length)return null;
+    if(source!=='free'){
+      if(rows.length!==targets.length||progress(rows)!==targets.length)return null;
+      const r=targets.map(t=>rows.find(x=>pose(x)===t));
+      return {kind:'guided',ids:r.map(x=>x.id),text:'单片 P 从 0° 转至 60°，两次相对透射率均为 '+pct(r[0].transmitted)+'。固定 P，转动 Q，两轴夹角为 0°、45°、90° 时，透射率依次为 '+r.slice(2).map(x=>pct(x.transmitted)).join('、')+'。平行时最亮，正交时理想消光。'};
+    }
+    const b=rows.at(-1);
+    for(let i=rows.length-2;i>=0;i--){
+      const a=rows[i],kind=pair(a,b);
+      if(!kind)continue;
+      const same=a.angle===b.angle,ids=[a.id,b.id];
+      let text='比较第 '+a.id+'、'+b.id+' 条。';
+      if(kind==='single'){
+        const k=a.p?'a':'b';
+        text+='只放 '+(a.p?'P':'Q')+' 片，透振轴从 '+a[k]+'° 转到 '+b[k]+'°，两次都透过入射光的 '+pct(b.transmitted)+'。';
+      }else if(kind==='together'){
+        text+='两片透振轴的转角相同（按 180° 周期比较），两轴夹角保持 '+a.angle+'°，透射率均为 '+pct(b.transmitted)+'。';
+      }else{
+        text+='固定 '+(a.a===b.a?'P':'Q')+' 片，'+(same?'两次夹角都是 '+a.angle+'°，透射率均为 '+pct(b.transmitted)+'。':
+          '夹角从 '+a.angle+'° 变为 '+b.angle+'°，透射率从 '+pct(a.transmitted)+' 变为 '+pct(b.transmitted)+'。');
+      }
+      return {kind,ids,text};
+    }
+    return null;
+  }
+  return Object.freeze({axis,snap,bearing,turn,pct,initial,read,pose,valid,progress,rejection,compare,pair,difference});
+})();
 </script>
 <script id="physicsLabShellTemplate">
 (()=>{
@@ -1325,73 +1593,33 @@ const PolarizerModel = (() => {
 const $ = id => document.getElementById(id);
 const visible = (id, enabled) => { $(id).hidden = !enabled; };
 const clamp = (n, min, max) => Math.min(max, Math.max(min, n));
-const fixed = (n, digits = 1) => Number(n).toFixed(digits);
-const colors = {ink:'#e6f1fa',muted:'#a9c7d9',line:'#728ea6',metal:'#42617a',brass:'#cf9e62',mint:'#a6ecd4'};
-function frame(id, width, height){
-  const canvas=$(id), r=canvas.getBoundingClientRect(), dpr=Math.min(devicePixelRatio||1,2);
-  if(!r.width||!r.height)return null;
-  const w=Math.round(r.width*dpr), h=Math.round(r.height*dpr);
-  if(canvas.width!==w||canvas.height!==h){canvas.width=w;canvas.height=h;}
-  const ctx=canvas.getContext('2d');
-  ctx.setTransform(w/width,0,0,h/height,0,0);
-  ctx.clearRect(0,0,width,height);
-  return ctx;
-}
-function rect(c,x,y,w,h,color,r=0){
-  c.fillStyle=color;
-  if(!r){c.fillRect(x,y,w,h);return;}
-  c.beginPath();c.roundRect(x,y,w,h,r);c.fill();
-}
-function line(c,x,y,u,v,color,width=1){
-  c.strokeStyle=color;c.lineWidth=width;c.beginPath();c.moveTo(x,y);c.lineTo(u,v);c.stroke();
-}
-function circle(c,x,y,r,fill,stroke,sw=1){
-  c.beginPath();c.arc(x,y,r,0,Math.PI*2);
-  if(fill){c.fillStyle=fill;c.fill();}
-  if(stroke){c.strokeStyle=stroke;c.lineWidth=sw;c.stroke();}
-}
-const stageTextFamily = 'system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif';
-function label(c,text,x,y,color=colors.ink,size=16,align='left'){
-  c.fillStyle = color;
-  if (c.canvas.closest('#labBench')) {
-    const scale = Math.abs(c.getTransform().a) / Math.min(devicePixelRatio || 1, 2);
-    const role = size >= 30 ? 'reading' : size >= 20 ? 'heading' : size >= 15 ? 'label' : 'scale';
-    const weights = {reading:700, heading:650, label:550, scale:450};
-    const limits = {reading:42, heading:24, label:20, scale:17};
-    const compact = scale > 0 && scale <= 0.8;
-    const length = String(text).length;
-    const shortLimits = {heading:12, label:6, scale:5};
-    const mobileMinimums = {heading:10, label:8.6, scale:7};
-    let displaySize = size;
-    if (scale > 0.8) {
-      displaySize = Math.min(size, limits[role] / scale);
-    } else if (compact && length <= shortLimits[role]) {
-      displaySize = Math.min(size * 1.13, Math.max(size, mobileMinimums[role] / scale));
-    }
-    const weight = compact && role === 'scale' ? 500 : weights[role];
-    c.font = weight + ' ' + displaySize + 'px ' + stageTextFamily;
-  } else {
-    c.font = '650 ' + size + 'px system-ui';
-  }
-  c.textAlign = align;
-  c.fillText(text,x,y);
-}
 const lab={
   auto:false,pause:false,free:false,unread:new Set(),nextId:1,token:0,result:null,done:false,
-  state:null,records:[],manual:null,demoSnapshot:null
+  state:null,records:[],manual:null,freeFresh:false
 };
-let specification;
+let specification,lastFrame=null;
 function note(message='',warning=false){
   $('benchFeedback').textContent=message;
   visible('benchFeedback',Boolean(message));
   $('hintPop').textContent=message||$('taskHint').textContent;
-  if(warning){$('hintLamp').classList.add('flash');globalThis.labSoundBus?.play?.('error');}
+  if(warning){
+    $('hintLamp').classList.add('flash');
+    globalThis.labSoundBus?.play?.(lab.free?'tap':'warn');
+  }
   return !warning;
 }
+const reviewing=()=>Boolean(lab.demoSnapshot&&!lab.auto);
+const locked=()=>lab.auto||reviewing();
 function action(id,fn,event='click'){
-  $(id).addEventListener(event,e=>{if(!lab.auto)fn(e);});
+  $(id).addEventListener(event,e=>{if(!locked())fn(e);});
 }
-function dataPanel(open){
+function dataPanel(open,fromToggle=false){
+  // Supersede any in-flight desktop drawer action when restoring a snapshot.
+  if(!fromToggle&&$('dataDock').dataset.codexDesktopPanel==='1'&&
+     open===$('dataDock').classList.contains('collapsed')){
+    $('dataToggleBtn').click();
+    return;
+  }
   const panel=$('dataDock');
   panel.classList.toggle('collapsed',!open);
   if(open){lab.unread.clear();renderRecords();}
@@ -1420,16 +1648,17 @@ function renderRecords(){
     remove.type = 'button';
     remove.className = 'remove-reading';
     remove.textContent = '删除';
-    remove.setAttribute('aria-label', '删除第 ' + (index + 1) + ' 条记录');
-    remove.disabled = lab.auto;
+    remove.setAttribute('aria-label', '删除记录 ' + record.id);
+    remove.disabled = locked();
     remove.onclick = () => {
-      if (lab.auto) return;
-      lab.records = lab.records.filter(saved => saved.id !== record.id);
-      lab.unread.delete(record.id);
+      if (locked()) return;
+      const removed=specification.remove(record);
+      lab.records=lab.records.filter(r=>!removed.includes(r));
+      for(const r of removed)lab.unread.delete(r.id);
       invalidateResult();
-      note();renderRecords();sync();
+      note(removed.length>1?'已同时移除后续的对照记录。':'');renderRecords();sync();
     };
-    removeCell.append(remove);
+        removeCell.append(remove);
   });
   visible('recordsTable',lab.records.length>0);visible('emptyRecords',!lab.records.length);
   for(const id of ['dataNotice','mobileNotice']){
@@ -1438,15 +1667,15 @@ function renderRecords(){
   }
   $('resultNote').textContent=lab.result?.text||'';
   visible('resultNote',Boolean(lab.result));
-  visible('recordChart', Boolean(specification.chart && lab.result));
+  specification.renderHistory();
 }
 function storeRecord(record){
   if(!record)return false;
   invalidateResult();
   const id = lab.nextId++;
-  lab.records.push(Object.freeze({...record, id}));
+  lab.records.push(Object.freeze({...record,id,source:lab.free?'free':lab.auto?'demo':'guided'}));
   if($('dataDock').classList.contains('collapsed'))lab.unread.add(id);
-  note();renderRecords();sync();globalThis.labSoundBus?.play?.('success');return true;
+  note();renderRecords();sync();globalThis.labSoundBus?.play?.('record');return true;
 }
 function analysis(){
   const result=specification.analyze();
@@ -1454,9 +1683,9 @@ function analysis(){
   lab.result=typeof result==='string'?{text:result}:result;
   lab.done=!lab.free;
   renderRecords();sync();dataPanel(true);
-  if(lab.done){
+  if(lab.done&&!lab.auto){
     $('doneMask').style.display='flex';
-    globalThis.labSoundBus?.play?.('complete');
+    globalThis.labSoundBus?.play?.('finish');
   }
   return true;
 }
@@ -1470,45 +1699,75 @@ function sync(){
   $('taskHint').textContent=lab.free?specification.freeHint:steps[step][1];
   if($('benchFeedback').hidden)$('hintPop').textContent=$('taskHint').textContent;
   $('modeTag').textContent=lab.auto?(lab.pause?'演示模式 · 已暂停':'演示模式 · 自动运行'):
-    lab.free?'自由模式 · 自主探索':lab.done?'闯关模式 · 已通关':'闯关模式 · 关卡 '+(step+1)+'/'+n;
-  $('statusTag').textContent='状态：'+(lab.done?'已完成':specification.status());
-  $('autoDemoBtn').textContent=lab.auto?'退出演示':'演示模式';
+    reviewing()?'演示模式 · 回看':lab.free?'自由模式 · 自主探索':lab.done?'闯关模式 · 已通关':'闯关模式 · 关卡 '+(step+1)+'/'+n;
+  $('statusTag').textContent='状态：'+(lab.auto&&lab.pause?'演示已暂停':lab.free&&lab.freeFresh?'自由探索':lab.done?'已完成':specification.status());
+  $('autoDemoBtn').textContent=lab.auto?'退出演示':reviewing()?'返回手测':'演示模式';
   $('autoDemoBtn').disabled=lab.free;
-  $('freeBtn').disabled=lab.auto;
+  $('freeBtn').disabled=locked();$('resetBtn').disabled=reviewing();
   $('freeBtn').textContent=lab.free?'退出自由模式':'自由模式';
-  $('resetBtn').textContent=lab.auto?(lab.pause?'继续演示':'暂停演示'):lab.free?'重置自由实验':'重置关卡';
+  $('resetBtn').textContent=lab.auto?(lab.pause?'继续演示':'暂停演示'):lab.free?'重置操作':'重置关卡';
+  const challengeDone=lab.free?lab.manual?.done:lab.done;
   for(const [i,dot] of Array.from($('dots').children).entries()){
-    dot.classList.toggle('done',i<step||lab.done);
-    dot.classList.toggle('active',i===step&&!lab.done);
+    dot.classList.toggle('done',i<step||challengeDone);
+    dot.classList.toggle('active',i===step&&!challengeDone);
   }
-  $('labBench').inert=lab.auto;
-  $('recordBtn').disabled=lab.auto;$('analysisBtn').disabled=lab.auto;
+  $('labBench').inert=locked();
+  $('recordBtn').disabled=locked();$('analysisBtn').disabled=locked();
   visible('recordBtn',specification.showRecord());
   const fields = $('lessonInputs');
-  if (fields) fields.inert = lab.auto;
+  if (fields) fields.inert = locked();
   if (lab.auto) for (const button of $('recordBody').querySelectorAll('button')) button.disabled = true;
+  $('analysisBtn').textContent=lab.free?'分析自由记录':'分析记录';
   visible('analysisBtn',specification.showAnalysis());
   specification.render();
+  syncCursor();
 }
 function snapshot(){
-  return structuredClone({state:lab.state,records:lab.records,free:lab.free,unread:lab.unread,nextId:lab.nextId,result:lab.result,done:lab.done});
+  const state=structuredClone(lab.state);
+  return structuredClone({state,records:lab.records,free:lab.free,
+    freeFresh:lab.freeFresh,unread:lab.unread,nextId:lab.nextId,result:lab.result,done:lab.done,
+    panelOpen:!$('dataDock').classList.contains('collapsed')});
 }
 function restore(saved){
-  Object.assign(lab,saved);note();renderRecords();dataPanel(false);sync();
+  const {panelOpen,...scene}=structuredClone(saved);
+  specification.reset?.();
+  Object.assign(lab,scene);
+  note();renderRecords();dataPanel(panelOpen);sync();specification.resume?.();
 }
 function reset(){
-  lab.token++;lab.auto=false;lab.pause=false;lab.state=specification.create();
+  lab.token++;lab.auto=false;lab.pause=false;lab.freeFresh=false;lab.state=specification.create();
   lab.records=[];lab.unread=new Set();lab.nextId=1;lab.result=null;lab.done=false;
   $('doneMask').style.display='none';
   $('autoCursor').hidden=true;$('autoCursor').classList.remove('press');
   specification.reset?.();note();renderRecords();dataPanel(false);sync();
 }
 function toggleFree(){
-  if(lab.auto)return;
-  if(lab.free){const previous=lab.manual;lab.manual=null;reset();restore(previous);}
-  else{lab.manual=snapshot();lab.free=true;reset();}
+  if(locked())return;
+
+  if(!lab.free){
+    interrupt();lab.manual=snapshot();
+    lab.free=true;
+    resetFree();
+  }else{
+    const manual=lab.manual;
+    lab.manual=null;
+    reset();
+    restore(manual);
+  }
 }
-const AUTO_DEMO_TIMING={aim:400,press:220,drag:820,reading:1500,record:780,transition:780,analysis:1100};
+function resetFree(){
+  reset();
+  lab.freeFresh=true;
+  sync();
+}
+function returnToManual(){
+  const manual=lab.demoSnapshot;
+  lab.demoSnapshot=null;
+  globalThis.labSoundBus?.hush?.();
+  reset();
+  restore(manual);
+}
+const AUTO_DEMO_TIMING={aim:270,press:150,reading:820,record:640,transition:420,analysis:950};
 async function sleep(ms,token){
   let elapsed=0;
   while(elapsed<ms){
@@ -1517,44 +1776,55 @@ async function sleep(ms,token){
     if(!lab.pause&&!document.hidden)elapsed+=30;
   }
 }
-function cursorAt(el,fraction=.5){
+let cursorAnchor=null;
+function syncCursor(){
+  const cursor=$('autoCursor');
+  if(!lab.auto){cursorAnchor=null;return;}
+  if(lab.pause){
+    if(cursorAnchor&&!cursor.hidden){
+      cursorAnchor.paused=true;
+      cursor.hidden=true;
+    }
+  }else if(cursorAnchor?.paused){
+    cursorAnchor.el.scrollIntoView({block:'center',behavior:'instant'});
+    cursorAt(cursorAnchor.el,cursorAnchor.fraction,cursorAnchor.vertical);
+  }
+}
+function followCursor(){
+  if(lab.auto&&!lab.pause&&cursorAnchor&&!$('autoCursor').hidden)
+    cursorAt(cursorAnchor.el,cursorAnchor.fraction,cursorAnchor.vertical);
+}
+document.addEventListener('scroll',followCursor,true);
+globalThis.addEventListener?.('resize',followCursor);
+function cursorAt(el,fraction=.5,vertical=.5){
+  cursorAnchor={el,fraction,vertical};
   const target=el.getBoundingClientRect(),cursor=$('autoCursor');
   cursor.hidden=false;cursor.style.left=target.left+target.width*fraction+'px';
-  cursor.style.top=target.top+target.height/2+'px';
+  cursor.style.top=target.top+target.height*vertical+'px';
 }
 function demonstrator(token){
   return {
     async press(id,fn){
-      const el=$(id);el.scrollIntoView({block:'nearest'});
+      const el=$(id);el.scrollIntoView({block:'center',behavior:'instant'});
       cursorAt(el);await sleep(AUTO_DEMO_TIMING.aim,token);
       $('autoCursor').classList.add('press');await sleep(AUTO_DEMO_TIMING.press,token);
       const ok=fn();$('autoCursor').classList.remove('press');$('autoCursor').hidden=true;
       if(ok===false)throw new Error('DEMO_OPERATION_REJECTED '+id);
     },
-    async move(id,start,end,setter){
-      const el=$(id),min=Number(el.min),max=Number(el.max);
-      const point=value=>cursorAt(el,(value-min)/(max-min));
-      el.scrollIntoView({block:'nearest'});
-      point(start);await sleep(AUTO_DEMO_TIMING.aim,token);
-      const cursor=$('autoCursor');
-      cursor.classList.add('press');await sleep(AUTO_DEMO_TIMING.press,token);
-      for(let i=1;i<=12;i++){
-        const value=start+(end-start)*i/12;
-        setter(value);point(value);
-        await sleep(AUTO_DEMO_TIMING.drag/12,token);
+    async observe(id){
+      const el=$(id);
+      el.scrollIntoView({block:'center',behavior:'instant'});
+      cursorAt(el);await sleep(AUTO_DEMO_TIMING.reading,token);
+      $('autoCursor').hidden=true;
+    },
+    async until(done){
+      for(let n=0;n<500;n++){
+        await sleep(30,token);
+        if(done())return;
       }
-      cursor.classList.remove('press');cursor.hidden=true;
+      throw new Error('POLARIZATION_EVENT_TIMEOUT');
     },
     async wait(ms){await sleep(ms,token);},
-    async fill(id, value) {
-      const el = $(id);
-      el.scrollIntoView({block:'nearest'});
-      cursorAt(el);
-      await sleep(AUTO_DEMO_TIMING.aim, token);
-      el.value = value;
-      await sleep(AUTO_DEMO_TIMING.press, token);
-      $('autoCursor').hidden = true;
-    },
     async record(){
       const counts=lab.records.length;
       await this.press('recordBtn',specification.record);
@@ -1565,24 +1835,25 @@ function demonstrator(token){
   };
 }
 async function autoDemo(){
-  if(lab.auto){
-    const saved=lab.demoSnapshot;lab.demoSnapshot=null;reset();restore(saved);return;
-  }
   if(lab.free)return;
-  lab.demoSnapshot=snapshot();reset();lab.auto=true;sync();
+  if(locked())return returnToManual();
+
+  interrupt();lab.demoSnapshot=snapshot();
+  reset();lab.auto=true;sync();
   const token=lab.token;
   try{
     await specification.demo(demonstrator(token));
     if(!lab.done)throw new Error('DEMO_COMPLETION_MISSING');
   }catch(error){
-    if(error.message!=='DEMO_CANCELLED'){
-      console.error(error);
-      const saved=lab.demoSnapshot;reset();restore(saved);
-      note('演示已停止，原操作已恢复。',true);
+    if(error.message!=='DEMO_CANCELLED'&&token===lab.token){
+      console.error(error);returnToManual();
+      note('演示已停止，已恢复手测。',true);
     }
   }finally{
-    if(token===lab.token){lab.auto=false;lab.pause=false;lab.demoSnapshot=null;renderRecords();
-      $('autoCursor').hidden=true;$('autoCursor').classList.remove('press');sync();}
+    if(token===lab.token){
+      lab.auto=false;lab.pause=false;renderRecords();
+      $('autoCursor').hidden=true;$('autoCursor').classList.remove('press');sync();
+    }
   }
 }
 function launch(spec){
@@ -1590,13 +1861,13 @@ function launch(spec){
   for(const _ of spec.steps){const dot=document.createElement('span');dot.className='dot';$('dots').append(dot);}
   action('recordBtn',spec.record);action('analysisBtn',analysis);
   $('freeBtn').onclick=toggleFree;$('autoDemoBtn').onclick=autoDemo;
-  $('resetBtn').onclick=()=>{if(lab.auto){lab.pause=!lab.pause;if(lab.pause)globalThis.labSoundBus?.hush?.();sync();}else reset();};
+  $('resetBtn').onclick=()=>{if(reviewing())return;if(lab.auto){lastFrame=null;lab.pause=!lab.pause;if(lab.pause)globalThis.labSoundBus?.hush?.();sync();}else if(lab.free)resetFree();else reset();};
   $('okBtn').onclick=()=>{$('doneMask').style.display='none';};
-  for(const id of ['dataTab','dataToggleBtn'])$(id).onclick=()=>dataPanel($('dataDock').classList.contains('collapsed'));
+  for(const id of ['dataTab','dataToggleBtn'])$(id).onclick=()=>dataPanel($('dataDock').classList.contains('collapsed'),true);
   $('dataSheetCloseBtn').onclick=()=>dataPanel(false);
-  document.addEventListener('visibilitychange',()=>{if(document.hidden&&lab.auto){lab.pause=true;sync();}});
+  document.addEventListener('visibilitychange',()=>{lastFrame=null;if(document.hidden)interrupt();if(document.hidden&&lab.auto){lab.pause=true;sync();}});
   globalThis.labSnapshot=()=>structuredClone({
-    state:lab.state, records:lab.records, free:lab.free, auto:lab.auto, pause:lab.pause,
+    state:lab.state, records:lab.records, free:lab.free, auto:lab.auto, pause:lab.pause, review:reviewing(),
     step:spec.progress(), unread:lab.unread.size, dataOpen:!$('dataDock').classList.contains('collapsed'),
     result:lab.result, done:lab.done
   });
@@ -1608,250 +1879,195 @@ function launch(spec){
     headings.append(heading);
   }
   spec.bind();reset();
-  const observer=new ResizeObserver(()=>{spec.render();if(lab.result)spec.chart?.(lab.result);});
+  const observer=new ResizeObserver(()=>{spec.render();spec.chart?.();});
   observer.observe($('labBench'));observer.observe($('dataDock'));
   observer.observe($('recordChart'));
 }
 
 
-const model = PolarizerModel;
-const steps = [
-  ['让自然光通过一片','开启普通灯，将 P 片放入光路。观察透过 0° 透振轴后的屏面，再记录。'],
-  ['转动同一片偏振片','保持 Q 片移开，将 P 片转到 60°，比较转动前后亮度，保存记录。'],
-  ['加入第二片并对齐','将 Q 片放入光路，调到 60°，与 P 片透振轴平行时记录。'],
-  ['把两片转成 45° 夹角','保持 P 片 60°，将 Q 片转到 105°，观察屏面并记录。'],
-  ['观察正交时的消光','保持 P 片 60°，将 Q 片转到 150°，记录屏面熄暗，再比较数据。']
-];
-const cases = [
-  {p:true,q:false,a:0}, {p:true,q:false,a:60},
-  {p:true,q:true,a:60,b:60}, {p:true,q:true,a:60,b:105}, {p:true,q:true,a:60,b:150}
-];
-const create = () => ({power:false,p:false,q:false,a:0,b:0,reading:model.measure(false,false,false,0,0)});
-const matches = (r,condition) => Object.entries(condition).every(([key,value])=>r[key]===value);
-const guided = () => cases.map(condition=>lab.records.find(r=>matches(r,condition)));
-function progress() {
-  const missing=guided().findIndex(r=>!r);
-  return missing<0?4:missing;
-}
-const allGuided = () => guided().every(Boolean);
-function update() {
+const M=Polarization;
+const steps=[["让自然光通过一片","打开普通灯，比较无片时的白屏和插入 P 片后的白屏。保持 P 在 0°，移开 Q，保存观察。"],["转动同一片偏振片","只保留 P 片，拖动正面转盘至 60°。与 0° 时比较，再保存。"],["加入第二片并对齐","保持 P 在 60°，装上 Q，转到 60°。观察两轴平行时的亮度。"],["把两片转成 45° 夹角","保持 P 在 60°，转动 Q 至 105°。观察亮度，保存本组。"],["观察正交时的消光","保持 P 在 60°，转动 Q 至 150°。观察 Q 前后的光束和白屏，保存本组。"],["对照五次观察","比较单片转动前后的透射率，再比较双片夹角为 0°、45° 和 90° 的记录。"]];
+const step=()=>lab.free?0:M.progress(lab.records);
+const source=()=>lab.free?'free':lab.auto||reviewing()?'demo':'guided';
+const angle=v=>v+'°';
+let drag=null;
+function status(){
   const s=lab.state;
-  s.reading=model.measure(s.power,s.p,s.q,s.a,s.b);
-  note();sync();
+  return !s.power?'普通灯关闭':s.p&&s.q?'双片观察':s.p||s.q?'单片观察':'自然光入射';
+}
+function changed(){
+  lab.freeFresh=false;
+  if(lab.result){invalidateResult();renderRecords();}
+  note();sync();return true;
+}
+function flip(key){
+  lab.state[key]=!lab.state[key];return changed();
+}
+function rotate(key,value){
+  if(!Number.isFinite(value)||!lab.state[key==='a'?'p':'q'])return false;
+  const v=M.snap(value);
+  if(lab.state[key]!==v){lab.state[key]=v;changed();}
   return true;
 }
-function flip(key) {lab.state[key]=!lab.state[key];return update();}
-function rotate(key,value) {lab.state[key]=Math.round(value/15)*15;return update();}
-
-function record() {
-  const r=lab.state.reading;
-  if (!r.power) return note('先开启普通灯，再读取偏振片后的光强。', true);
-  if (!lab.free && !matches(r,cases[progress()])) return note('请先按本关要求放置或转动偏振片。',true);
-  if (lab.records.some(s=>s.p===r.p&&s.q===r.q&&(!r.p||s.a===r.a)&&(!r.q||s.b===r.b))) {
-    return note('这个位置已经记录。请转动偏振片或换另一种摆放。',true);
+function save(){
+  if(drag)return note('请先松开转盘。',true);
+  const r=M.read(lab.state),message=M.rejection(r,lab.records,lab.free);
+  if(message)return note(message,true);
+  storeRecord(r);
+  note('第 '+lab.records.at(-1).id+' 条已保存，透射率 '+M.pct(r.transmitted)+'。');
+  return true;
+}
+function remove(row){
+  interrupt();
+  return [row];
+}
+function analyze(){
+  if(drag)return null;
+  return M.compare(lab.records,source());
+}
+function history(){
+  const rows=lab.records,chart=$('recordChart'),ids=lab.result?.ids||[];
+  visible('recordChart',!!rows.length);
+  for(const tr of $('recordBody').rows)tr.dataset.picked=String(ids.includes(Number(tr.dataset.recordId)));
+  if(!rows.length){chart.replaceChildren();return;}
+  const list=ids.length?ids.map(id=>rows.find(r=>r.id===id)):rows.slice(-5);
+  const title=ids.length?'分析所用记录':rows.length>5?'最近 5 条观察':'相对透射率';
+  const bars=list.map((r,i)=>{
+    const x=41+(i+.5)*285/list.length,h=120*r.transmitted,c=r.p&&r.q?'#ecb5e3':'#81e4de';
+    return '<g data-row="'+r.id+'"><rect x="'+(x-15)+'" y="'+(166-h)+'" width="30" height="'+h+'" rx="3" fill="'+c+'"/>'+
+      (h===0?'<path d="M'+(x-15)+' 166h30" stroke="'+c+'" stroke-width="3"/>':'')+
+      '<text x="'+x+'" y="'+(158-h)+'">'+M.pct(r.transmitted)+'</text>'+
+      '<text x="'+x+'" y="186">#'+r.id+'</text></g>';
+  }).join('');
+  const ticks=[0,25,50,75,100].map(v=>{
+    const y=166-v*1.2;
+    return '<path d="M41 '+y+'H326" stroke="#456575"/><text x="20" y="'+(y+5)+'">'+v+'</text>';
+  }).join('');
+  chart.innerHTML='<svg viewBox="0 0 334 202" role="img" aria-label="'+title+'，按编号比较透射率" text-anchor="middle">'+
+    '<text x="167" y="20">'+title+' · I / I₀（%）</text>'+ticks+bars+'</svg>';
+}
+const attr=(id,k,v)=>$(id).setAttribute(k,String(v));
+function render(){
+  const s=lab.state,r=M.read(s);
+  $('lessonInputs').inert=locked()||lab.done;
+  $('labBench').inert=locked()||lab.done;
+  visible('conclusionCopy',lab.done);
+  $('polPower').textContent=s.power?'关灯':'开灯';
+  $('polStatus').textContent=status();
+  $('polTrack').dataset.on=String(s.power);
+  for(const id of ['polPower','polLampHit'])attr(id,'aria-pressed',s.power);
+  for(const [name,k,key] of [['P','p','a'],['Q','q','b']]){
+    const id='pol'+name,dial=key==='a'?'polA':'polB',v=s[key],on=s[k];
+    $(id).textContent=(on?'移开 ':'插入 ')+name;
+    attr(id,'aria-pressed',on);attr(id+'Hit','aria-pressed',on);
+    attr(id+'Hit','aria-label',$(id).textContent+' 片');
+    $(id+'Label').textContent=name+(on?' '+angle(v):'');
+    attr(id+'Plate','visibility',on?'visible':'hidden');
+    attr(id+'Slot','visibility',on?'hidden':'visible');
+    attr(id+'Line','transform','rotate('+v+')');
+    attr(dial+'Axis','visibility',on?'visible':'hidden');
+    attr(dial+'Axis','transform','rotate('+v+' 100 100)');
+    attr(dial,'aria-valuenow',v);
+    attr(dial,'aria-valuetext',on?angle(v):'未安装');
+    $(dial+'Read').textContent=on?angle(v):'移开';
+    for(const suffix of ['','Minus','Plus'])$(dial+suffix).disabled=!on;
   }
-  return storeRecord(r);
-}
-function analyze() {
-  if(!lab.free&&!allGuided())return null;
-  const selected=lab.free?lab.records:guided();
-  if(selected.length<2)return null;
-  if(lab.free) {
-    const pairs=selected.filter(r=>r.p&&r.q);
-    const single=selected.filter(r=>r.p!==r.q);
-    let text=selected.length+' 条记录均来自开启状态的光源。';
-    if(single.length)text+=' 单片条件的相对透射均为 50%。';
-    if(pairs.length)text+=' 两片条件的透射由同一时刻的相对透振轴夹角决定。';
-    if(!single.length&&!pairs.length)text+=' 当前记录为无偏振片的基线。';
-    return { selected,text };
+  for(const [id,x] of [['polIn',Number(s.power)],['polMid',r.afterP],['polOut',r.transmitted],['polSpot',r.transmitted]]){
+    attr(id,'opacity',x);
   }
-  const pct=selected.map(r=>fixed(r.transmitted*100,0));
-  return {selected,text:'单片从 0° 转到 60°，相对透射都是 '+pct[0]+'%。两片的夹角为 0°、45°、90° 时，相对透射依次为 '+pct.slice(2).join('%、')+'%。两片共同转动同样的角度并保持夹角时，亮度保持不变。'};
+  $('polGlow').style.opacity=String(r.transmitted);
+  $('polAngleRead').textContent='两轴夹角 '+(r.angle===null?'—':angle(r.angle));
+  $('polLightRead').textContent=s.power?M.pct(r.transmitted):'—';
 }
-
-function prismColor(opacity) {return 'rgba(255,231,169,'+clamp(opacity,0,1)+')';}
-function beam(c,x1,x2,strength) {
-  if(!strength)return;
-  const scatter=c.createLinearGradient(0,82,0,108);
-  scatter.addColorStop(0,prismColor(0));scatter.addColorStop(.5,prismColor(strength*.86));scatter.addColorStop(1,prismColor(0));
-  rect(c,x1,82,x2-x1,26,scatter);
-  line(c,x1,95,x2,95,prismColor(strength*.74),2);
-}
-function face(c,x,y,r,angle,mounted,identifier,color) {
-  circle(c,x,y,r+4,mounted?'#536e80':'#3a4f5b');
-  circle(c,x,y,r,mounted?'#1b3d47':'#263945',mounted?'#a9bfc9':'#79919b',1);
-  circle(c,x,y,r-4,mounted?'#245262':'#25313a');
-  const theta=angle*Math.PI/180;
-  const dX=Math.sin(theta)*(r-6),dY=Math.cos(theta)*(r-6);
-  line(c,x-dX,y-dY,x+dX,y+dY,mounted?color:'#8499a0',2.8);
-  if(mounted) {
-    circle(c,x-dX,y-dY,2.2,color);
-    circle(c,x+dX,y+dY,2.2,color);
-  }
-  label(c,identifier,x+r+12,y+4,color,16);
-}
-
-function opticalMetal(c,x,y,w,h,top,bottom,r=3) {
-  const gradient=c.createLinearGradient(0,y,0,y+h);
-  gradient.addColorStop(0,top);
-  gradient.addColorStop(1,bottom);
-  rect(c,x,y,w,h,gradient,r);
-}
-function opticalScrew(c,x,y,r=2.5) {
-  circle(c,x,y,r,'#56666c','#c1c7bc',.8);
-  line(c,x-r*.57,y+r*.35,x+r*.57,y-r*.35,'#1a2328',1);
-}
-function opticalRail(c,x,y,w,step) {
-  rect(c,x+6,y+16,w,10,'#080e15a0',5);
-  opticalMetal(c,x,y,w,19,'#bdc4ba','#414b51',3);
-  rect(c,x+6,y+4,w-12,3,'#202b32',1);
-  rect(c,x+6,y+15,w-12,2.5,'#242e34',1);
-  opticalMetal(c,x+6,y+7,w-12,7,'#918d75','#5c625b',1);
-  for(let i=0;x+15+i*step<x+w-10;i++){
-    const tick=x+15+i*step;
-    line(c,tick,y+8,tick,y+(i%5===0?14:12),'#f0deab',1);
-  }
-  for(const endX of [x,x+w-7]){
-    rect(c,endX,y,7,20,'#39424a',2);
-    opticalScrew(c,endX+3.5,y+10,2);
-  }
-}
-function opticalStand(c,x,top,rail,width=44) {
-  opticalMetal(c,x-width/2,rail-7,width,9,'#95a39f','#4b575b');
-  opticalMetal(c,x-5,top,10,rail-top-5,'#a8b4b0','#5b6d72',2);
-  rect(c,x-8,rail-12,16,7,'#4f5d62',2);
-  opticalScrew(c,x+width/2-7,rail-3,3);
-}
-function opticalSource(c,x,y,w,h,on,laser,tone) {
-  const end=x+w;
-  opticalMetal(c,x,y,w,h,'#77868a','#303d46',6);
-  line(c,x+7,y+3,end-11,y+3,'#aab6b4',1.5);
-  const vent=laser?5:6;
-  for(let i=0;i<vent;i++)line(c,x+6+i*4,y+h-9,x+7+i*4,y+h-4,'#1e2c32',1.6);
-  opticalMetal(c,end-23,y+4,22,h-8,'#8d9d9e','#303d44',4);
-  rect(c,end-11,y+7,10,h-14,'#242e37',3);
-  rect(c,end-6,y+10,6,h-20,on?tone:'#697c83',2);
-  rect(c,x+9,y+8,Math.min(33,w-41),h/3,'#243039',3);
-  circle(c,x+15,y+h*.49,3.7,on?'#a6e4ac':'#637c78','#263739',1);
-  opticalScrew(c,end-15,y+9,2);
-  opticalScrew(c,end-15,y+h-9,2);
-  if(laser)rect(c,x+w*.46,y+8,w*.23,4,'#b2784e',1);
-}
-function opticalScreen(c,x,y,w,h,surface) {
-  opticalMetal(c,x-3,y-1,w+8,h+2,'#9faeac','#3a4a52',4);
-  rect(c,x+2,y+3,w-3,h-7,surface,2);
-  line(c,x+3,y+4,x+w-2,y+4,'#e6e8d27f',1.5);
-  opticalScrew(c,x-.5,y+4,2);
-  opticalScrew(c,x+w+2,y+h-4,2);
-}
-
-function polarizationMount(c,x,turn,inserted,tone) {
-  opticalStand(c,x,109,145,39);
-  opticalMetal(c,x-13,104,26,10,'#b3b2a1','#626f71',2);
-  opticalScrew(c,x-9,109,2);
-  opticalScrew(c,x+9,109,2);
-  if(!inserted){
-    rect(c,x-8,100,16,7,'#3c4b51',2);
-    return;
-  }
-  c.save();c.translate(x,93);c.scale(.52,1);
-  circle(c,0,0,30,'#35454f','#aebabb',3);
-  circle(c,0,0,23,tone,'#131f2a',3);
-  for(let i=0;i<16;i++){
-    const a=2*Math.PI*i/16;
-    line(c,26*Math.cos(a),26*Math.sin(a),29*Math.cos(a),29*Math.sin(a),'#aeb7ae',1.8);
-  }
-  const a=turn*Math.PI/180;
-  const dx=17*Math.sin(a),dy=17*Math.cos(a);
-  line(c,-dx,-dy,dx,dy,'#304e59',4);
-  c.restore();
-}
-
-function render() {
-  const s=lab.state,r=s.reading;
-  $('polPower').textContent=s.power?'关闭普通灯':'开启普通灯';
-  $('polP').textContent=s.p?'移开 P 片':'插入 P 片';
-  $('polQ').textContent=s.q?'移开 Q 片':'插入 Q 片';
-  $('polPower').setAttribute('aria-pressed',s.power);
-  $('polP').setAttribute('aria-pressed',s.p);$('polQ').setAttribute('aria-pressed',s.q);
-  visible('polPL',s.p);visible('polQL',s.q);
-  $('polA').value=s.a;$('polB').value=s.b;
-  $('polARead').textContent=s.a+'°';$('polBRead').textContent=s.b+'°';
-  $('polAngleRead').textContent=r.angle===null?'—':r.angle+'°';
-  $('polLightRead').textContent=s.power?fixed(r.transmitted*100,0)+'%':'—';
-  const c=frame('scene',560,310);
-  if(!c)return;
-  const shade=c.createLinearGradient(0,0,560,310);
-  shade.addColorStop(0,'#192f3e');shade.addColorStop(1,'#101d28');
-  rect(c,0,0,560,310,shade);
-  opticalRail(c,26,145,510,15);
-  opticalStand(c,76,108,145,52);
-  opticalStand(c,484,119,145,42);
-  c.setLineDash([4,5]);line(c,119,95,457,95,'#566e7a');c.setLineDash([]);
-  beam(c,112,221,s.power?1:0);beam(c,221,334,r.afterP);beam(c,334,456,r.transmitted);
-  opticalSource(c,34,73,80,48,s.power,false,'#e8c990');
-  polarizationMount(c,221,s.a,s.p,'#94d9db');
-  polarizationMount(c,334,s.b,s.q,'#e1b6e7');
-  opticalScreen(c,452,56,57,72,'#9babaf');
-  if(r.transmitted)rect(c,456,80,48,30,prismColor(Math.min(.89,r.transmitted+.05)),2);
-
-  rect(c,25,177,272,108,'#243a49',6);label(c,'透振轴 · 正面',42,200,'#c9dfe8',15);
-  face(c,83,244,25,s.a,s.p,'P','#94d9db');face(c,206,244,25,s.b,s.q,'Q','#e1b6e7');
-  rect(c,314,177,222,108,'#243a49',6);label(c,'光屏 · 放大观察',331,200,'#c9dfe8',15);
-  rect(c,330,210,190,59,'#141d26',5);rect(c,335,214,179,51,'#585e63',4);
-  if(r.transmitted) {
-    const spot=c.createRadialGradient(423,239,6,423,239,69);
-    spot.addColorStop(0,prismColor(Math.min(1,r.transmitted*1.46)));
-    spot.addColorStop(.65,prismColor(r.transmitted*.65));spot.addColorStop(1,prismColor(0));
-    rect(c,335,214,179,51,spot,4);
+function cancel(restore){
+  if(!drag)return;
+  const d=drag;drag=null;
+  if(d.el.hasPointerCapture(d.id))d.el.releasePointerCapture(d.id);
+  if(restore){
+    Object.assign(lab,d.saved);note();renderRecords();sync();
   }
 }
-
-function chart(result) {
-  const c=frame('recordChart',354,200);
-  if(!result||!c)return;
-  rect(c,0,0,354,200,'#112938',6);
-  label(c,'相对透射 / %',12,22,'#c8e1ea',15);
-  const x0=43,x1=342,y0=145;
-  for(const n of [0,25,50,75,100]) {
-    const y=y0-n;
-    line(c,x0,y,x1,y,'#395268');label(c,n,38,y+4,'#b5d0dc',11,'right');
-  }
-  const all=result.selected;
-  const rows=all.slice(-5);
-  const gap=(x1-x0)/rows.length;
-  rows.forEach((r,i)=>{
-    const x=x0+gap*(i+.5),h=r.transmitted*100;
-    const color=r.p && r.q?'#d8a8e0':'#79cdd0';
-    if(h)rect(c,x-gap*.29,y0-h,gap*.58,h,color,3);
-    else line(c,x-gap*.28,y0,x+gap*.28,y0,color,2);
-    label(c,fixed(h,0)+'%',x,y0-h-7,color,14,'center');
-    label(c,r.p&&r.q?'夹角 '+r.angle+'°':r.p?'P '+r.a+'°':r.q?'Q '+r.b+'°':'无片',x,165,'#cfe3eb',13,'center');
+function interrupt(){cancel(true);}
+function bindWheel(id,key){
+  const el=$(id);
+  const point=(e,d)=>{
+    const x=e.clientX-d.cx,y=e.clientY-d.cy;
+    return Math.hypot(x,y)<d.dead?null:M.bearing(x,y);
+  };
+  el.addEventListener('pointerdown',e=>{
+    if(drag||locked()||lab.done||el.disabled||!e.isPrimary||e.button!==0)return;
+    const b=el.getBoundingClientRect();
+    const d={el,id:e.pointerId,cx:b.left+b.width/2,cy:b.top+b.height/2,dead:b.width*.085,
+      degrees:lab.state[key],saved:{state:structuredClone(lab.state),freeFresh:lab.freeFresh,result:lab.result}};
+    d.last=point(e,d);
+    drag=d;el.setPointerCapture(e.pointerId);e.preventDefault();
   });
-  if(all.length>5)label(c,'图示最近 5 条记录',341,188,'#aac1cb',12,'right');
+  const move=e=>{
+    if(!drag||drag.el!==el||e.pointerId!==drag.id)return;
+    const next=point(e,drag);
+    if(next!==null&&drag.last!==null){
+      drag.degrees+=M.turn(drag.last,next);
+      rotate(key,drag.degrees);
+    }
+    drag.last=next;
+  };
+  el.addEventListener('pointermove',move);
+  el.addEventListener('pointerup',e=>{
+    if(drag?.el===el&&e.pointerId===drag.id){move(e);cancel(false);}
+  });
+  for(const type of ['pointercancel','lostpointercapture'])el.addEventListener(type,e=>{
+    if(drag?.el===el&&e.pointerId===drag.id)interrupt();
+  });
+  el.addEventListener('keydown',e=>{
+    if(locked()||lab.done||drag)return;
+    const v=lab.state[key];
+    const target={ArrowUp:v+15,ArrowRight:v+15,ArrowDown:v-15,ArrowLeft:v-15,Home:0,End:165}[e.key];
+    if(Number.isFinite(target)){e.preventDefault();rotate(key,target);}
+  });
+}
+function bind(){
+  const click=(id,fn)=>action(id,()=>{if(!drag&&!lab.done)fn();});
+  for(const [id,k] of [['polPower','power'],['polLampHit','power'],['polP','p'],['polPHit','p'],['polQ','q'],['polQHit','q']])
+    click(id,()=>flip(k));
+  for(const [id,k] of [['polA','a'],['polB','b']]){
+    bindWheel(id,k);
+    click(id+'Minus',()=>rotate(k,lab.state[k]-15));
+    click(id+'Plus',()=>rotate(k,lab.state[k]+15));
+  }
+  window.addEventListener('keydown',e=>{if(e.key==='Escape')interrupt();});
+  window.addEventListener('blur',interrupt);
+  window.addEventListener('resize',interrupt);
+}
+async function turnWheel(d,key,target){
+  const el=$(key==='a'?'polA':'polB'),cursor=$('autoCursor'),from=lab.state[key];
+  const aim=v=>{
+    const r=v*Math.PI/180;
+    cursorAt(el,.5+.36*Math.sin(r),.5-.36*Math.cos(r));
+  };
+  el.scrollIntoView({block:'center',behavior:'instant'});
+  aim(from);await d.wait(300);cursor.classList.add('press');await d.wait(150);
+  for(let i=1;i<=24;i++){
+    const v=from+(target-from)*(.5-.5*Math.cos(i*Math.PI/24));
+    rotate(key,v);aim(v);await d.wait(35);
+  }
+  cursor.classList.remove('press');cursor.hidden=true;
 }
 launch({
-  steps,create,record,render,analyze,chart,progress,
-  columns:['P 透振轴','Q 透振轴','两轴夹角','相对透射'],
-  row:r=>[r.p?r.a+'°':'已移开',r.q?r.b+'°':'已移开',r.angle===null?'—':r.angle+'°',fixed(r.transmitted*100,0)+'%'],
-  analysisHint:'请先记录有效的偏振现象和对照条件。',
-  showRecord:()=>!lab.done&&(lab.free||!allGuided()),
-  showAnalysis:()=>!lab.done&&(lab.free||allGuided()),
-  status:()=>!lab.state.power?'普通灯已关闭':lab.state.p&&lab.state.q?'两片在光路中':lab.state.p||lab.state.q?'单片在光路中':'灯已开启',
-  freeTitle:'自由调整透振轴',freeHint:'移动 P、Q 两片或转动任一片。试着使两片同转相同角度，再比较屏面。',
-  bind(){
-    action('polPower',()=>flip('power'));action('polP',()=>flip('p'));action('polQ',()=>flip('q'));
-    action('polA',e=>rotate('a',Number(e.currentTarget.value)),'input');
-    action('polB',e=>rotate('b',Number(e.currentTarget.value)),'input');
-  },
-  async demo(d) {
-    await d.press('polPower',()=>flip('power'));await d.wait(800);
-    await d.press('polP',()=>flip('p'));await d.wait(1450);await d.record();
-    await d.move('polA',0,60,value=>rotate('a',value));await d.wait(1450);await d.record();
-    await d.press('polQ',()=>flip('q'));
-    await d.move('polB',0,60,value=>rotate('b',value));await d.wait(1500);await d.record();
-    await d.move('polB',60,105,value=>rotate('b',value));await d.wait(1500);await d.record();
-    await d.move('polB',105,150,value=>rotate('b',value));await d.wait(1500);await d.record();
+  steps,create:M.initial,bind,render,status,progress:step,renderHistory:history,
+  columns:['编号','光路','两轴夹角','相对透射率','透振轴方向'],
+  row:r=>[r.id,r.p&&r.q?'P + Q':r.p?'P 单片':r.q?'Q 单片':'无片',r.angle===null?'—':angle(r.angle),M.pct(r.transmitted),
+    [r.p?'P '+angle(r.a):'',r.q?'Q '+angle(r.b):''].filter(Boolean).join(' · ')||'—'],
+  record:save,remove,analyze,reset(){cancel(false);},
+  showRecord:()=>lab.free||step()<5,showAnalysis:()=>lab.free?!!lab.records.length:step()===5,
+  analysisHint:'需要可比较的记录。保持同一片在光路中，或保持双片并固定其中一片，转动后再保存。',
+  freeTitle:'自由调整透振轴',freeHint:'装卸 P、Q 片，沿圆周拖动转盘。试着把两片各转过相同角度，比较前后两次观察。分析会为最后一条寻找最近的可比记录。',
+  async demo(d){
+    const observe=async()=>{await d.observe('polScreen');await d.record();};
+    await d.press('polLampHit',()=>flip('power'));await d.observe('polScreen');
+    await d.press('polPHit',()=>flip('p'));await observe();
+    await turnWheel(d,'a',60);await observe();
+    await d.press('polQHit',()=>flip('q'));
+    for(const v of [60,105,150]){await turnWheel(d,'b',v);await observe();}
     await d.analyze();
   }
 });
@@ -2633,7 +2849,7 @@ launch({
       installDesktopPanels();
     })();
   </script>
-<script type="application/json" data-middle-task-config>{"liveHint": true, "recordLabel": "记录屏面亮度", "analysisLabel": "比较偏振记录", "steps": [{"title": "让自然光通过一片", "hint": "开启普通灯，将 P 片放入光路。观察透过 0° 透振轴后的屏面，再记录。"}, {"title": "转动同一片偏振片", "hint": "保持 Q 片移开，将 P 片转到 60°，比较转动前后亮度，保存记录。"}, {"title": "加入第二片并对齐", "hint": "将 Q 片放入光路，调到 60°，与 P 片透振轴平行时记录。"}, {"title": "把两片转成 45° 夹角", "hint": "保持 P 片 60°，将 Q 片转到 105°，观察屏面并记录。"}, {"title": "观察正交时的消光", "hint": "保持 P 片 60°，将 Q 片转到 150°，记录屏面熄暗，再比较数据。"}], "controls": [{"id": "polP", "steps": [1, 2]}, {"id": "polQ", "steps": [3, 4, 5]}, {"id": "polPL", "steps": [2, 3, 4, 5]}, {"id": "polQL", "steps": [3, 4, 5]}]}</script>
+<script type="application/json" data-middle-task-config>{"liveHint":true,"recordLabel":"保存观察","analysisLabel":"分析记录","steps":[{"title":"让自然光通过一片","hint":"打开普通灯，比较无片时的白屏和插入 P 片后的白屏。保持 P 在 0°，移开 Q，保存观察。"},{"title":"转动同一片偏振片","hint":"只保留 P 片，拖动正面转盘至 60°。与 0° 时比较，再保存。"},{"title":"加入第二片并对齐","hint":"保持 P 在 60°，装上 Q，转到 60°。观察两轴平行时的亮度。"},{"title":"把两片转成 45° 夹角","hint":"保持 P 在 60°，转动 Q 至 105°。观察亮度，保存本组。"},{"title":"观察正交时的消光","hint":"保持 P 在 60°，转动 Q 至 150°。观察 Q 前后的光束和白屏，保存本组。"},{"title":"对照五次观察","hint":"比较单片转动前后的透射率，再比较双片夹角为 0°、45° 和 90° 的记录。"}],"controls":[]}</script>
 <style>
 #taskCard .lesson-actions,#taskCard .lesson-actions > :is(div,section,fieldset){
   display:flex;align-items:center;flex-wrap:wrap;gap:6px;min-width:0;max-width:100%;
@@ -3224,8 +3440,8 @@ html[data-middle-compact-header] #taskCard [data-task-tools] > #themeToggle {
       frame = 0;
     });
   }
-  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', mount, {once:true});
-  else mount();
+  window.labSoundBus?.mountControls();
+  mount();
 })();
 </script>
 </body>
