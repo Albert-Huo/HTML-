@@ -1621,6 +1621,25 @@ function trayHint(){
   if(A.tray.powder)return '拖动针筒，将针尖移至盘中央，再滴下一滴。';
   return '盘面需要先均匀撒上薄薄一层爽身粉。';
 }
+function oilActions(){
+  // Keep both canvases stationary until the active stroke or syringe drag ends.
+  if(benchDrag||boardDrag)return;
+  const t=A.tray, tip=qualifiedTarget(), ready=A.drops===M.calibrationDrops;
+  const tray=A.calibration&&!A.saved&&!t.covered&&!S.done;
+  visible('calibrateFlow',S.free||(!A.calibration&&!ready&&(tip==='cup'||A.calibrating)));
+  visible('lockCalibration',S.free||(!A.calibration&&ready&&!A.calibrating));
+  visible('trayControls',S.free||tray);
+  visible('powderBtn',S.free||(tray&&!t.powder&&!t.powdering&&!t.film));
+  visible('waterDrop',S.free||(tray&&t.powder===1&&!t.film&&tip==='tray'));
+  visible('coverGrid',S.free||(tray&&t.film&&!t.invalid&&t.spread===1&&tip!=='tray'));
+  visible('cleanTray',S.free||t.invalid);
+  visible('clearOutline',S.free||(!A.saved&&A.strokes.length>0));
+  visible('confirmOutline',S.free||(t.covered&&!A.outlined&&A.traceSeen>=40&&!t.invalid));
+  const counting=A.outlined&&!A.saved;
+  visible('useMarks',S.free||(counting&&A.marks.length>0&&Number(A.estimate)!==A.marks.length));
+  visible('recordBtn',counting&&(S.free||A.estimate.trim()!==''));
+  visible('analysisBtn',A.saved&&!S.done);
+}
 function sync(){
   const level=step();
   $('taskCard').classList.toggle('free-mode',S.free);
@@ -1644,14 +1663,9 @@ function sync(){
   if($('gridInput').value!==A.estimate)$('gridInput').value=A.estimate;
   $('fraction').value=String(A.fraction);
   visible('fractionChoice',S.free);
-  visible('trayControls',Boolean(A.calibration)||S.free);
+  oilActions();
   visible('boardTools',A.tray.covered&&!A.tray.invalid);
   visible('countTools',A.outlined);
-  visible('lockCalibration',S.free||(!A.calibration&&A.drops===M.calibrationDrops));
-  visible('confirmOutline',S.free||(!A.outlined&&A.tray.covered&&!A.tray.invalid));
-  visible('useMarks',S.free||(A.outlined&&!A.saved));
-  visible('recordBtn',A.outlined&&!A.saved);
-  visible('analysisBtn',A.saved&&!S.done);
   $('autoDemoBtn').disabled=S.free;
   $('freeBtn').disabled=S.auto;
   $('oilLab').inert=S.auto;
@@ -1915,8 +1929,8 @@ board.addEventListener('pointermove',event=>{
   if(boardDrag===event.pointerId&&!S.auto)continueStroke(boardPoint(event));
 });
 for(const name of ['pointerup','pointercancel','lostpointercapture']){
-  bench.addEventListener(name,event=>{if(event.pointerId===benchDrag?.id)benchDrag=null;});
-  board.addEventListener(name,event=>{if(event.pointerId===boardDrag)boardDrag=null;});
+  bench.addEventListener(name,event=>{if(event.pointerId===benchDrag?.id){benchDrag=null;sync();}});
+  board.addEventListener(name,event=>{if(event.pointerId===boardDrag){boardDrag=null;sync();}});
 }
 function arrows(event){
   return {ArrowLeft:[-1,0],ArrowUp:[0,-1],ArrowRight:[1,0],ArrowDown:[0,1]}[event.key];
@@ -1965,10 +1979,14 @@ function locate(name,x=.5,y=.5){
   cursor(r.left+r.width*x,r.top+r.height*y);
 }
 async function demonstrated(id,fn,token){
-  $(id).scrollIntoView({block:'nearest'});locate(id);
+  const aim=()=>{
+    if(!$(id).getClientRects().length)throw Error('DEMO_TARGET_HIDDEN '+id);
+    $(id).scrollIntoView({block:'nearest'});locate(id);
+  };
+  await wait(27,token);aim();
   await wait(AUTO_DEMO_TIMING.aim,token);
   $('autoCursor').classList.add('press');await wait(AUTO_DEMO_TIMING.press,token);
-  const ok=fn();
+  aim();const ok=fn();
   $('autoCursor').classList.remove('press');$('autoCursor').hidden=true;
   if(!ok)throw new Error('DEMO_ACTION_REJECTED '+id);
 }
@@ -2069,7 +2087,7 @@ function togglePause(){
 const handlers={calibrateFlow:toggleCalibration,lockCalibration,powderBtn:spreadPowder,waterDrop,coverGrid,cleanTray,
   confirmOutline,clearOutline:()=>{keyboardTrace=false;resetTrace();alertOil();sync();},useMarks:()=>setEstimate(A.marks.length),
   recordBtn:addRecord,analysisBtn:finish};
-for(const [id,fn] of Object.entries(handlers))$(id).onclick=()=>{if(!S.auto)fn();};
+for(const [id,fn] of Object.entries(handlers))$(id).onclick=()=>{if(!S.auto&&!$(id).disabled&&$(id).getClientRects().length)fn();};
 $('freeBtn').onclick=toggleFree;
 $('autoDemoBtn').onclick=autoDemo;
 $('resetBtn').onclick=()=>{if(S.auto)togglePause();else reset();};

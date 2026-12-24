@@ -1681,7 +1681,7 @@ function note(message='',warning=false){
   return !warning;
 }
 function action(id,fn,event='click'){
-  $(id).addEventListener(event,e=>{if(!lab.auto)fn(e);});
+  $(id).addEventListener(event,e=>{if(!lab.auto&&!e.currentTarget.disabled&&e.currentTarget.getClientRects().length)fn(e);});
 }
 function dataPanel(open){
   const panel=$('dataDock');
@@ -1757,8 +1757,10 @@ function sync(){
   }
   $('labBench').inert=lab.auto;
   $('recordBtn').disabled=lab.auto;$('analysisBtn').disabled=lab.auto;
-  visible('recordBtn',specification.showRecord());
-  visible('analysisBtn',specification.showAnalysis());
+  if (!pulling) {
+    visible('recordBtn',specification.showRecord());
+    visible('analysisBtn',specification.showAnalysis());
+  }
   specification.render();
 }
 function snapshot(){
@@ -1819,9 +1821,16 @@ function cursorAt(el,fraction=.5){
 function demonstrator(token){
   return {
     async press(id,fn){
-      const el=$(id);el.scrollIntoView({block:'nearest'});
-      cursorAt(el);await sleep(AUTO_DEMO_TIMING.aim,token);
-      $('autoCursor').classList.add('press');await sleep(AUTO_DEMO_TIMING.press,token);
+      await sleep(30,token);
+      const el=$(id);
+      const aim=()=>{
+        if(!el.getClientRects().length)throw Error('DEMO_TARGET_HIDDEN '+id);
+        el.scrollIntoView({block:'nearest'});
+        cursorAt(el);
+      };
+      aim();await sleep(AUTO_DEMO_TIMING.aim,token);
+      aim();$('autoCursor').classList.add('press');await sleep(AUTO_DEMO_TIMING.press,token);
+      aim();
       const ok=fn();$('autoCursor').classList.remove('press');$('autoCursor').hidden=true;
       if(ok===false)throw new Error('DEMO_OPERATION_REJECTED '+id);
     },
@@ -1921,12 +1930,13 @@ const gaugeFactory = PhysicsLabRuntime.components.createSpringScale;
 const gaugeB = gaugeFactory({ x: 0, y: 0, maxN: M.rated });
 const gaugeA = gaugeFactory({ x: 0, y: 0, maxN: M.rated });
 let settleFrame = 0;
-let dragOffset = 0;
+let dragOffset = 0, pulling = false;
 
 function stopSettlement() {
   if (settleFrame) cancelAnimationFrame(settleFrame);
   settleFrame = 0;
   dragOffset = 0;
+  pulling = false;
 }
 
 function scheduleSettlement() {
@@ -1986,6 +1996,17 @@ function detach() {
   return update(M.detach(state()), '把拉力放回零，等指针稳定后再拆钩。');
 }
 
+function canRecord() {
+  if (lab.free) return state().attached;
+  if (lab.done || lab.records.length >= 3) return false;
+  const entry = M.capture(state());
+  return Boolean(entry && !lab.records.some(row => row.magnitude === entry.magnitude));
+}
+
+function canCompare() {
+  return lab.free ? lab.records.length > 0 : !lab.done && Boolean(M.compare(lab.records, state(), true));
+}
+
 function record() {
   const s = state();
   const sample = M.read(s);
@@ -2030,6 +2051,11 @@ function status() {
   if (!s.attached) return M.phase(s) === 'zero' ? '等待检零' : '挂钩分开';
   if (sample.overload) return '超量程';
   if (!sample.stable) return '示数稳定中';
+  if (!lab.free && sample.force > 0) {
+    if (lab.records.length >= 3) return '放松牵引后比较';
+    if (sample.force < 0.1) return '请增大拉力';
+    if (!canRecord()) return '已记录，请改变拉力';
+  }
   return sample.force > 0 ? '同步读数' : '两表归零';
 }
 
@@ -2180,7 +2206,18 @@ function render() {
   $('pullPosition').value = String(sample.force);
   $('pullPosition').setAttribute('aria-valuetext', sample.overload ? '已过量程' : fixed(M.estimate(sample.force)) + ' 牛顿');
   visible('pullControls', s.attached);
-  visible('pullActions', s.attached);
+  if (!pulling) {
+    const measuring = !lab.done && lab.records.length < 3;
+    const atRest = s.attached && sample.force === 0 && sample.stable;
+    const relaxNow = s.attached && sample.force > 0 && !lab.done;
+    visible('zeroABtn', lab.free || !s.zeroA);
+    visible('zeroBBtn', lab.free || !s.zeroB);
+    visible('engageHooksBtn', lab.free || (measuring && s.zeroA && s.zeroB && !s.attached));
+    visible('rigTurnBtn', lab.free || (measuring && atRest && lab.records.length === 2));
+    visible('pullActions', lab.free ? s.attached : relaxNow || (measuring && atRest));
+    visible('relaxPullBtn', lab.free || relaxNow);
+    visible('detachHooksBtn', lab.free || (measuring && atRest));
+  }
   $('pullActions').inert=lab.auto;
   $('relaxPullBtn').disabled = sample.force === 0;
   $('detachHooksBtn').disabled = sample.force !== 0 || !sample.stable;
@@ -2200,9 +2237,10 @@ function bind() {
     const g = M.geometry(s);
     if (Math.abs(point.x - g.grip) > 40 || Math.abs(point.y - g.axis) > 36) return false;
     if (M.phase(s) === 'zero') return note('先空载调零两只测力计，再移动牵引柄。', true);
+    pulling = true;
     dragOffset = M.fromWorld(s, g.grip) - M.fromWorld(s, point.x);
     return true;
-  }, pull, () => { dragOffset = 0; });
+  }, pull, () => { pulling = false; dragOffset = 0; sync(); });
 }
 
 async function demoPull(demo, value) {
@@ -2241,8 +2279,8 @@ async function demonstrate(demo) {
 launch({
   steps, columns, create: M.create, reset: stopSettlement, render, bind, record,
   progress, status, analyze: analysisResult, demo: demonstrate,
-  showRecord: () => state().attached && (lab.free || lab.records.length < 3),
-  showAnalysis: () => lab.free ? lab.records.length > 0 : lab.records.length >= 3,
+  showRecord: canRecord,
+  showAnalysis: canCompare,
   analysisHint: '保存三种不同张力，再松回零并等待两表稳定。',
   row: (entry, index) => [index + 1, entry.facing > 0 ? 'A 在右' : 'A 在左', rowForce(entry.onB), rowForce(entry.onA)],
   freeTitle: '调节牵引，并比较两表的大小与方向',
