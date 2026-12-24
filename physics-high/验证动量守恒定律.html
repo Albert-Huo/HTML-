@@ -1371,7 +1371,28 @@ const canvas=$('momentumStage'), ctx=canvas.getContext('2d'), data=$('dataDock')
 const S={kind:'elastic',idx:0,dims:{...M.base},level:-2,pump:false,timer:false,adapter:false,
   measureOpen:false,tool:null,observed:new Set(),measured:null,armed:false,run:null,time:0,moving:false,
   paused:false,free:false,auto:false,autoPause:false,done:false,saved:false,records:[],unread:0,frame:0,last:0,token:0};
-let guided=null;
+let guided=null,demoEntry=null,reviewPulse=false;
+const instruments={ma:'weighA',mb:'weighB',da:'gaugeA',db:'gaugeB'};
+function measurementActions(){
+  const active=S.measureOpen&&!S.measured&&!S.saved;
+  const pending=Object.keys(inputs).find(k=>!S.observed.has(k)||!Number.isFinite($(inputs[k]).valueAsNumber));
+  for(const [k,id] of Object.entries(instruments)){
+    const observed=S.observed.has(k);
+    show(id,active&&(S.free||k===pending&&!observed));
+    const input=$(inputs[k]);
+    input.parentElement.hidden=!S.free&&!observed;
+    input.disabled=S.auto;
+  }
+  show('confirmMeasure',active&&(S.free||!pending));
+}
+function pulseActions(){
+  const completed=S.run&&!S.moving&&S.time>=S.run.end&&!S.saved;
+  const rows=[...$('pulseRows').children];
+  const filled=completed&&rows.length===S.run.pulses.length&&rows.every(el=>
+    Number.isFinite(el.querySelector('input').valueAsNumber)&&el.querySelector('select').value!=='');
+  show('replayBtn',completed&&(S.free||!filled||reviewPulse));
+  show('recordBtn',completed&&(S.free||filled&&!reviewPulse));
+}
 const show=(id,visible)=>{$(id).hidden=!visible;};
 const fixed=(value,digits=2)=>Number(value).toFixed(digits);
 const unitSign=value=>value>0?'+':'';
@@ -1603,19 +1624,21 @@ function sync(){
   $('startEvidence').textContent=S.kind==='spring'?'释放前 A、B 均静止。':'A 从左端出发，B 起初在门间静止。';
   $('gateEvidence').textContent=S.kind==='stick'?'粘连后 B 挡片先过右门、A 挡片随后过门。两车用同一碰后速度。':
     S.kind==='spring'?'两车释放前均静止。用两道门的实测值比较碰后动量。':'读取每个完成脉冲的时间，按滑块实际运动方向给速率加符号。';
-  show('setupCard',idle);show('freeParams',S.free&&idle);show('freeCaseChoices',S.free&&idle);
+  show('freeParams',S.free&&idle);show('freeCaseChoices',S.free&&idle);
   show('pumpBtn',idle&&(S.free||S.level===0&&!S.pump));
   show('timerBtn',idle&&(S.free||S.pump&&!S.timer));
   show('adapterBtn',idle&&(S.free||S.pump&&S.timer&&!S.adapter));
   show('measureOpen',idle&&!S.measureOpen&&!S.measured&&(S.free||S.pump&&S.timer&&S.adapter));
   const measuring=idle&&S.measureOpen&&!S.measured;
-  show('measureCard',measuring);show('confirmMeasure',measuring&&(S.free||S.observed.size===4));
+  show('measureCard',measuring);measurementActions();
+  show('setupCard',idle&&(S.free||!S.measureOpen));
+  $('levelSlider').disabled=S.auto||!S.free&&S.level===0&&S.pump;
   show('runCard',(!S.saved&&(S.measured||S.armed||S.run)));
   show('armBtn',!S.saved&&S.measured&&!S.armed&&!S.run);show('launchBtn',!S.saved&&S.armed&&!S.run);
-  show('playPause',S.moving);show('meterCard',completed&&!S.saved);show('replayBtn',completed&&!S.saved);
+  show('playPause',S.moving);show('meterCard',completed&&!S.saved);pulseActions();
   show('nextCase',S.saved&&(S.free||S.idx<2));
   $('nextCase').textContent=S.free?'开始新一组':'换下一种碰撞';
-  show('recordBtn',completed&&!S.saved);show('analysisBtn',S.idx===3&&!S.free&&!S.done);
+  show('analysisBtn',S.idx===3&&!S.free&&!S.done);
   const dots=$('dots');
   if(!dots.children.length)for(let i=0;i<4;i++){const d=document.createElement('span');d.className='dot';dots.append(d);}
   [...dots.children].forEach((d,i)=>{d.classList.toggle('active',i===S.idx&&!S.done);d.classList.toggle('done',i<S.idx||S.done);});
@@ -1631,12 +1654,15 @@ function level(value){
 function setupToggle(key){S[key]=!S[key];feedback('');window.labSoundBus?.play?.('click');sync();return true;}
 function measurement(){S.measureOpen=true;feedback('');sync();return true;}
 function instrument(key){
-  S.tool=key;S.observed.add(key);show('confirmMeasure',S.free||S.observed.size===4);feedback('');window.labSoundBus?.play?.('click');draw();drawInstrument();return true;
+  S.tool=key;S.observed.add(key);measurementActions();feedback('');window.labSoundBus?.play?.('click');draw();drawInstrument();return true;
 }
 function takeMeasures(){
   const values=currentReadings();
-  if(S.observed.size!==4||Object.keys(inputs).some(f=>!Number.isFinite(values[f])||Math.abs(values[f]-S.dims[f])>(f.startsWith('m')?1:.1))){
-    feedback('请分别操作天平和刻度尺，并核对四个读数。',true);return false;
+  const key=Object.keys(inputs).find(k=>!S.observed.has(k)||!Number.isFinite(values[k])||
+      Math.abs(values[k]-S.dims[k])>(k.startsWith('m')?1:.1));
+  if(key){
+    if(S.observed.has(key))$(inputs[key]).focus();
+    feedback('请核对四个读数。点已填的读数框可重看对应仪器。',true);return false;
   }
   S.measured=values;S.tool=null;feedback('');sync();return true;
 }
@@ -1655,20 +1681,21 @@ function launch(){
 }
 function replay(){
   if(!S.run||S.moving)return false;
-  S.run=null;S.time=0;updatePulseRows();return launch();
+  reviewPulse=false;S.run=null;S.time=0;updatePulseRows();return launch();
 }
 function calculate(){
   const outputs=Object.fromEntries([...$('pulseRows').children].map(el=>[
     el.dataset.id,{ms:el.querySelector('input').valueAsNumber,direction:Number(el.querySelector('select').value)}
   ]));
   const result=M.analyse(S.run,outputs,S.measured,S.time);
-  if(!result||S.saved){feedback('核对遮光时间与方向。左行取负号，右行取正号。',true);return false;}
+  if(!result||S.saved){reviewPulse=true;pulseActions();feedback('核对遮光时间与方向。左行取负号，右行取正号。',true);return false;}
   S.records.push(result);S.saved=true;
   if(!S.free&&S.idx===2)S.idx=3;
   if(data.classList.contains('collapsed'))S.unread++;
   feedback('本组记录已保存。');window.labSoundBus?.play?.('success');renderRecords();sync();return true;
 }
 function resetTrial(){
+  reviewPulse=false;S.captured=0;
   S.measureOpen=false;S.tool=null;S.observed.clear();S.measured=null;S.armed=false;S.run=null;S.time=0;
   S.moving=false;S.paused=false;S.saved=false;S.last=0;
   for(const id of Object.values(inputs))$(id).value='';
@@ -1695,13 +1722,31 @@ function resetCurrent(){
   if(S.saved){S.records.pop();S.unread=Math.max(0,S.unread-1);if(S.idx===3)S.idx=2;}
   resetTrial();renderRecords();
 }
+// A partially filled trial also lives in the instrument fields and pulse table.
+function captureTrial(){
+  const {frame,token,last,...state}=S;
+  return structuredClone({state,reviewPulse,fields:Object.values(inputs).map(id=>$(id).value),
+    pulseValues:Object.fromEntries([...$('pulseRows').children].map(el=>
+      [el.dataset.id,[el.querySelector('input').value,el.querySelector('select').value]])),
+    open:!data.classList.contains('collapsed')});
+}
+function restoreTrial(entry){
+  resetAll();
+  Object.assign(S,entry.state,{last:0});
+  reviewPulse=entry.reviewPulse;
+  Object.values(inputs).forEach((id,i)=>{$(id).value=entry.fields[i];});
+  updatePulseRows();
+  for(const el of $('pulseRows').children){
+    const saved=entry.pulseValues[el.dataset.id];
+    if(!saved)continue;
+    el.querySelector('input').value=saved[0];el.querySelector('select').value=saved[1];
+  }
+  renderRecords();dataPanel(entry.open);sync();
+}
 function switchFree(){
   if(S.auto)return;
-  if(!S.free){
-    guided={idx:S.idx,kind:S.kind,records:S.records.slice(),level:S.level,pump:S.pump,timer:S.timer,adapter:S.adapter,saved:S.saved,done:S.done};
-    S.free=true;resetAll();return;
-  }
-  S.free=false;resetAll();Object.assign(S,guided);guided=null;renderRecords();sync();
+  if(!S.free){guided=captureTrial();S.free=true;resetAll();return;}
+  restoreTrial(guided);guided=null;
 }
 function frame(now){
   const dt=S.last?Math.max(0,Math.min(.08,(now-S.last)/1000)):0;S.last=now;
@@ -1739,9 +1784,9 @@ async function press(id,action,t){
   if(!ok)throw Error('demo action '+id);
 }
 async function demo(){
-  if(S.auto){resetAll();return;}
+  if(S.auto){restoreTrial(demoEntry);demoEntry=null;return;}
   if(S.free)return;
-  resetAll();S.auto=true;const t=S.token;sync();
+  demoEntry=captureTrial();resetAll();S.auto=true;const t=S.token;sync();
   try{
     await press('levelSlider',()=>level(0),t);
     await press('pumpBtn',()=>setupToggle('pump'),t);
@@ -1752,7 +1797,7 @@ async function demo(){
       for(const [key,id] of [['ma','weighA'],['mb','weighB'],['da','gaugeA'],['db','gaugeB']]){
         await press(id,()=>instrument(key),t);
         await wait(AUTO_DEMO_TIMING.read,t);
-        $(inputs[key]).value=S.dims[key];
+        $(inputs[key]).value=S.dims[key];measurementActions();
       }
       await press('confirmMeasure',takeMeasures,t);
       await press('armBtn',arm,t);await press('launchBtn',launch,t);
@@ -1764,6 +1809,7 @@ async function demo(){
         await wait(AUTO_DEMO_TIMING.read,t);
         element.querySelector('input').value=p.ms;element.querySelector('select').value=p.direction;
       }
+      pulseActions();
       const before=S.records.length;
       await press('recordBtn',calculate,t);
       if(S.records.length!==before+1)throw Error('AUTO_RECORD_NOT_PERSISTED');
@@ -1776,11 +1822,21 @@ async function demo(){
     await wait(AUTO_DEMO_TIMING.analysis,t);
     await press('analysisBtn',finish,t);
   }catch(error){
-    if(error.message!=='cancelled'){console.error(error);feedback('演示中断，可以重置再试。',true);}
+    if(error.message!=='cancelled'&&t===S.token){console.error(error);restoreTrial(demoEntry);demoEntry=null;feedback('演示中断，已恢复手测。',true);}
   }finally{
-    if(t===S.token){S.auto=false;S.autoPause=false;$('autoCursor').hidden=true;sync();}
+    if(t===S.token){demoEntry=null;S.auto=false;S.autoPause=false;$('autoCursor').hidden=true;sync();}
   }
 }
+for(const [key,id] of Object.entries(inputs)){
+  const field=$(id);
+  field.addEventListener('input',measurementActions);
+  field.addEventListener('focus',()=>{
+    if(!S.auto&&S.measureOpen&&S.observed.has(key)){S.tool=key;draw();drawInstrument();}
+  });
+}
+for(const type of ['input','change'])$('pulseRows').addEventListener(type,()=>{
+  reviewPulse=false;pulseActions();
+});
 $('levelSlider').oninput=e=>level(Number(e.target.value));
 for(const [id,field] of Object.entries({freeA:'ma',freeB:'mb',freePush:'push'})){
   $(id).onchange=e=>{S.dims[field]=Number(e.target.value);resetTrial();};
@@ -1795,7 +1851,9 @@ for(const [id,action] of Object.entries({
     playPause:()=>{S.paused=!S.paused;S.last=0;sync();},
     resetBtn:()=>{if(S.auto){S.autoPause=!S.autoPause;S.last=0;sync();}else resetCurrent();},
     okBtn:()=>$('doneMask').style.display='none'
-}))$(id).onclick=action;
+}))$(id).onclick=e=>{
+  if(!e.currentTarget.closest('[hidden]'))action();
+};
 for(const id of ['dataToggleBtn','dataTab'])$(id).onclick=()=>dataPanel(data.classList.contains('collapsed'));
 $('dataSheetCloseBtn').onclick=()=>dataPanel(false);
 const observer=new ResizeObserver(()=>{draw();drawInstrument();});

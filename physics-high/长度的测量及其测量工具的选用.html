@@ -1249,7 +1249,7 @@ body #app #stage #playfield{position:relative;inset:auto}
   <label id="sampleField" hidden>被测物
     <select id="sampleSelect"><option value="bar">长片</option><option value="rod">管外径</option><option value="ring">管内径</option><option value="wire">细丝</option></select>
   </label>
-  <div class="bench-row">
+  <div class="bench-row" id="toolRow">
     <label for="toolSelect">量具</label>
     <select id="toolSelect"><option value="">请选择</option><option value="ruler">毫米尺</option><option value="caliper">50 分度游标卡尺</option><option value="micro">螺旋测微器</option></select>
     <button id="applyTool" type="button">放上实验台</button>
@@ -1462,7 +1462,7 @@ function note(message='',warning=false){
   return !warning;
 }
 function action(id,fn,event='click'){
-  $(id).addEventListener(event,e=>{if(!lab.auto)fn(e);});
+  $(id).addEventListener(event,e=>{if(!lab.auto&&!e.currentTarget.closest('[hidden]'))fn(e);});
 }
 function dataPanel(open){
   const panel=$('dataDock');
@@ -1603,6 +1603,7 @@ function demonstrator(token){
       const el=$(id);el.scrollIntoView({block:'nearest'});
       cursorAt(el);await sleep(AUTO_DEMO_TIMING.aim,token);
       $('autoCursor').classList.add('press');await sleep(AUTO_DEMO_TIMING.press,token);
+      if(!el.getClientRects().length)throw new Error('DEMO_TARGET_HIDDEN '+id);
       const ok=fn();$('autoCursor').classList.remove('press');$('autoCursor').hidden=true;
       if(ok===false)throw new Error('DEMO_OPERATION_REJECTED '+id);
     },
@@ -1734,7 +1735,7 @@ function checkZero(){return changed(M.zero(S()),'请空载闭合到零位。测�
 function place(){return changed(M.load(S()),S().sample==='ring'?'先验零，再把内爪收到比管口窄。':'先验零，再把开口调到大于样品。');}
 function turnRatchet(){
   const s=S(),target=s.loaded?sample().size:0;
-  if(Math.abs(s.gap-target)>.15)return note('先粗调至接近接触，再转棘轮。',true);
+  if(!nearContact(s,target))return note('先粗调至接近接触，再转棘轮。',true);
   return changed(M.move(s,target,true),'请先解除锁紧。');
 }
 function lock(){return changed(M.lock(S()),'棘轮轻触细丝后才锁紧。');}
@@ -1919,17 +1920,37 @@ function drawScale(){
   else if(S().tool==='caliper')caliperScale(c,S());
   else microScale(c,S());
 }
+const nearContact=(s,target)=>Math.abs(s.gap-target)<=.15;
+function measureActions(s,free){
+  const micro=s.tool==='micro',jaw=micro||s.tool==='caliper';
+  // Probe copies so deciding which action to offer cannot zero or load the instrument.
+  return {
+    choose:free||!s.tool,
+    apply:free||!s.tool&&!!s.toolChoice,
+    zero:jaw&&(free||!s.saved&&!s.zeroed&&M.zero({...s})),
+    place:jaw&&(free||M.load({...s})),
+    ratchet:micro&&(free||!s.saved&&!s.locked&&!s.light&&(!s.zeroed||s.loaded)&&
+      nearContact(s,s.loaded?M.specimens[s.sample].size:0)),
+    lock:micro&&(free||!s.saved&&M.lock({...s})),
+    move:free||!s.saved&&!s.locked
+  };
+}
 function render(){
-  const s=S(), ruler=s.tool==='ruler', caliper=s.tool==='caliper', micro=s.tool==='micro';
+  const s=S(),ruler=s.tool==='ruler',caliper=s.tool==='caliper',micro=s.tool==='micro';
+  const show=measureActions(s,lab.free);
   $('samplePrompt').textContent=demands[s.sample];$('sampleSelect').value=s.sample;
   $('toolSelect').value=s.toolChoice||s.tool;
-  visible('applyTool',lab.free||(!s.loaded&&!s.saved));
-  visible('placeSample',lab.free||(!ruler&&s.zeroed&&!s.loaded&&!s.saved));
+  visible('toolRow',show.choose);visible('toolSelect',show.choose);
+  visible('applyTool',show.apply);visible('placeSample',show.place);
   $('applyTool').disabled=s.loaded||s.saved;
-  visible('sampleField',lab.free);visible('rulerControls',ruler);visible('jawControls',caliper||micro);
-  visible('scaleCard',Boolean(s.tool));visible('vernierField',caliper);
+  visible('sampleField',lab.free);
+  visible('rulerControls',ruler&&show.move);
+  $('rulerGuide').parentElement.hidden=!lab.free&&s.rulerStart!==0;
+  visible('jawControls',(caliper||micro)&&(show.move||show.lock));
+  visible('gapLabel',show.move);visible('jawRange',show.move);
+  visible('scaleCard',Boolean(s.tool));visible('vernierField',caliper&&(lab.free||s.contact&&!s.saved));
   visible('readingField',ready());
-  visible('ratchetBtn',micro);visible('lockBtn',micro);
+  visible('ratchetBtn',show.ratchet);visible('lockBtn',show.lock);
   visible('nextSample',!lab.free&&s.saved&&s.sample!=='wire');
   $('rulerZero').value=String(s.rulerStart);
   $('rulerGuide').value=String(s.rulerGuide??0);$('rulerGuide').disabled=s.rulerStart!==0;
@@ -1938,10 +1959,13 @@ function render(){
   $('gapLabel').textContent=micro?'粗调测杆':s.sample==='ring'?'张合内爪':'张合外爪';
   $('lockBtn').textContent=s.locked?'解除锁紧':'锁紧测杆';
   $('confirmZero').disabled=s.loaded||s.saved;
-  visible('confirmZero',lab.free||(Boolean(s.tool)&&!ruler&&!s.zeroed&&!s.loaded&&!s.saved));
+  visible('confirmZero',show.zero);
   $('placeSample').disabled=!s.zeroed||s.loaded||s.saved;
-  $('contactNote').textContent=s.saved?'本组已保存':s.locked?'轻触后已锁紧':
-    s.light?'棘轮轻触':s.contact?'测量面已贴合':s.loaded?'已放样，移动量具至贴合':s.zeroed?'已验零，可调整开口放样':'先闭合空载零位';
+  $('contactNote').textContent=s.locked?'测杆已锁紧，可以读数':show.lock&&!lab.free?'已轻触细丝，请锁紧测杆':
+    s.light&&!s.zeroed?'空载轻触，确认零位':s.contact&&(!micro||s.light)?'测量面已贴合':
+    !s.zeroed?micro?'先粗调至接近零位，再转棘轮':'合拢空载量爪，检查零位':
+    !s.loaded?s.sample==='ring'?'收拢内爪后放入管件':'张开到能放入被测件':
+    micro?'靠近细丝后转棘轮至轻触':s.sample==='ring'?'张开内爪贴合内壁':'合拢外爪贴合外壁';
   $('scaleHint').textContent=ruler?'刻线间隔 1 mm，估读到 0.1 mm。'
     :caliper?'游标零线左侧整毫米，加上重合的游标格数 × 0.02 mm。'
     :'保留固定尺上露出的半毫米；鼓轮每格 0.01 mm，再估读一位。';
@@ -1951,13 +1975,13 @@ function render(){
 }
 function bind(){
   action('sampleSelect',e=>{if(lab.free)changeSample(e.target.value);},'change');
-  action('toolSelect',e=>{S().toolChoice=e.target.value;},'change');
+  action('toolSelect',e=>{S().toolChoice=e.target.value;sync();},'change');
   action('applyTool',()=>selectTool($('toolSelect').value));
   action('rulerZero',e=>shiftRuler(Number(e.target.value)),'input');
   action('rulerGuide',e=>moveGuide(Number(e.target.value)),'input');
   action('jawRange',e=>slideJaw(Number(e.target.value)),'input');
   action('vernierFocus',e=>{S().focus=Number(e.target.value);drawScale();},'input');
-  action('measured',e=>{S().draft=e.target.value;},'input');
+  action('measured',e=>{S().draft=e.target.value;visible('recordBtn',specification.showRecord());},'input');
   for(const [id,fn] of [['confirmZero',checkZero],['placeSample',place],['ratchetBtn',turnRatchet],
     ['lockBtn',lock],['nextSample',next]])action(id,fn);
   let drag=null;
@@ -1984,7 +2008,7 @@ async function demo(d){
   for(const [index,key] of samples.entries()){
     if(index>0){await d.press('nextSample',next);await d.observe('measureScene',AUTO_DEMO_TIMING.transition);}
     const selected=M.specimens[key];
-    await d.press('toolSelect',()=>{S().toolChoice=selected.tool;$('toolSelect').value=selected.tool;});
+    await d.press('toolSelect',()=>{S().toolChoice=selected.tool;$('toolSelect').value=selected.tool;sync();});
     await d.press('applyTool',()=>selectTool(selected.tool));
     if(key==='bar'){
       const x=rulerOrigin+S().rulerStart*rulerUnit;
@@ -2011,7 +2035,7 @@ async function demo(d){
     await d.observe('scaleScene',AUTO_DEMO_TIMING.read);
     const digits=key==='bar'?1:key==='wire'?3:2;
     await d.press('measured',()=>{
-      S().draft=selected.size.toFixed(digits);$('measured').value=S().draft;
+      S().draft=selected.size.toFixed(digits);$('measured').value=S().draft;sync();
     });
     await d.record();
   }
@@ -2021,7 +2045,7 @@ launch({
   steps,columns,create:()=>M.create(),bind,render,record,analyze,demo,
   reset:()=>{$('toolSelect').value='';$('measured').value='';},
   row:(r,i)=>[i+1,M.specimens[r.sample].name,tools[r.tool],r.surface,'0',r.reading.toFixed(r.tool==='ruler'?1:r.tool==='caliper'?2:3)],
-  showRecord:ready,showAnalysis:()=>!lab.done&&lab.records.length>=(lab.free?1:4),
+  showRecord:()=>ready()&&(lab.free||!!S().draft.trim()),showAnalysis:()=>!lab.done&&lab.records.length>=(lab.free?1:4),
   progress:()=>S().saved&&S().sample==='wire'?4:samples.indexOf(S().sample),
   status:()=>S().saved?'读数已保存':ready()?'两端已对准':S().tool?'量具可操作':'选择测量工具',
   freeTitle:'自由选择测量对象与量具',freeHint:'可按任意顺序测四种对象。先选择正确的接触面，再验零、装夹和读数。',
