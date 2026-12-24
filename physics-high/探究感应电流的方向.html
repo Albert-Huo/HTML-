@@ -1734,10 +1734,17 @@ const motionName=motion=>motion==='in'?'插入':'拔出';
 const sideName=sign=>sign<0?'左偏':'右偏';
 const spinName=sign=>sign>0?'逆时针':'顺时针';
 const fieldName=sign=>sign>0?'向上':'向下';
+function showObservation(time){
+  const m=S.model;
+  // commit consumes the draft and pushes a row. Probe only an isolated copy.
+  const eligible=m.draft&&M.commit({...m,records:m.records.slice()},time,S.auto?'demo':'guided');
+  show('recordBtn',m.circuit==='coil'&&!S.done&&(S.free||!!eligible));
+}
 function refresh(){
   if(S.frame)return;
   S.frame=requestAnimationFrame(now=>{
     S.frame=0;const time=sceneTime(now);paint(time);
+    if(S.model.circuit==='coil')showObservation(time);
     if(!S.pause&&S.model.calibrationOn){
       if(!document.hidden&&M.observe(S.model,time))sync();
       else if(!S.model.seen[S.model.incoming<0?0:1])refresh();
@@ -1831,6 +1838,7 @@ function sync(){
   $('calLeft').setAttribute('aria-pressed',String(m.incoming===-1));
   $('calRight').setAttribute('aria-pressed',String(m.incoming===1));
   $('calLeft').disabled=S.auto||m.calibrationOn;$('calRight').disabled=S.auto||m.calibrationOn;
+  $('enterCoil').hidden=!S.free&&(m.calibrationOn||!m.seen.every(Boolean));
   $('calSwitch').textContent=m.calibrationOn?'断开校准开关':'闭合校准开关';
   for(const [id,index,color] of [['leadLeft',0,'蓝色'],['leadRight',1,'橙色']]){
     $(id).setAttribute('aria-pressed',String(m.leads[index]));
@@ -1842,7 +1850,8 @@ function sync(){
   $('freeBtn').textContent=S.free?'退出自由模式':'自由模式';$('freeBtn').disabled=S.auto||S.reviewing;
   $('resetBtn').disabled=S.reviewing;
   $('resetBtn').textContent=S.auto?(S.pause?'继续演示':'暂停演示'):S.free?'重置自由实验':'重置关卡';
-  show('recordBtn',!cal&&!S.done);
+  showObservation(sceneTime());
+  show('flipMagnet',!cal&&!S.done&&(S.free||m.pole==='S'||m.records.filter(r=>r.pole==='N').length===2));
   show('analysisBtn',!S.done&&(S.free?m.records.length>0:M.complete(m)));
   Array.from($('dots').children).forEach((dot,i)=>{
     dot.classList.toggle('done',S.done||(!S.free&&i<step));

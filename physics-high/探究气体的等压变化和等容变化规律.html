@@ -1567,6 +1567,7 @@ function analysis(){
   return true;
 }
 function sync(){
+  $('controlDock').hidden=!lab.free&&lab.done;
   if(!specification)return;
   const step=specification.progress(), steps=specification.steps, n=steps.length;
   $('taskCard').classList.toggle('free-mode',lab.free);
@@ -1712,6 +1713,13 @@ function launch(spec){
 const M = GasProcessModel;
 const S = () => lab.state;
 const entryIds = ['temperatureEntry', 'volumeEntry', 'pressureEntry'];
+function updateSubmit() {
+  const s = S(), rows = s.kind === 'pressure' ? pressureRows() : volumeRows();
+  const ready = M.stable(s) && (s.kind === 'pressure' || pressureReady()) &&
+    (rows.length > 0 || s.bath === 20) && !rows.some(row => Math.abs(row.t - M.reading(s).t) < 1);
+  visible('recordBtn', !lab.done && (lab.free || ready && entryIds.every(id => $(id).value !== '')));
+}
+for (const id of entryIds) $(id).addEventListener('input', updateSubmit);
 const pressureRows = () => lab.records.filter(row => row.group === 'pressure');
 const volumeRows = () => lab.records.filter(row => row.group === (S().kind === 'volume' ? M.key(S()) : 'volume:30'));
 const pressureReady = () => Boolean(M.analyze(pressureRows()));
@@ -1987,6 +1995,7 @@ function render() {
   $('gasTemperature').textContent = fixed(current.t) + ' °C';
   $('gasVolume').textContent = fixed(current.v,2) + ' mL';
   $('gasPressure').textContent = fixed(current.p,2) + ' kPa';
+  updateSubmit();
   $('settle').textContent = M.stable(state) ? '已达热平衡' : '等待气体达到水浴温度';
   drawBench();drawDial(M.values(state).p);drawTrend();schedule();
 }
@@ -2019,6 +2028,7 @@ async function demo(demo) {
       const reading = M.reading(S());
       for (const [index, value] of [reading.t, reading.v, reading.p].entries()) {
         await demo.fill(entryIds[index], value);
+      updateSubmit();
       }
       await demo.record();
     }

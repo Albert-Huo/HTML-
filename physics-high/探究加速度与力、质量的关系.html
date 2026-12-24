@@ -1365,7 +1365,7 @@
    $('#mobileTabs').classList.toggle('attached',dataOpen);
    $('#dataToggleBtn').setAttribute('aria-expanded',String(dataOpen));
    $('[data-view=graph]').setAttribute('aria-expanded',String(dataOpen));
-   $('#analyzeBtn').hidden=!dataOpen||s.mode==='guided'&&s.step<4;
+   $('#analyzeBtn').hidden=!dataOpen||s.mode==='guided'&&(s.step<4||s.complete);
    for(const id of ['#dataNotice','#mobileNotice']){$(id).hidden=!ui.unread;$(id).textContent=ui.unread > 99 ? '99+' : ui.unread;}
  }
  function geometry(s=lab.snapshot()){
@@ -1526,16 +1526,20 @@
      if(ui.drag&&!['nut','rider','wedge','ruler','cursor'].includes(ui.drag.tool))svg.innerHTML+=circle(ui.drag.x,ui.drag.y,17,'#97dbf855','#b7f0ff');}
    const tape=ui.view==='tape',balance=ui.view==='balance',rig=ui.view==='rig';
    $('#freeSeriesBtn').hidden=s.mode!=='free';$('#freeSeriesBtn').textContent='探索分组：'+(s.exploreSeries==='F'?'a—F（点击切换）':'a—1/M（点击切换）');
-   $('#massForm').hidden=!balance;$('#lengthForm').hidden=!tape||!!ui.selectedRecord||!s.current?.collected;$('#lengthLabel').textContent=`第${ui.segment+1}段 / cm（两位小数）`;$('#tapeActions').hidden=!tape;
+   $('#massForm').hidden=!balance||s.mode!=='free'&&!(s.balance.zeroed&&s.balance.object&&lab.balanceState().balanced);
+   $('#lengthForm').hidden=!tape||s.mode!=='free'&&s.complete||!!ui.selectedRecord||!s.current?.collected;$('#lengthLabel').textContent=`第${ui.segment+1}段 / cm（两位小数）`;$('#tapeActions').hidden=!tape||s.mode!=='free'&&s.complete;
    const free=s.mode==='free', setup=!s.complete&&s.step<4;
    $('#workNav [data-view="rig"]').hidden=!(free||setup);
    $('#workNav [data-view="balance"]').hidden=!(free||setup);
    $('#workNav [data-view="tape"]').hidden=!(free||tape||s.current?.collected);
    $('#workNav [data-view="graph"]').hidden=!(free||s.records.length);
-   $('#pushBtn').hidden=$('#compBtn').hidden=!rig||!(free||setup&&s.step>0);
-   $('#runBtn').hidden=!rig||!(free||setup&&s.step>=2);
-   $('#collectBtn').hidden=!rig||!(free||setup&&s.step>=2)||!s.current||s.current.collected;
-   $('#saveBtn').hidden=!tape||!!ui.selectedRecord;
+   $('#pushBtn').hidden=!rig||!free&&(!setup||s.step<1||!s.power||s.motion||s.hangerPlace==='hook');
+    $('#compBtn').hidden=!rig||!free&&(!setup||s.step<1||s.motion||!s.compObservation);
+   $('#runBtn').hidden=!rig||!free&&(!setup||s.step<2||s.motion||!s.power||s.hangerPlace!=='hook');
+   $('#collectBtn').hidden=!rig||!s.current||s.current.collected||!free&&(!setup||s.step<2||s.motion||s.power||s.current.reason);
+   $('#saveBtn').hidden=!tape||!!ui.selectedRecord||!free&&(s.complete||!s.current?.collected||s.current.reason||
+     s.records.some(q=>(q.sourceRunId??q.runId)===s.current.runId&&q.mode===s.mode&&q.version===s.current.version)||
+     !api.difference(s.current.rawReadings,s.current.T,s.current.pointIndices));
    all(':is(#experimentActions,#newtonBenchControls,#workNav) :is(button,input)').forEach(b=>b.disabled=ui.auto&&!ui.internal);
    const records=s.records.filter(r=>r.mode===s.mode);$('#records').innerHTML=records.length?records.map(r=>`<article class="record-card"><b>${r.recordId} · ${r.tapeId} · ${r.series==='F'?'a—F':'a—1/M'}</b><div class="record-grid"><span>M=${r.M_g} g</span><span>m=${r.m_g} g</span><span>θ=${r.theta.toFixed(2)}°</span><span>T=${r.T.toFixed(2)} s</span><span>a=${r.a.toFixed(3)} m/s²</span><span>${r.compensationVerified?'已补偿':'未补偿'}</span></div><div class="muted">六段 / cm：${r.rawReadings.map(v=>v.toFixed(2)).join('、')}</div><div class="muted">a₁=${r.a1.toFixed(3)}；a₂=${r.a2.toFixed(3)}；a₃=${r.a3.toFixed(3)}</div><button data-review="${r.recordId}">查看纸带</button> <button data-delete="${r.recordId}">删除</button></article>`).join(''):'<div class="empty">暂无记录。</div>';
    renderCalculations(s);renderComparison(s);syncPanels(s);
