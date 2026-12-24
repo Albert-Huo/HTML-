@@ -1351,7 +1351,7 @@
    if(method==='weigh'){notify('质量已记录：'+args[0]+' g');$('#massInput').value='';}
    if(method==='collect'){ui.view='tape';ui.selectedRecord=null;selectSegment(0);notify('纸带已取下，逐段测量');}
    if(method==='readSegment'){$('#lengthInput').value='';if(ui.segment<5)selectSegment(ui.segment+1);notify('段长已记录');}
-   if(method==='save'){if(data.classList.contains('collapsed'))ui.unread++;window.labSoundBus?.play('record');notify(r.record.tapeId+'已保存，a='+r.record.a.toFixed(3)+' m/s²');}
+   if(method==='save'){ui.revising=false;if(data.classList.contains('collapsed'))ui.unread++;window.labSoundBus?.play('record');notify(r.record.tapeId+'已保存，a='+r.record.a.toFixed(3)+' m/s²');}
    if(method==='verifyComp')notify('点距均匀，补偿已确认');
    if(method==='analyze'){setPanel(data,false);notify('两组图像已分别拟合');}
    const after=lab.snapshot();if(after.step!==before.step){$('#checkmark').classList.add('active');clearTimeout(checkTimer);checkTimer=setTimeout(()=>$('#checkmark').classList.remove('active'),520);window.labSoundBus?.play('step');}
@@ -1365,6 +1365,7 @@
    $('#mobileTabs').classList.toggle('attached',dataOpen);
    $('#dataToggleBtn').setAttribute('aria-expanded',String(dataOpen));
    $('[data-view=graph]').setAttribute('aria-expanded',String(dataOpen));
+   $('[data-view=graph]').hidden=s.mode!=='free'&&(s.step!==4||dataOpen||s.complete);
    $('#analyzeBtn').hidden=!dataOpen||s.mode==='guided'&&(s.step<4||s.complete);
    for(const id of ['#dataNotice','#mobileNotice']){$(id).hidden=!ui.unread;$(id).textContent=ui.unread > 99 ? '99+' : ui.unread;}
  }
@@ -1510,6 +1511,28 @@
      return `<p>${series==='F'?'固定M=400 g，悬码':'固定m=16 g，车总质量'}：<br>`+values.map(value=>`${rows.some(r=>Math.abs(r[key]-value)<=.5)?'✓':'○'} ${value} g`).join('　')+'</p>';
    }).join('');
  }
+ function newtonActions(s){
+   const idle=!s.power&&!s.motion;
+   const setup=!s.complete&&s.step<4;
+   const track=setup&&ui.view==='rig'&&!s.motion;
+   const ready=track&&s.power&&s.tapeMounted&&s.cartPlace==='track'&&s.position<=.005;
+   const verified=s.compensated?.M===s.M&&s.compensated.theta===s.theta;
+   const measured=s.measuredM?.actual===s.M&&s.measuredm?.actual===s.m;
+   const previous=s.compObservation;
+   return {
+     rig:setup&&ui.view!=='rig'&&(s.step>0||measured)&&!s.balance.object,
+     balance:setup&&idle&&ui.view!=='balance',
+     tape:s.current?.collected&&(ui.view!=='tape'||ui.selectedRecord),
+     push:ready&&s.step>=1&&s.hangerPlace!=='hook',
+     confirm:track&&s.step>=1&&!verified&&previous&&previous.M===s.M&&previous.theta===s.theta,
+     run:ready&&s.step>=2&&s.hangerPlace==='hook'&&measured&&verified&&s.m/s.M<=.05,
+     collect:track&&idle&&s.step>=2&&s.current&&!s.current.collected&&!s.current.reason&&s.current.points.length===61
+   };
+ }
+ function submitReadings(guided=lab.snapshot().mode==='guided'){
+   $('#massForm button').hidden=guided&&!$('#massInput').value.trim();
+   $('#lengthForm button').hidden=guided&&!$('#lengthInput').value.trim();
+ }
  function render(){
    const s=lab.snapshot(),g=geometry(s);svg.setAttribute('viewBox',`0 0 ${g.width} 440`);
    if(!s.complete||s.mode==='free')$('#doneMask').style.display='none';
@@ -1528,15 +1551,21 @@
    $('#freeSeriesBtn').hidden=s.mode!=='free';$('#freeSeriesBtn').textContent='探索分组：'+(s.exploreSeries==='F'?'a—F（点击切换）':'a—1/M（点击切换）');
    $('#massForm').hidden=!balance||s.mode!=='free'&&!(s.balance.zeroed&&s.balance.object&&lab.balanceState().balanced);
    $('#lengthForm').hidden=!tape||s.mode!=='free'&&s.complete||!!ui.selectedRecord||!s.current?.collected;$('#lengthLabel').textContent=`第${ui.segment+1}段 / cm（两位小数）`;$('#tapeActions').hidden=!tape||s.mode!=='free'&&s.complete;
-   const free=s.mode==='free', setup=!s.complete&&s.step<4;
-   $('#workNav [data-view="rig"]').hidden=!(free||setup);
-   $('#workNav [data-view="balance"]').hidden=!(free||setup);
-   $('#workNav [data-view="tape"]').hidden=!(free||tape||s.current?.collected);
-   $('#workNav [data-view="graph"]').hidden=!(free||s.records.length);
-   $('#pushBtn').hidden=!rig||!free&&(!setup||s.step<1||!s.power||s.motion||s.hangerPlace==='hook');
-    $('#compBtn').hidden=!rig||!free&&(!setup||s.step<1||s.motion||!s.compObservation);
-   $('#runBtn').hidden=!rig||!free&&(!setup||s.step<2||s.motion||!s.power||s.hangerPlace!=='hook');
-   $('#collectBtn').hidden=!rig||!s.current||s.current.collected||!free&&(!setup||s.step<2||s.motion||s.power||s.current.reason);
+   if(s.mode==='guided'&&s.step===4&&!ui.selectedRecord&&!ui.revising){
+     $('#lengthForm').hidden=true;
+     $('#tapeActions').hidden=true;
+   }
+   const free=s.mode==='free', actions=newtonActions(s);
+   for(const view of ['rig','balance','tape']){
+     $('#workNav [data-view="'+view+'"]').hidden=!free&&!actions[view];
+   }
+   $('#previousSegment').hidden=!free&&ui.segment===0;
+   $('#nextSegment').hidden=!free&&(ui.segment===5||!ui.selectedRecord&&s.current?.rawReadings[ui.segment]===null);
+   $('#pushBtn').hidden=!rig||!free&&!actions.push;
+   $('#compBtn').hidden=!rig||!free&&!actions.confirm;
+   $('#runBtn').hidden=!rig||!free&&!actions.run;
+   $('#collectBtn').hidden=!rig||!s.current||s.current.collected||!free&&!actions.collect;
+   submitReadings(!free);
    $('#saveBtn').hidden=!tape||!!ui.selectedRecord||!free&&(s.complete||!s.current?.collected||s.current.reason||
      s.records.some(q=>(q.sourceRunId??q.runId)===s.current.runId&&q.mode===s.mode&&q.version===s.current.version)||
      !api.difference(s.current.rawReadings,s.current.T,s.current.pointIndices));
@@ -1573,24 +1602,27 @@
  svg.addEventListener('keydown',e=>{if(ui.auto)return;const toolName=e.target.closest('[data-tool]')?.dataset.tool;if(toolName==='cursor'&&['ArrowLeft','ArrowRight'].includes(e.key)){ui.cursor=clamp(Math.round((ui.cursor+(e.key==='ArrowRight'?.1:-.1))*10)/10,0,150);e.preventDefault();render();}});
  function switchView(v){
    if(v==='graph'){setPanel(data,false);renderComparison(lab.snapshot());return;}
+   ui.revising=v==='tape'&&!!ui.selectedRecord;
    ui.view=v;ui.selectedRecord=null;lastKey='';render();
  }
  all('[data-view]').forEach(b=>b.addEventListener('click',()=>{if(!ui.auto||ui.internal)switchView(b.dataset.view);}));
  const bind=(id,fn)=>$(id).addEventListener('click',()=>{if(!ui.auto||ui.internal)fn();});
  bind('#pushBtn',()=>call('push'));bind('#compBtn',()=>call('verifyComp'));bind('#runBtn',()=>call('release'));bind('#collectBtn',()=>call('collect'));bind('#saveBtn',()=>call('save'));bind('#analyzeBtn',()=>call('analyze'));
  bind('#freeSeriesBtn',()=>call('setSeries',lab.snapshot().exploreSeries==='F'?'M':'F'));
- $('#massForm').addEventListener('submit',e=>{e.preventDefault();if(!ui.auto||ui.internal)call('weigh',$('#massInput').value===''?NaN:Number($('#massInput').value));});
+ $('#massInput').addEventListener('input',()=>submitReadings());
+ $('#lengthInput').addEventListener('input',()=>submitReadings());
+ $('#massForm').addEventListener('submit',e=>{e.preventDefault();if((!ui.auto||ui.internal)&&!$('#massForm').hidden&&!$('#massForm button').hidden)call('weigh',$('#massInput').value===''?NaN:Number($('#massInput').value));});
  $('#lengthInput').addEventListener('input',()=>{if((!ui.auto||ui.internal)&&!ui.selectedRecord&&lab.snapshot().current?.collected){lab.invalidateReading(ui.segment);lastKey='';render();}});
- $('#lengthForm').addEventListener('submit',e=>{e.preventDefault();if(!ui.auto||ui.internal)call('readSegment',ui.segment,$('#lengthInput').value===''?NaN:Number($('#lengthInput').value),ui.zero,ui.cursor);});
+ $('#lengthForm').addEventListener('submit',e=>{e.preventDefault();if((!ui.auto||ui.internal)&&!$('#lengthForm').hidden&&!$('#lengthForm button').hidden)call('readSegment',ui.segment,$('#lengthInput').value===''?NaN:Number($('#lengthInput').value),ui.zero,ui.cursor);});
  bind('#previousSegment',()=>{selectSegment(ui.segment-1);render();});bind('#nextSegment',()=>{selectSegment(ui.segment+1);render();});
- $('#records').addEventListener('click',e=>{if(ui.auto)return;const r=e.target.closest('[data-review]'),d=e.target.closest('[data-delete]');if(r){ui.selectedRecord=r.dataset.review;ui.view='tape';selectSegment(0);setPanel(data,true);render();}if(d)call('removeRecord',d.dataset.delete);});
+ $('#records').addEventListener('click',e=>{if(ui.auto)return;const r=e.target.closest('[data-review]'),d=e.target.closest('[data-delete]');if(r){ui.selectedRecord=r.dataset.review;ui.revising=false;ui.view='tape';selectSegment(0);setPanel(data,true);render();}if(d)call('removeRecord',d.dataset.delete);});
  for(const id of ['#dataToggleBtn','#dataTab'])$(id).addEventListener('click',()=>setPanel(data,!data.classList.contains('collapsed')));
  $('#dataSheetCloseBtn').onclick=()=>setPanel(data,true);$('#okBtn').onclick=()=>{$('#doneMask').style.display='none';};
  function captureForm(){return Object.fromEntries(['massInput','lengthInput'].map(id=>{const el=$('#'+id);return [id,{value:el.value,start:el.selectionStart,end:el.selectionEnd,direction:el.selectionDirection,focused:document.activeElement===el,scrollLeft:el.scrollLeft}];}));}
  function restoreForm(forms){for(const [id,v] of Object.entries(forms||{})){const el=$('#'+id);el.value=v.value;if(v.start!==null&&v.start!==undefined)el.setSelectionRange(v.start,v.end,v.direction);if(v.focused)el.focus({preventScroll:true});el.scrollLeft=v.scrollLeft;}}
- function captureView(){const detail={value:[]};document.dispatchEvent(new CustomEvent('newton:capture-panels',{detail}));return {forms:captureForm(),view:ui.view,segment:ui.segment,zero:ui.zero,cursor:ui.cursor,selectedRecord:ui.selectedRecord,unread:ui.unread,status:ui.status,warning:ui.warning,hintOpen:Boolean($('#currentTaskHint:not([hidden])')),done:$('#doneMask').style.display,panelAnchors:detail.value,panels:[control,data].map(p=>({collapsed:p.classList.contains('collapsed'),style:p.getAttribute('style'),left:p.style.getPropertyValue('--codex-panel-left'),top:p.style.getPropertyValue('--codex-panel-top')}))};}
- function restoreView(v){Object.assign(ui,{view:v.view,segment:v.segment,zero:v.zero,cursor:v.cursor,selectedRecord:v.selectedRecord,unread:v.unread,status:v.status,warning:v.warning,drag:null});if($('#currentTaskHint')&&Boolean($('#currentTaskHint:not([hidden])'))!==v.hintOpen)$('#hintLamp').click();$('#doneMask').style.display=v.done;v.panels.forEach((p,i)=>{const el=i?data:control;el.classList.toggle('collapsed',p.collapsed);if(p.style!==null)el.setAttribute('style',p.style);});document.dispatchEvent(new CustomEvent('newton:restore-panels',{detail:{value:v.panelAnchors}}));lastKey='';lastWall=performance.now();render();restoreForm(v.forms);}
- function reset(){ui.token++;ui.auto=false;ui.paused=false;ui.drag=null;ui.pan=null;ui.entry=null;ui.autoDiagnostics={buttonHits:0,dragHits:0,last:null};lab.reset();Object.assign(ui,{view:'balance',segment:0,zero:4,cursor:0,selectedRecord:null,unread:0,warning:false,status:'先空载调零'});$('#doneMask').style.display='none';if($('#currentTaskHint:not([hidden])'))$('#hintLamp').click();$('#demoCursor').hidden=true;clearTimeout(checkTimer);$('#checkmark').classList.remove('active');setPanel(control,true);setPanel(data,true);lastWall=performance.now();lastKey='';render();}
+ function captureView(){const detail={value:[]};document.dispatchEvent(new CustomEvent('newton:capture-panels',{detail}));return {forms:captureForm(),revising:!!ui.revising,view:ui.view,segment:ui.segment,zero:ui.zero,cursor:ui.cursor,selectedRecord:ui.selectedRecord,unread:ui.unread,status:ui.status,warning:ui.warning,hintOpen:Boolean($('#currentTaskHint:not([hidden])')),done:$('#doneMask').style.display,panelAnchors:detail.value,panels:[control,data].map(p=>({collapsed:p.classList.contains('collapsed'),style:p.getAttribute('style'),left:p.style.getPropertyValue('--codex-panel-left'),top:p.style.getPropertyValue('--codex-panel-top')}))};}
+ function restoreView(v){Object.assign(ui,{revising:v.revising,view:v.view,segment:v.segment,zero:v.zero,cursor:v.cursor,selectedRecord:v.selectedRecord,unread:v.unread,status:v.status,warning:v.warning,drag:null});if($('#currentTaskHint')&&Boolean($('#currentTaskHint:not([hidden])'))!==v.hintOpen)$('#hintLamp').click();$('#doneMask').style.display=v.done;v.panels.forEach((p,i)=>{const el=i?data:control;el.classList.toggle('collapsed',p.collapsed);if(p.style!==null)el.setAttribute('style',p.style);});document.dispatchEvent(new CustomEvent('newton:restore-panels',{detail:{value:v.panelAnchors}}));lastKey='';lastWall=performance.now();render();restoreForm(v.forms);submitReadings();}
+ function reset(){ui.token++;ui.revising=false;ui.auto=false;ui.paused=false;ui.drag=null;ui.pan=null;ui.entry=null;ui.autoDiagnostics={buttonHits:0,dragHits:0,last:null};lab.reset();$('#massInput').value='';$('#lengthInput').value='';Object.assign(ui,{view:'balance',segment:0,zero:4,cursor:0,selectedRecord:null,unread:0,warning:false,status:'先空载调零'});$('#doneMask').style.display='none';if($('#currentTaskHint:not([hidden])'))$('#hintLamp').click();$('#demoCursor').hidden=true;clearTimeout(checkTimer);$('#checkmark').classList.remove('active');setPanel(control,true);setPanel(data,true);lastWall=performance.now();lastKey='';render();}
  $('#freeBtn').addEventListener('pointerdown',()=>{if(lab.snapshot().mode==='guided')ui.entryView=captureView();});
  $('#freeBtn').onclick=()=>{if(ui.auto)return;const s=lab.snapshot();if(s.mode==='guided'){ui.entry={model:s,view:ui.entryView||captureView()};ui.entryView=null;lab.restore(s,'free');ui.status='自由探索';$('#doneMask').style.display='none';}else{ui.freeArchive.push(...s.records.filter(r=>r.mode==='free'));const entry=ui.entry;lab.restore(entry.model,'guided');restoreView(entry.view);ui.entry=null;}lastWall=performance.now();lastKey='';render();};
  $('#resetBtn').onclick=()=>{if(ui.auto){ui.paused=!ui.paused;lastWall=performance.now();window.labSoundBus?.stopAll?.();render();return;}if(lab.snapshot().mode==='free'&&ui.entry){lab.restore(ui.entry.model,'free');restoreView(ui.entry.view);$('#doneMask').style.display='none';ui.warning=false;ui.status='自由探索';render();return;}reset();};
@@ -1621,7 +1653,7 @@
  function autoToolPoint(name){const el=svg.querySelector(`[data-tool="${name}"]`);if(!el)throw Error('AUTO_TOOL_MISSING '+name);if(name==='power'){const g=geometry();return {el,point:pointClient({x:g.power.x,y:g.power.y-4})};}if(name==='ruler')return {el,point:pointClient(tapeRulerPoint(lab.snapshot(),geometry()))};const b=el.getBoundingClientRect();return {el,point:{x:b.left+b.width/2,y:b.top+b.height/2}};}
  async function demoButton(selector,token,value){checkpoint(token);let el=$(selector);if(!el)throw Error('AUTO_ELEMENT_MISSING '+selector);if(control.contains(el))await wait(AUTO_DEMO_TIMING.panelReveal,token);revealDemo(el);await wait(80,token);let b=el.getBoundingClientRect();cursorAt({x:b.left+b.width/2,y:b.top+b.height/2});await wait(AUTO_DEMO_TIMING.buttonAim,token);$('#demoCursor').classList.add('press');await wait(AUTO_DEMO_TIMING.cursorPress,token);
    el=$(selector);revealDemo(el);await wait(32,token);el=$(selector);b=el.getBoundingClientRect();const from={x:b.left+b.width/2,y:b.top+b.height/2},hit=document.elementFromPoint(from.x,from.y),detail=autoDiagnostic('button',selector,from,null,hit);cursorAt(from);if(!b.width||!b.height||!(hit===el||el.contains(hit)))throw Error('AUTO_BUTTON_HIT_MISMATCH '+JSON.stringify(detail));ui.autoDiagnostics.buttonHits++;
-   internal(()=>{el.disabled=false;if(value!==undefined){el.value=value;el.dispatchEvent(new Event('input',{bubbles:true}));el.dispatchEvent(new Event('change',{bubbles:true}));}else el.click();});$('#demoCursor').classList.remove('press');await wait(AUTO_DEMO_TIMING.actionSettle||120,token);render();}
+   internal(()=>{el.disabled=false;if(value!==undefined){el.value=value;el.dispatchEvent(new Event('input',{bubbles:true}));el.dispatchEvent(new Event('change',{bubbles:true}));}else el.click();});$('#demoCursor').classList.remove('press');if(!el.getClientRects().length)$('#demoCursor').hidden=true;await wait(AUTO_DEMO_TIMING.actionSettle||120,token);render();}
  async function demoDrag(name,targetProvider,token){
    checkpoint(token);await wait(320,token);revealDemo(autoToolPoint(name).point.y,pointClient(targetProvider(geometry(),lab.snapshot())).y);await wait(64,token);cursorAt(autoToolPoint(name).point);await wait(AUTO_DEMO_TIMING.cursorPress,token);
    const from=autoToolPoint(name).point,target=targetProvider(geometry(),lab.snapshot()),hit=document.elementFromPoint(from.x,from.y),detail=autoDiagnostic('drag',name,from,target,hit);cursorAt(from);$('#demoCursor').classList.add('press');if(hit?.closest('[data-tool]')?.dataset.tool!==name)throw Error('AUTO_HIT_TARGET_MISMATCH '+JSON.stringify(detail));ui.autoDiagnostics.dragHits++;
@@ -1629,7 +1661,7 @@
    for(let i=1;i<=count;i++){await wait(AUTO_DEMO_TIMING.actionMotion/count,token);const start=pointClient(origin),end=pointClient(targetProvider(geometry(),lab.snapshot())),p={x:start.x+(end.x-start.x)*i/count,y:start.y+(end.y-start.y)*i/count};cursorAt(p);internal(()=>svg.dispatchEvent(new PointerEvent('pointermove',{bubbles:true,clientX:p.x,clientY:p.y,pointerId,buttons:1})));}
    const to=pointClient(targetProvider(geometry(),lab.snapshot()));cursorAt(to);internal(()=>svg.dispatchEvent(new PointerEvent('pointerup',{bubbles:true,clientX:to.x,clientY:to.y,pointerId,buttons:0})));$('#demoCursor').classList.remove('press');await wait(120,token);
  }
- async function demoView(view,token){await demoButton(`[data-view="${view}"]`,token);}
+ async function demoView(view,token){if(view===ui.view&&view!=='graph'&&!ui.selectedRecord)return;await demoButton(`[data-view="${view}"]`,token);}
  async function clearWeights(token){for(let i=0;i<lab.snapshot().balance.weights.length;i++)if(lab.snapshot().balance.weights[i])await demoDrag('weight-'+i,g=>({x:g.width<560?45+(i%4)*89:56+i*86,y:g.width<560?360+Math.floor(i/4)*54:373}),token);await demoDrag('rider',g=>({x:g.width/2-70,y:210}),token);}
  async function demoWeigh(object,token){
    await demoView('balance',token);await clearWeights(token);let s=lab.snapshot();
@@ -1680,8 +1712,14 @@
    const nextTop = Math.min(maxTop, Math.max(0, scrollY + delta));
    if (Math.abs(nextTop - scrollY) >= 1) window.scrollTo({ top: nextTop, behavior: 'instant' });
  }
+ let demoEntry=null;
  async function autoDemo(){
-   if(ui.auto){reset();notify('已退出演示');return;}if(lab.snapshot().mode==='free')return;
+   if(ui.auto){
+     const entry=demoEntry;
+     reset();lab.restore(entry.model);restoreView(entry.view);demoEntry=null;return;
+   }
+   if(lab.snapshot().mode==='free')return;
+   demoEntry={model:lab.snapshot(),view:captureView()};
    reset();ui.auto=true;ui.token++;const token=ui.token;render();
    try{
      await demoWeigh('cart',token);await demoWeigh('hanger',token);await demoComp(token);
@@ -1690,7 +1728,7 @@
      for(let i=0;i<2;i++){await demoView('rig',token);await power(false,token);await demoDrag('load-'+i,g=>g.cart,token);await demoWeigh('cart',token);await demoComp(token);await demoTrial(token);}
      await wait(AUTO_DEMO_TIMING.analysisLead,token);await demoView('graph',token);await demoButton('#analyzeBtn',token);if(!lab.snapshot().complete)throw Error('AUTO_NOT_COMPLETE');
    }catch(error){if(error.message!=='AUTO_CANCELLED'){console.error('[NewtonSecond auto]',error);if(token===ui.token){ui.auto=false;ui.paused=false;notify('演示已停止：'+error.message,true);}}}
-   finally{if(token===ui.token){ui.auto=false;ui.paused=false;ui.internal=false;ui.drag=null;$('#demoCursor').hidden=true;lastWall=performance.now();render();}}
+   finally{if(token===ui.token){ui.auto=false;ui.paused=false;ui.internal=false;demoEntry=null;ui.drag=null;$('#demoCursor').hidden=true;lastWall=performance.now();render();}}
  }
  $('#autoDemoBtn').onclick=autoDemo;
 })();

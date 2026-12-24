@@ -495,6 +495,7 @@
 #crankBtn{position:absolute;transform:translate(-50%,-50%);border:1px dashed transparent;border-radius:50%;background:transparent;padding:0;touch-action:none;cursor:grab}
 #crankBtn:active{cursor:grabbing}#crankBtn:focus-visible{outline:3px solid #efd086}
 #rotorControls{display:flex;flex-wrap:wrap;justify-content:center;align-items:end;gap:8px 10px;width:min(96%,600px);margin:0 auto 14px;color:#dae9e4}
+#taskCard #rotorSettings{font-size:13px;line-height:1.6;white-space:nowrap}
 #rotorControls label{display:grid;gap:3px;font-size:11px;font-weight:700;margin:0}
 #rotorControls label[hidden]{display:none}
 #rotorControls :is(select,button){min-height:34px;padding:4px 8px;border:1px solid #668279;border-radius:7px;background:#1c3431;color:#e6f1e8;font-size:12px}
@@ -1187,6 +1188,7 @@
 <div class="control-content">
 <div class="lesson-actions">
 <section id="rotorControls" aria-label="停转后更换器材">
+        <span id="rotorSettings" role="status"></span>
         <label>B 球质量<select id="ballMass"><option value="0.05">50 g</option><option value="0.1">100 g</option></select></label>
         <label>B 槽位<select id="ballRadius"><option value="0.08">内槽 · 8 cm</option><option value="0.16">外槽 · 16 cm</option></select></label>
         <label>带轮档 B∶A<select id="beltRatio"><option value="1">1∶1</option><option value="2">2∶1</option></select></label>
@@ -1490,10 +1492,29 @@
     $('#crankBtn').setAttribute('aria-label',lab.direction?'停车':'转动主动摇柄');
     $('#stopBtn').disabled=ui.auto||!lab.direction;
     $('#assistControl').hidden=!ui.free;
-    $('#analysisBtn').hidden=ui.free||lab.phase!==4||lab.completed;
-    $('#analysisBtn').disabled=ui.auto;updateInstruments();
+    $('#analysisBtn').disabled=ui.auto;rotorActions();recordReady();updateInstruments();
+  }
+  function rotorActions(){
+    const stopped=!lab.direction&&lab.omega===0;
+    const target=M.pairs[lab.phase];
+    const keys=['mass','radius','ratio'];
+    // A new variable can require undoing the previous setting first.
+    for(const [index,key] of keys.entries()){
+      const needed=target&&(index+1===lab.phase||lab[key]!==target[index]);
+      fields[key].closest('label').hidden=!ui.free&&(!stopped||!needed||lab.completed);
+    }
+    const summary=$('#rotorSettings');
+    summary.hidden=ui.free||!target||lab.completed;
+    const values='B 球 '+Math.round(lab.mass*1000)+' g · '+Math.round(lab.radius*100)+' cm · 带轮 '+lab.ratio+'∶1';
+    if(summary.textContent!==values)summary.textContent=values;
+    $('#analysisBtn').hidden=ui.free||lab.phase!==4||lab.completed||!stopped;
+  }
+  function recordReady(){
+    $('#recordBtn').hidden=!ui.free&&(!$('#leftRead').value.trim()||!$('#rightRead').value.trim());
   }
   function updateInstruments(){
+    const stopped=!lab.direction&&lab.omega===0;
+    if(frame.stopped!==stopped){frame.stopped=stopped;rotorActions();}
     const locked=ui.auto||lab.completed||lab.omega!==0||!!lab.direction;
     for(const [key,el] of Object.entries(fields)){el.disabled=locked;el.value=String(lab[key]);}
     const message=ui.paused?'演示已暂停':lab.completed?'比较完成':M.marks(lab).b>M.MAX?'尺端超量程':lab.stable>=.5?'稳速，可读格数':lab.direction?'转速调整中':lab.omega!==0?'正在停转':'已停止';
@@ -1545,11 +1566,13 @@
     }
   }
   async function action(el,fn,token){
+    await wait(50,token);
+    if(!el.getClientRects().length)throw new Error('AUTO_TARGET_HIDDEN '+el.id);
     el.scrollIntoView({block:'nearest'});
     const r=el.getBoundingClientRect(),cursor=$('#autoCursor');
     cursor.hidden=false;cursor.style.left=(r.left+r.width/2)+'px';cursor.style.top=(r.top+r.height/2)+'px';
     await wait(timing.aim,token);cursor.classList.add('press');await wait(timing.press,token);
-    const ok=fn();cursor.classList.remove('press');
+    const ok=fn();cursor.classList.remove('press');cursor.hidden=true;
     if(!ok)throw new Error('AUTO_ACTION_REJECTED');
   }
   async function settle(token,check){
@@ -1557,8 +1580,15 @@
     throw new Error('AUTO_SPEED_NOT_STABLE');
   }
   async function demo(){
-    if(ui.auto){reset();return;}
+    if(ui.auto){
+      const entry=ui.entry;
+      reset();lab=entry.lab;ui.unread=entry.unread;
+      $('#leftRead').value=entry.left;$('#rightRead').value=entry.right;
+      openPanel(entry.open);renderRecords();sync();draw();return;
+    }
     if(ui.free)return;
+    ui.entry={lab,unread:ui.unread,open:!data.classList.contains('collapsed'),
+      left:$('#leftRead').value,right:$('#rightRead').value};
     reset();ui.auto=true;const token=ui.token;sync();
     try{
       for(const [mass,radius,ratio] of M.pairs){
@@ -1568,11 +1598,12 @@
         await settle(token,()=>lab.stable>=.5);
         canvas.scrollIntoView({block:'center'});
         const bounds=canvas.getBoundingClientRect(),cursor=$('#autoCursor');
+        cursor.hidden=false;
         cursor.style.left=(bounds.left+ox+194*scale)+'px';
         cursor.style.top=(bounds.top+oy+323*scale)+'px';
         await wait(timing.read,token);
         const current=M.marks(lab);
-        $('#leftRead').value=current.a.toFixed(1);$('#rightRead').value=current.b.toFixed(1);
+        $('#leftRead').value=current.a.toFixed(1);$('#rightRead').value=current.b.toFixed(1);recordReady();
         const count=lab.records.length;
         await action($('#recordBtn'),record,token);
         if(lab.records.length!==count+1)throw new Error('AUTO_RECORD_NOT_PERSISTED');
@@ -1606,6 +1637,7 @@
   });
   grip.addEventListener('pointercancel',()=>{ui.drag=null;});
   grip.onclick=()=>{if(!ui.drag?.used)drive(lab.direction?0:1);ui.drag=null;};
+  for(const id of ['#leftRead','#rightRead'])$(id).addEventListener('input',recordReady);
   $('#stopBtn').onclick=()=>drive(0);
   $('#recordBtn').onclick=record;$('#analysisBtn').onclick=conclude;
   for(const name of ['#dataToggleBtn','#dataTab'])$(name).onclick=()=>openPanel(data.classList.contains('collapsed'));

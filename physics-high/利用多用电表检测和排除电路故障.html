@@ -869,6 +869,9 @@
   min-height:44px;background:#203241;border:1px solid #607489;border-radius:8px;color:#eff6fa;
   padding:6px 9px;font:600 13px system-ui;cursor:pointer;
 }
+#taskCard[data-task-layout] #taskStep{display:none!important}
+#taskCard #faultAccess{margin:0}
+#taskCard #faultAccess summary{min-height:44px;line-height:30px}
 #faultAccess{font-size:13px;margin:0 12px 13px;color:#d6e1e8}
 #faultAccess summary{cursor:pointer;width:max-content;max-width:100%;min-height:38px;padding:7px 0}
 #faultAccess .fault-tools{margin:0;padding:0}
@@ -1957,6 +1960,35 @@ function draw(){
   }
   window.__labCurrentTaskHint=currentHint;
 
+  function readingReady(){
+    $('runBtn').hidden=!lab.free&&!$('readingInput').value.trim();
+  }
+  function faultActions(r){
+    const open=!lab.closed,free=lab.free;
+    const service=lab.step===3&&!lab.repaired;
+    const finish=!!lab.afterId&&open&&lab.selector==='OFF'&&lab.diagnosis?.component===lab.repaired;
+    const measuring=lab.step===1||lab.step===2&&!hasCurrentSample()||
+      lab.step===3&&lab.repaired&&!lab.afterId&&r.lit;
+    $('prepareBtn').hidden=free||lab.step!==0||!open||!M.prepared(lab);
+    $('readAction').hidden=!free&&(!r.valid||!measuring||lab.completed);
+    readingReady();
+    $('advanceBtn').hidden=free||lab.completed||!finish;
+    $('faultAccess').hidden=!free&&(lab.completed||finish||!!lab.repairActive);
+    // The same keyboard controls must allow unplugging, disconnecting and retrying.
+    const wiring=open&&!lab.afterId&&!service;
+    const show=(id,needed)=>{
+      const el=$(id);
+      (el.closest('label')||el).hidden=!free&&!needed;
+    };
+    show('zeroBtn',wiring&&lab.selector==='OFF'&&!M.zeroed(lab)&&!lab.probes.red&&!lab.probes.black);
+    show('rangeSelect',open&&!service);
+    show('switchBtn',!open||lab.step!==0&&!service&&!lab.afterId);
+    for(const color of COLORS){
+      show(color+'PlugSelect',wiring);
+      show(color+'ProbeSelect',wiring&&(lab.step>0||lab.probes[color]));
+    }
+    show('repairSelect',open&&service);
+  }
   function render() {
     const r=M.reading(lab), step=lab.step+1, locked=watching();
     $('taskStep').textContent=`关卡 ${step} / 4`;
@@ -1977,14 +2009,11 @@ function draw(){
     $('measureReadout').dataset.valid=String(r.valid);
     $('safetyFeedback').textContent=safety;
     $('safetyFeedback').hidden=!safety;
-    $('prepareBtn').hidden=lab.free||lab.step!==0||lab.completed;
-    $('readAction').hidden=(!lab.free&&lab.completed)||
-      (!lab.free&&!(lab.step===1||(lab.step===2&&!hasCurrentSample())||(lab.step===3&&lab.repaired&&!lab.afterId)));
+    faultActions(r);
     $('runBtn').textContent=lab.repaired?'保存复测读数':'保存读数';
     $('diagnoseActions').hidden=lab.completed||lab.repaired||(!lab.free&&lab.step!==2)||!hasCurrentSample();
-    $('advanceBtn').hidden=lab.free||lab.completed||!lab.afterId;
     $('advanceBtn').textContent=lab.caseIndex===2?'完成排查':'下一案例';
-    $('analyzeBtn').hidden=lab.free||!lab.completed;
+    $('analyzeBtn').hidden=lab.free||!lab.completed||analysisVisible;
     $('resetBtn').disabled=lab.demo&&!demo;
     $('resetBtn').textContent=demo?(demo.paused?'继续演示':'暂停演示'):lab.free?'重置操作':'重置关卡';
     $('autoDemoBtn').textContent=demo?'退出演示':lab.demo?'返回手测':'演示模式';
@@ -1995,7 +2024,7 @@ function draw(){
     $('switchBtn').textContent=lab.closed?'断开刀闸':'合上刀闸';
     $('rangeSelect').value=lab.selector;
     $('repairSelect').value=repairChoice||'';
-    $('repairTools').hidden=!repairChoice;
+    $('repairTools').hidden=!repairChoice||!lab.free&&!!lab.repairActive;
     $('repairBtn').textContent=lab.repairActive?'正在处理':REPAIRS[repairChoice]||'处理部件';
     $('repairBtn').disabled=locked||Boolean(lab.repairActive);
     $('cancelRepairBtn').disabled=locked||Boolean(lab.repairActive);
@@ -2334,12 +2363,15 @@ function draw(){
     await waitDemo(AUTO_DEMO_TIMING.settle,token);
   }
   async function demoButton(el,task,token) {
+    await waitDemo(60,token);
+    requireDemo(el.getClientRects().length>0,token,'AUTO_TARGET_HIDDEN');
     showTarget(el,true);
     cursor={...visibleTargetPoint(el),down:false};paintCursor();
     await waitDemo(AUTO_DEMO_TIMING.aim,token);
     cursor={...visibleTargetPoint(el),down:true};paintCursor();
     await waitDemo(AUTO_DEMO_TIMING.click,token);
     requireDemo(task(),token,'AUTO_BUTTON_ACTION');
+    if(!el.getClientRects().length)moveCursor(null);
     if(cursor){cursor.down=false;paintCursor();}
     await waitDemo(AUTO_DEMO_TIMING.settle,token);
   }
@@ -2376,7 +2408,7 @@ function draw(){
     const before=lab.records.length;
     const r=M.reading(lab);
     requireDemo(r.valid,token,'AUTO_READING_INVALID');
-    $('readingInput').value=r.value.toFixed(2);
+    $('readingInput').value=r.value.toFixed(2);readingReady();
     await demoButton($('runBtn'),()=>perform('record',$('readingInput').value),token);
     requireDemo(lab.records.length===before+1 && $('recordRows').rows.length===lab.records.length &&
       lab.records.at(-1)?.revision===lab.revision,token,'AUTO_RECORD_NOT_PERSISTED');
@@ -2496,7 +2528,8 @@ function draw(){
   }
   $('prepareBtn').onclick=()=>perform('prepare');
   $('runBtn').onclick=()=>perform('record',$('readingInput').value);
-  $('readingInput').addEventListener('keydown',e=>{if(e.key==='Enter'&&!demo)perform('record',e.currentTarget.value);});
+  $('readingInput').addEventListener('input',readingReady);
+  $('readingInput').addEventListener('keydown',e=>{if(e.key==='Enter'&&!demo&&!$('readAction').hidden&&!$('runBtn').hidden)perform('record',e.currentTarget.value);});
   document.querySelectorAll('[data-fault]').forEach(el=>{el.onclick=()=>perform('diagnose',el.dataset.fault);});
   $('advanceBtn').onclick=()=>perform('advance');
   $('analyzeBtn').onclick=setReadingAnalysis;
