@@ -1549,7 +1549,7 @@ function note(message='',warning=false){
   return !warning;
 }
 function action(id,fn,event='click'){
-  $(id).addEventListener(event,e=>{if(!lab.auto)fn(e);});
+  $(id).addEventListener(event,e=>{if(!lab.auto&&e.currentTarget.getClientRects().length)fn(e);});
 }
 function dataPanel(open){
   const panel=$('dataDock');
@@ -1717,6 +1717,7 @@ async function sleep(ms,token){
   }
 }
 function cursorAt(el,fraction=.5){
+  if(!el.getClientRects().length)throw new Error('DEMO_TARGET_HIDDEN '+el.id);
   const target=el.getBoundingClientRect(),cursor=$('autoCursor');
   cursor.hidden=false;cursor.style.left=target.left+target.width*fraction+'px';
   cursor.style.top=target.top+target.height/2+'px';
@@ -1763,9 +1764,16 @@ function demonstrator(token){
     async analyze(){await sleep(AUTO_DEMO_TIMING.analysis,token);await this.press('analysisBtn',analysis);}
   };
 }
+function returnToTrial(){
+  const entry=lab.demoSnapshot;
+  lab.demoSnapshot=null;
+  reset();
+  if(entry)restore(entry);
+}
 async function autoDemo(){
-  if(lab.auto){reset();return;}
+  if(lab.auto){returnToTrial();return;}
   if(lab.free)return;
+  lab.demoSnapshot=snapshot();
   reset();lab.auto=true;sync();
   const token=lab.token;
   try{
@@ -1773,10 +1781,10 @@ async function autoDemo(){
     if(!lab.done)throw new Error('DEMO_COMPLETION_MISSING');
   }catch(error){
     if(error.message!=='DEMO_CANCELLED'&&token===lab.token){
-      console.error(error);reset();note('演示已停止并回到关卡 1。',true);
+      console.error(error);returnToTrial();note('演示已停止，原操作已恢复。',true);
     }
   }finally{
-    if(token===lab.token){lab.auto=false;lab.pause=false;renderRecords();
+    if(token===lab.token){lab.demoSnapshot=null;lab.auto=false;lab.pause=false;renderRecords();
       $('autoCursor').hidden=true;$('autoCursor').classList.remove('press');sync();}
   }
 }
@@ -2003,6 +2011,7 @@ function readEnd(){
 }
 function candidate(){
   const s=lab.state,row=M.result(s);
+  if(s.savedRecordId!=null||lab.free&&s.run&&s.run.id===lab.manual?.state.run?.id)return null;
   if(!row||lab.freeFresh||lab.records.some(record=>record.id===s.savedRecordId))return null;
   const source=lab.free?'free':lab.auto?'demo':'guided';
   return {...row,source,exploratory:lab.free};
@@ -2025,6 +2034,18 @@ function analyze(){
 }
 function status(){
   const s=lab.state;
+  if(lab.free&&s.endReading&&s.savedRecordId==null&&s.run.id===lab.manual?.state.run?.id)
+    return '此轮来自闯关。请换水另测，或返回闯关继续。';
+  if(s.savedRecordId!=null&&!lab.records.some(row=>row.id===s.savedRecordId))return '本轮记录已删除，换水后重新测量。';
+  if(!lab.free){
+    if(M.compare(guided()))return lab.done?'已完成两档对照。':'两档已齐，比较相同温区的耗气和效率。';
+    if(s.phase==='ended'&&s.savedRecordId!=null)return '请换水后再测，累计气表接着走。';
+    if(s.phase==='ready'&&!s.startReading){
+      const a=heatActions(s,guided(),false);
+      if(a.start)return title(s.fire)+'已选，请登记起表和初温。';
+      return '4.0 kg 水，26.0 → 50.0℃。请选择'+(a.medium&&a.high?'火力':a.medium?'中火':'大火')+'。';
+    }
+  }
   if(s.error)return s.error;
   if(s.mass===0)return '空壶试观察，装入水才能登记。';
   if(s.phase==='paused'||lab.pause)return '暂停中。温度与累计气量保持当前读数。';
@@ -2049,6 +2070,19 @@ function paintLive(){
   $('flameHint').textContent=status();
   drawGas(s,s.phase==='heating'&&!lab.pause);
 }
+function heatActions(s,rows,free){
+  const used=fire=>rows.some(row=>row.fire===fire);
+  const complete=used('medium')&&used('high');
+  const setting=!complete&&s.phase==='ready'&&!s.startReading;
+  const pick=setting&&(!s.fire||used(s.fire));
+  return {
+    medium:free||pick&&!used('medium'),
+    high:free||pick&&!used('high'),
+    start:free||setting&&!pick,
+    refill:free||!complete&&(s.phase==='invalid'||s.phase==='ended'&&s.savedRecordId!=null),
+    end:free||!complete&&s.phase==='ended'&&!s.endReading
+  };
+}
 function render(){
   const s=lab.state;
   for(const [id,fire] of [['mediumFire','medium'],['highFire','high']])$(id).setAttribute('aria-pressed',String(s.fire===fire));
@@ -2056,16 +2090,21 @@ function render(){
   $('startTempSelect').value=String(s.initialTemp);
   $('targetSelect').value=String(s.target);
   $('readStart').disabled=s.phase!=='ready'||!s.fire||s.mass===0;
-  visible('refill',lab.free||s.phase==='ended'||s.phase==='invalid');
-  $('readStart').hidden=!lab.free&&(s.phase!=='ready'||!s.fire||s.mass===0||Boolean(s.startReading));
+  const actions=heatActions(s,guided(),lab.free);
+  visible('mediumFire',actions.medium);
+  visible('highFire',actions.high);
+  visible('lessonInputs',actions.medium||actions.high);
+  for(const id of ['massSelect','startTempSelect','targetSelect'])$(id).closest('label').hidden=!lab.free;
+  visible('refill',actions.refill);
+  visible('readStart',actions.start);
   $('runHeat').hidden=!lab.free&&(!s.startReading||!['ready','heating','paused'].includes(s.phase));
   $('stopHeat').hidden=!lab.free&&!['heating','paused'].includes(s.phase);
-  $('readEnd').hidden=!lab.free&&(s.phase!=='ended'||Boolean(s.endReading));
+  visible('readEnd',actions.end);
   $('runHeat').disabled=s.phase==='ended'||s.phase==='invalid'||!s.startReading;
   $('runHeat').textContent=s.phase==='heating'?'暂停加热':s.phase==='paused'?'继续加热':'开始加热';
   $('stopHeat').disabled=!['heating','paused'].includes(s.phase);
   $('readEnd').disabled=s.phase!=='ended';
-  $('conditionHint').textContent='当前 '+fixed(s.mass,1)+' kg，'+fixed(s.initialTemp,1)+' → '+temp(s.target)
+  $('conditionHint').textContent=(s.fire?title(s.fire)+' · ':'')+'当前 '+fixed(s.mass,1)+' kg，'+fixed(s.initialTemp,1)+' → '+temp(s.target)
     +'。主对照用 4.0 kg、26.0 → 50.0℃。换水时气表承接原读数。';
   paintLive();
 }

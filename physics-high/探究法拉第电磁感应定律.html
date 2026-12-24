@@ -1054,7 +1054,8 @@
   #labBench #traceControls #zeroJump{box-shadow:inset 0 -3px #a0bbce}
   #stage #labBench .readiness{color:#ffdcaf!important}
   #labBench #fallScale text:first-of-type{transform:translateY(2px)}
-  #traceReview .trace-clock{display:flex;justify-content:space-between;align-items:center}
+  #traceReview #coilSettings{font-size:13px;color:inherit}
+  #traceReview .trace-clock{display:flex;gap:4px;flex-wrap:wrap;justify-content:space-between;align-items:center}
   #traceReview .trace-jumps{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:5px}
   #traceReview button{padding:3px;min-height:44px;font-size:15px}
   #traceReview #traceTick{display:block;box-sizing:border-box;width:100%;margin:0;accent-color:#48bb99;height:44px;touch-action:pan-y}
@@ -1436,7 +1437,7 @@
           <div>峰值 / mV <output id="absPeak">—</output></div>
         </div>
         <div id="traceReview">
-          <div class="trace-clock"><output id="clockTime">0 ms</output><span id="traceStatus">画面慢放 5 倍</span></div>
+          <div class="trace-clock"><output id="clockTime">0 ms</output><span id="coilSettings"></span><span id="traceStatus">画面慢放 5 倍</span></div>
           <div id="traceControls" hidden>
             <input aria-label="回看本次采样时间，单位毫秒" type="range" id="traceTick" min="0" max="400" step="2" value="400">
             <div class="trace-jumps">
@@ -1625,7 +1626,7 @@ function note(message='',warning=false){
 const reviewing=()=>Boolean(lab.demoSnapshot&&!lab.auto);
 const locked=()=>lab.auto||reviewing();
 function action(id,fn,event='click'){
-  $(id).addEventListener(event,e=>{if(!locked()&&!gripDrag)fn(e);});
+  $(id).addEventListener(event,e=>{if(!locked()&&!gripDrag&&e.currentTarget.getClientRects().length)fn(e);});
 }
 function dataPanel(open){
   const panel=$('dataDock');
@@ -1704,6 +1705,9 @@ function sync(){
   $('taskStep').textContent=lab.free?'自由实验':'关卡 '+(step+1)+' / '+n;
   $('taskText').textContent=lab.free?specification.freeTitle:steps[step][0];
   $('taskHint').textContent=lab.free?specification.freeHint:steps[step][1];
+  if(!lab.free&&!lab.done&&!running()&&!canRecord()&&conditions[needed()]){
+    $('taskHint').textContent=conditionHint()+' 对准后，点击管口磁体投放。';
+  }
   if($('benchFeedback').hidden)$('hintPop').textContent=$('taskHint').textContent;
   $('modeTag').textContent=lab.auto?(lab.pause?'演示模式 · 已暂停':'演示模式 · 自动运行'):
     reviewing()?'演示模式 · 回看':lab.free?'自由模式 · 自主探索':lab.done?'闯关模式 · 已通关':'闯关模式 · 关卡 '+(step+1)+'/'+n;
@@ -1781,6 +1785,7 @@ async function sleep(ms,token){
   }
 }
 function cursorAt(el,fraction=.5){
+  if(!el.getClientRects().length)throw new Error('DEMO_TARGET_HIDDEN '+el.id);
   const target=el.getBoundingClientRect(),cursor=$('autoCursor');
   cursor.hidden=false;cursor.style.left=target.left+target.width*fraction+'px';
   cursor.style.top=target.top+target.height/2+'px';
@@ -1901,7 +1906,10 @@ const same=(a,b)=>a.h===b.h&&a.N===b.N&&a.magnetStrength===b.magnetStrength;
 const cm=h=>fixed(h*100,0)+' cm';
 const signed=u=>(u<0?'−':u>0?'+':'')+fixed(Math.abs(u),1);
 const guideRows=()=>lab.records.filter(row=>row.source===(locked()?'demo':'guided')&&M.valid(row));
-const needed=()=>conditions.findIndex(condition=>!guideRows().some(row=>same(row,condition)));
+function needed(){
+  const rows=guideRows();
+  return conditions.findIndex(condition=>!rows.some(row=>same(row,condition)));
+}
 const running=()=>Boolean(lab.state.trial&&!lab.state.trial.ended);
 let animation=0, lastFrame=null, gripDrag=null, sequence=0;
 
@@ -2065,7 +2073,7 @@ function bindGrip(){
   const grip=$('coilGrip');
   const depth=y=>clamp(gripDrag.start+(y-gripDrag.y)/gripDrag.pixels,M.heights[0],M.heights.at(-1));
   grip.addEventListener('pointerdown',e=>{
-    if(locked()||running()||gripDrag||!e.isPrimary||e.button!==0)return;
+    if(grip.disabled||locked()||running()||gripDrag||!e.isPrimary||e.button!==0)return;
     grip.setPointerCapture(e.pointerId);
     gripDrag={id:e.pointerId,start:lab.state.h,y:e.clientY,pixels:pixelsPerMetre()};
     grip.classList.add('is-dragging');
@@ -2087,7 +2095,7 @@ function bindGrip(){
   window.addEventListener('blur',cancelGrip);
   window.addEventListener('resize',cancelGrip);
   grip.addEventListener('keydown',e=>{
-    if(locked()||running()||gripDrag||!['ArrowUp','ArrowDown'].includes(e.key))return;
+    if(grip.disabled||locked()||running()||gripDrag||!['ArrowUp','ArrowDown'].includes(e.key))return;
     const i=M.heights.indexOf(lab.state.h)+(e.key==='ArrowUp'?-1:1);
     choose('h',M.heights[clamp(i,0,M.heights.length-1)]);
     e.preventDefault();
@@ -2183,20 +2191,49 @@ function plot(id,samples,condition,focus=null){
     circle(ctx,x(focus.t),y(focus.mV),3,'#ffdb89','#392713',1);
   }
 }
+function inductionActions(s,target,free,review,busy,recordable){
+  const field=target&&Object.keys(selectFields).find(key=>s[key]!==target[key]);
+  const active=!review&&!busy;
+  const align=active&&(free||target&&!recordable);
+  const reset=active&&!!s.trial&&(free||!!target&&!field&&!recordable);
+  return {
+    field:align?field:null,
+    reset,
+    grip:!!align,
+    release:active&&!s.trial&&(free||!!target&&!field)
+  };
+}
+function nextSetting(key,target){
+  if(key==='h')return '调整落距到 '+cm(target.h);
+  if(key==='N')return '线圈改为 '+target.N+' 匝';
+  return target.magnetStrength===1?'换回基准磁体':'换成 2 倍磁强';
+}
 function render(){
   const {h,N,magnetStrength,trial}=lab.state;
   const busy=running();
   drawCoil(h,N);
   $('fallingMagnet').classList.toggle('strong-magnet',magnetStrength===2);
   $('coilGrip').setAttribute('aria-label','外线圈，当前 '+cm(h)+'，拖动或按上下方向键调节落距');
-  $('coilGrip').disabled=busy||reviewing();
-  $('magnetHit').disabled=busy||reviewing()||Boolean(trial);
+  const target=busy?null:conditions[needed()],ready=canRecord();
+  const a=inductionActions(lab.state,target,lab.free,reviewing(),busy,ready);
+  $('coilGrip').disabled=!a.grip;
+  $('magnetHit').disabled=!a.release;
+  const settings=N+' 匝 · '+(magnetStrength===1?'基准磁体':'2 倍磁强');
+  if($('coilSettings').textContent!==settings)$('coilSettings').textContent=settings;
+  if(!lab.free&&!lab.done&&(busy||target)){
+    const title=busy?'观察感应电压波形':ready?'保存本次测量':a.field?nextSetting(a.field,target):
+      a.reset?'复位后重新投放':'点击管口的磁体';
+    if($('taskText').textContent!==title)$('taskText').textContent=title;
+  }
   $('sensorLed').setAttribute('fill',busy?'#a9ffbd':trial?'#99d59c':'#738e80');
   for(const [field,id] of Object.entries(selectFields)){
     $(id).value=String(lab.state[field]);
-    $(id).disabled=busy||reviewing();
+    const show=lab.free||a.field===field;
+    const label=$(id).closest('label');
+    if(label.hidden===show)label.hidden=!show;
+    $(id).disabled=!show||busy||reviewing();
   }
-  $('dropButton').hidden=!trial||busy||reviewing();
+  if($('dropButton').hidden===a.reset)visible('dropButton',a.reset);
   $('fallDistance').textContent=cm(h);
   renderTrace(trial);
   if(previewDepth!==null)previewCoil(previewDepth);
@@ -3048,7 +3085,7 @@ launch({
       installDesktopPanels();
     })();
   </script>
-<script type="application/json" data-middle-task-config>{"liveHint": true, "steps": [{"title": "比较不同落距", "hint": "保持 100 匝和基准磁体。移动外线圈，使线圈中心距管口为 20 cm，再点击管口磁体投放。"}], "recordLabel": "保存本次测量", "analysisLabel": "比较各组峰值"}</script>
+<script type="application/json" data-middle-task-config>{"liveHint":true,"steps":[],"recordLabel":"保存本次测量","analysisLabel":"比较各组峰值"}</script>
 <style>
 #taskCard .lesson-actions,#taskCard .lesson-actions > :is(div,section,fieldset){
   display:flex;align-items:center;flex-wrap:wrap;gap:6px;min-width:0;max-width:100%;

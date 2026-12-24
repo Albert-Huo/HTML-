@@ -1494,7 +1494,7 @@ function note(message='',warning=false){
   return !warning;
 }
 function action(id,fn,event='click'){
-  $(id).addEventListener(event,e=>{if(!lab.auto)fn(e);});
+  $(id).addEventListener(event,e=>{if(!lab.auto&&e.currentTarget.getClientRects().length)fn(e);});
 }
 function dataPanel(open){
   const panel=$('dataDock');
@@ -1575,6 +1575,10 @@ function sync(){
   $('taskStep').textContent=lab.free?'自由实验':'关卡 '+(step+1)+' / '+n;
   $('taskText').textContent=lab.free?specification.freeTitle:steps[step][0];
   $('taskHint').textContent=lab.free?specification.freeHint:steps[step][1];
+  if(!lab.free&&S().kind==='volume'&&!pressureReady()){
+    $('taskText').textContent='松开活塞，补测等压数据';
+    $('taskHint').textContent='待热平衡后松开活塞。补齐等压记录，再回到 20 °C 锁定。已测的等容数据会保留。';
+  }
   if($('benchFeedback').hidden)$('hintPop').textContent=$('taskHint').textContent;
   $('modeTag').textContent=lab.auto?(lab.pause?'演示模式 · 已暂停':'演示模式 · 自动运行'):
     lab.free?'自由模式 · 自主探索':lab.done?'闯关模式 · 已通关':'闯关模式 · 关卡 '+(step+1)+'/'+n;
@@ -1590,8 +1594,7 @@ function sync(){
   }
   $('labBench').inert=lab.auto;
   $('recordBtn').disabled=lab.auto;$('analysisBtn').disabled=lab.auto;
-  visible('recordBtn',specification.showRecord());
-  visible('gasReadings',specification.showRecord());
+  updateSubmit();
   for (const id of entryIds) $(id).readOnly = lab.auto;
   if (lab.auto) for (const button of $('recordBody').querySelectorAll('button')) button.disabled = true;
   visible('analysisBtn',specification.showAnalysis());
@@ -1600,8 +1603,14 @@ function sync(){
 function snapshot(){
   return structuredClone({state:lab.state,records:lab.records,free:lab.free,unread:lab.unread,nextId:lab.nextId,result:lab.result,done:lab.done});
 }
+function captureReadings(){
+  return {scene:snapshot(),trend:structuredClone(trend),trendElapsed,entries:entryIds.map(id=>$(id).value),open:!$('dataDock').classList.contains('collapsed')};
+}
 function restore(saved){
-  Object.assign(lab,saved);note();renderRecords();dataPanel(false);sync();
+  Object.assign(lab,saved.scene);
+  trend=saved.trend;trendElapsed=saved.trendElapsed;
+  entryIds.forEach((id,i)=>{$(id).value=saved.entries[i];});
+  note();renderRecords();dataPanel(saved.open);sync();
 }
 function reset(){
   lab.token++;lab.auto=false;lab.pause=false;lab.state=specification.create();
@@ -1613,7 +1622,7 @@ function reset(){
 function toggleFree(){
   if(lab.auto)return;
   if(lab.free){const previous=lab.manual;lab.manual=null;reset();restore(previous);}
-  else{lab.manual=snapshot();lab.free=true;reset();}
+  else{lab.manual=captureReadings();lab.free=true;reset();}
 }
 const AUTO_DEMO_TIMING={aim:400,press:220,drag:820,reading:1500,record:780,transition:780,analysis:1100};
 async function sleep(ms,token){
@@ -1625,6 +1634,7 @@ async function sleep(ms,token){
   }
 }
 function cursorAt(el,fraction=.5){
+  if(!el.getClientRects().length)throw new Error('DEMO_TARGET_HIDDEN '+el.id);
   const target=el.getBoundingClientRect(),cursor=$('autoCursor');
   cursor.hidden=false;cursor.style.left=target.left+target.width*fraction+'px';
   cursor.style.top=target.top+target.height/2+'px';
@@ -1676,7 +1686,7 @@ async function autoDemo(){
     const saved=lab.demoSnapshot;lab.demoSnapshot=null;reset();restore(saved);return;
   }
   if(lab.free)return;
-  lab.demoSnapshot=snapshot();reset();lab.auto=true;sync();
+  lab.demoSnapshot=captureReadings();reset();lab.auto=true;sync();
   const token=lab.token;
   try{
     await specification.demo(demonstrator(token));
@@ -1713,11 +1723,23 @@ function launch(spec){
 const M = GasProcessModel;
 const S = () => lab.state;
 const entryIds = ['temperatureEntry', 'volumeEntry', 'pressureEntry'];
+function gasActions(s,rows,pressure,volume,free) {
+  const stable=M.stable(s),locked=s.kind==='volume';
+  const repair=locked&&!pressure;
+  const complete=locked?volume:pressure;
+  const fresh=(rows.length>0||s.bath===20)&&!rows.some(row=>Math.abs(row.t-M.reading(s).t)<1);
+  return {
+    fields:free||stable&&!repair&&!complete&&fresh,
+    lock:free||stable&&(repair||!locked&&pressure&&s.bath===20),
+    repair
+  };
+}
 function updateSubmit() {
-  const s = S(), rows = s.kind === 'pressure' ? pressureRows() : volumeRows();
-  const ready = M.stable(s) && (s.kind === 'pressure' || pressureReady()) &&
-    (rows.length > 0 || s.bath === 20) && !rows.some(row => Math.abs(row.t - M.reading(s).t) < 1);
-  visible('recordBtn', !lab.done && (lab.free || ready && entryIds.every(id => $(id).value !== '')));
+  const s=S(), rows=s.kind==='pressure'?pressureRows():volumeRows();
+  const a=gasActions(s,rows,pressureReady(),volumeReady(),lab.free);
+  visible('gasReadings',!lab.done&&a.fields);
+  visible('processLock',!lab.done&&a.lock);
+  visible('recordBtn',!lab.done&&a.fields&&(lab.free||entryIds.every(id=>$(id).value!=='')));
 }
 for (const id of entryIds) $(id).addEventListener('input', updateSubmit);
 const pressureRows = () => lab.records.filter(row => row.group === 'pressure');
@@ -1995,7 +2017,6 @@ function render() {
   $('gasTemperature').textContent = fixed(current.t) + ' °C';
   $('gasVolume').textContent = fixed(current.v,2) + ' mL';
   $('gasPressure').textContent = fixed(current.p,2) + ' kPa';
-  updateSubmit();
   $('settle').textContent = M.stable(state) ? '已达热平衡' : '等待气体达到水浴温度';
   drawBench();drawDial(M.values(state).p);drawTrend();schedule();
 }
@@ -2003,7 +2024,7 @@ function bind() {
   action('bathControl', event => setBath(Number(event.target.value)), 'input');
   action('processLock',toggleLock);
   benchCanvas.addEventListener('pointerup', event => {
-    if (lab.auto || event.button !== 0) return;
+    if (lab.auto || event.button !== 0 || $('processLock').hidden) return;
     const box = benchCanvas.getBoundingClientRect();
     const x = (event.clientX-box.left) * 590 / box.width;
     const y = (event.clientY-box.top) * 259 / box.height;
@@ -2036,6 +2057,7 @@ async function demo(demo) {
   await demo.analyze();
 }
 function progress() {
+  if (S().kind==='volume'&&!pressureReady()) return 2;
   if (!pressureRows().length) return 0;
   if (!pressureReady()) return 1;
   if (S().kind === 'pressure') return 2;
@@ -2043,7 +2065,6 @@ function progress() {
 }
 launch({steps,columns,create:M.create,bind,render,record,analyze,chart,demo,reset:stop,
   row:r=>[r.kind==='pressure'?'等压':'等容',fixed(r.t)+' °C / '+fixed(r.K,2)+' K',fixed(r.v,2),fixed(r.p,2)],
-  showRecord:()=>!lab.done,
   showAnalysis:()=>lab.free ? pressureReady()||volumeReady() : progress()===4&&!lab.done,
   progress,
   status:()=> (S().kind === 'pressure' ? '等压' : '等容') + (M.stable(S()) ? ' · 已稳定' : ' · 正在换热'),
@@ -2828,7 +2849,7 @@ launch({steps,columns,create:M.create,bind,render,record,analyze,chart,demo,rese
       installDesktopPanels();
     })();
   </script>
-<script type="application/json" data-middle-task-config>{"liveHint": true, "steps": [{"title": "记录等压过程的初始读数", "hint": "活塞保持松开。抄录 20 °C 平衡时的 t、V 和 p，再点击记录。"}, {"title": "改变水浴温度，观察体积", "hint": "拖动水浴温度滑块。每次等水浴温度和气体温度一致后读数，至少记录三种温度，温差至少 15 °C。"}, {"title": "回到 20 °C 并锁定活塞", "hint": "将水浴调回 20 °C，待体积恢复到 30.00 mL，再操作活塞锁。"}, {"title": "保持体积，观察压强", "hint": "先记录 20 °C 的等容读数，再改变温度。每次稳定后读表，至少记录三种温度，温差至少 15 °C。"}, {"title": "用热力学温度比较两组记录", "hint": "点击比较实测图。核对等压时 V/T、等容时 p/T 在各自记录中的变化。"}], "recordCharts": ["#recordChart", "#volumeChart"], "controls": [{"id": "processLock", "steps": [3, 4, 5]}]}</script>
+<script type="application/json" data-middle-task-config>{"liveHint":true,"steps":[{"title":"记录等压过程的初始读数","hint":"活塞保持松开。抄录 20 °C 平衡时的 t、V 和 p，再点击记录。"},{"title":"改变水浴温度，观察体积","hint":"拖动水浴温度滑块。每次等水浴温度和气体温度一致后读数，至少记录三种温度，温差至少 15 °C。"}],"recordCharts":["#recordChart","#volumeChart"],"controls":[{"id":"processLock","steps":[3,4,5]}]}</script>
 <style>
 #taskCard .lesson-actions,#taskCard .lesson-actions > :is(div,section,fieldset){
   display:flex;align-items:center;flex-wrap:wrap;gap:6px;min-width:0;max-width:100%;
