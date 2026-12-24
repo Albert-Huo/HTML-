@@ -1459,6 +1459,7 @@
         <path d="M186 380V438" stroke="#547386" stroke-width="2"/>
         <text id="trayLabel" x="350" y="420" class="silver">磁体停放区</text>
         <rect id="park" class="spot" x="490" y="367" width="152" height="84" rx="12"/>
+        <text id="parkLabel" x="566" y="420" hidden>停放区</text>
         <g id="magnet" data-part="magnet" tabindex="0" role="button" aria-label="拖动条形磁体。键盘用左右键选择桌面落点，下键移回停放区">
           <rect x="-62" y="-18" width="132" height="53" rx="7" opacity=".26" fill="#041723"/>
           <rect x="-66" y="-26" width="132" height="52" rx="6" fill="#192839"/>
@@ -1867,10 +1868,13 @@ function startMotion(){
   s.trial=newTrial();s.pending=null;s.phase=s.trial.phase;
   renderStep();wake();return true;
 }
+function waitingForRemoval(){
+  return !state.freeMode&&state.currentTask===1&&state.zone!=='park';
+}
 function releaseBall(auto=false){
   const s=state;
   if(s.autoPlaying!==auto||s.scene!=='slope')return false;
-  if(startMotion()){bus.play('hint');return true}
+  if(!waitingForRemoval()&&startMotion()){bus.play('hint');return true}
   if(!auto)warn();
   return false;
 }
@@ -2057,7 +2061,11 @@ function labelPlace(){
 function nextMove(){
   const s=state;
   if(s.autoPaused)return '演示已暂停';
-  if(gesture)return zoneAt(s.magnet)==='other'?'将磁体中心对准虚线框':'松手放在'+names[zoneAt(s.magnet)];
+  if(gesture){
+    const target=zoneAt(s.magnet);
+    if(locations()==='park')return target==='park'?'松手，放好磁体':'把磁体拖到右下角的黄色框内';
+    return target==='other'?'将磁体中心对准虚线框':'松手放在'+names[target];
+  }
   if(s.completed)return '打开数据面板查看记录';
   if(!s.freeMode&&s.currentTask===4)return '点分析结论，比较四次记录';
   if(moving())return s.scene==='rest'?'观察小球什么时候开始运动':'水平段的点按相同时间间隔标记';
@@ -2066,8 +2074,10 @@ function nextMove(){
     '可换个位置重做，或分析记录':'点小球归位，再试一次';
   if(s.scene==='rest')return '把红蓝磁体拖到球旁的虚线框';
   const goal=locations();
-  if(goal&&s.zone!==goal)return goal==='park'?'拖回停放区，再点放球':'拖到'+(goal==='front'?'甲框':'乙框')+'，再点放球';
+  if(waitingForRemoval())return '把红蓝磁体拖到木板外右下角的停放区';
+  if(goal&&s.zone!==goal)return '拖到'+(goal==='front'?'甲框':'乙框')+'，再点放球';
   if(!s.placed)return '先把磁体拖到桌面上';
+  if(goal==='park')return '点左上角“放球”，看小球怎样滚动';
   return '点左上放球，观察水平段';
 }
   window.__labCurrentTaskHint = hint;
@@ -2076,7 +2086,9 @@ function nextMove(){
   if(!intact())return '记录有缺失，请重置后重做。';
   if(s.autoPaused)return '点继续演示，或退出演示。';
   if(s.completed||!s.freeMode&&s.currentTask===4)return nextMove()+'。';
+  if(moving()&&locations()==='park')return '看小球在平面上是否走直线，等它到达边缘再记录。';
   if(moving())return '等小球贴上磁体或到达边缘，再记录。';
+  if(canRecord()&&locations()==='park')return '点“记录观察”，保存移走磁体后的运动情况。';
   if(canRecord())return '点记录观察。每次只能记一条。';
   if(s.trial){
     if(!s.freeMode)return '先归位，磁体对准'+names[locations()]+'再试。';
@@ -2086,6 +2098,7 @@ function nextMove(){
   if(s.freeMode&&!s.records.length)return s.scene==='rest'?'先拖磁体到球旁，记录后再分析。':'拖到甲或乙，再放球。记录后分析。';
   if(s.scene==='rest')return '拖动红蓝磁体到球旁框内松手，留出空隙。';
   if(s.zone==='park'&&!s.placed)return '先拖磁体上桌，再拖回停放区作对照。';
+  if(locations()==='park')return nextMove()+'。';
   return nextMove()+'。留意点距和路线。';
 }
 function drawMotion(){
@@ -2118,7 +2131,9 @@ function drawMagnet(){
   }
   hide('ballLabel',!!s.trial||!!gesture||dist(rest,m)<155);
   hide('trayLabel',m.y>357&&m.x<511);
-  textAt('trayLabel',target==='park'?'磁体停放区':'移走磁体');
+  const showPark=locations()==='park'&&target!=='park';
+  hide('parkLabel',!showPark||Math.abs(m.x-spots.park.x)<112&&m.y>357);
+  textAt('trayLabel',showPark?'拖动磁体 →':target==='park'?'磁体停放区':'移走磁体');
 }
 function drawBench(){
   const s=state,slope=s.scene==='slope',active=canMove()&&!moving();
@@ -2129,8 +2144,10 @@ function drawBench(){
   $('#resetBallBtn').disabled=s.autoPlaying||!!gesture;
   attr('restMode','aria-pressed',!slope);attr('slopeMode','aria-pressed',slope);
   attr('axis','d',!s.trial?'M198 155H503':'M198 155H657M642 144L657 155L642 166');
-  attr('magnet','aria-disabled',!active);attr('release','aria-disabled',!active||!!s.trial);
-  textAt('leverLabel',s.trial?'已放':'放球');
+  const blocked=waitingForRemoval();
+  attr('magnet','aria-disabled',!active);attr('release','aria-disabled',!active||!!s.trial||blocked);
+  attr('release','aria-label',blocked?'先把磁体移到右下角停放区':'拨开挡杆，释放小铁球');
+  textAt('leverLabel',s.trial?'已放':blocked?'先移走':'放球');
   textAt('setupLabel',slope?'斜面释放':'水平桌面');
   let read=slope?labelPlace():'小铁球静止';
   if(s.trial){
@@ -2160,7 +2177,8 @@ function renderStep(){
   textAt('autoDemoBtn',s.autoPlaying?'退出演示':'演示模式');
   textAt('freeBtn',s.freeMode?'退出自由模式':'自由模式');
   autoDemoBtn.disabled=s.freeMode;freeBtn.disabled=s.autoPlaying;
-  recordBtn.hidden=ready;analyzeBtn.hidden=!s.freeMode&&!ready;analyzeBtn.disabled=s.completed;
+  recordBtn.hidden=ready;recordBtn.disabled=locations()==='park'&&!canRecord();
+  analyzeBtn.hidden=!s.freeMode&&!ready;analyzeBtn.disabled=s.completed;
   for(const [j,el] of [...dotsEl.children].entries())el.className='dot'+(j<i||s.completed?' done':j===i?' active':'');
   textAt('analysisText',s.analysis);
   $('#principle').hidden=!(s.analysis&&allThree());
