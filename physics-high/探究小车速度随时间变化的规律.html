@@ -973,7 +973,16 @@
   </style>
 <style id="cart-task-adapter">
   #stage .lab-area{margin-top:75px}
-  #taskSetupControls{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px}
+  #tapeAdjust[hidden],#cancelRead[hidden],#tapeOptions [hidden]{display:none!important}
+#tapeAdjust{margin-top:4px;font-size:14px}
+#tapeAdjust summary{cursor:pointer;line-height:44px;color:inherit}
+#tapeOptions,#tapeOptions .ctrl-line{display:flex;align-items:center;flex-wrap:wrap;gap:6px;min-width:0}
+#tapeOptions label{display:flex;align-items:center;gap:5px;flex-wrap:wrap}
+#tapeOptions :is(input,select,button),#cancelRead{max-width:100%;min-height:44px;font-size:14px}
+#tapeOptions input{width:72px}
+#taskCard #readingForm{align-items:center}
+#taskCard #recordButton,#taskCard #checkSpeedButton{order:1}
+#taskSetupControls{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px}
   #taskSetupControls .ctrl-line{flex-wrap:wrap;justify-content:flex-start;margin:0}
   #taskCard [data-task-actions] > .panel-grip{display:none}
   #taskActionButtons{display:flex;flex-wrap:wrap;gap:6px}
@@ -1330,6 +1339,11 @@
             <div id="pointButtons" aria-label="选择当前测量点"></div>
             <div class="fine-controls"><button id="fineLeft" type="button" aria-label="读数线向左微移0.1毫米">←</button><span>微移读数线</span><button id="fineRight" type="button" aria-label="读数线向右微移0.1毫米">→</button></div>
             <span id="readingProgress" class="reading-progress" aria-live="polite"></span>
+            <button type="button" id="cancelRead" hidden>取消改读</button>
+            <details id="tapeAdjust" hidden>
+              <summary>调整测量</summary>
+              <div id="tapeOptions"></div>
+            </details>
           </section>
           <section class="work-card" id="graphPanel" aria-label="速度时间图像" hidden>
             <div class="work-head" id="graphTitle">三条纸带分别拟合</div><svg id="graphSvg" viewBox="0 0 420 204" aria-label="v-t图像，横轴时间，纵轴速度"></svg><div id="graphLegend"></div>
@@ -1895,7 +1909,7 @@
   let lab=createLab('guided',null,task),freeEntry=null,resetRecovery=null,demoEntry=null;
   const stage=$('#stage'),rig=$('#rigSvg'),tape=$('#tapeSvg'),zoom=$('#zoomSvg'),graph=$('#graphSvg');
   const data=$('#dataDock');
-  const ui={runId:null,measure:{},point:0,unreadItems:[],auto:false,paused:false,token:0,acting:false,
+  const ui={runId:null,measure:{},point:0,revising:false,practice:false,unreadItems:[],auto:false,paused:false,token:0,acting:false,
     drag:null,controlKey:'',dataKey:'',paperKey:'',graphKey:'',rigKey:'',quizKey:'',quiz:0,answers:{},slopeTarget:'A',
     warning:false,previousStep:0,doneDismissed:false,wasComplete:false};
   const COLORS=['#71d5ff','#ffd166','#caafff','#7fe1b3','#ff9e9e','#ddd'];
@@ -2011,6 +2025,9 @@
   function mark(k){return ['0','1','2','3','4','5','6'][k];}
   function choosePoint(k){
     const s=lab.getState(),run=selected(s);if(!run)return;
+    ui.revising=s.mode==='guided'&&run.measurement.readings.every(Number.isFinite);
+    $('#tapeAdjust').open=false;
+    ui.paperKey='';
     ui.point=k;measurement(run).cursor=Math.max(0,expected(run,k)-2.3);
     $('#readingInput').value='';
     ui.controlKey='';render();
@@ -2024,9 +2041,59 @@
     }
     return html;
   }
+  function tapePhase(s,run){
+    const free=s.mode==='free',reads=run.measurement.readings;
+    const full=reads.length===7&&reads.every(Number.isFinite);
+    const checked=run.speedCheck?.version===run.version,fitted=run.fit?.version===run.version;
+    const editing=!free&&full&&ui.revising;
+    const required=run.id===s.runs[0].id||ui.auto||ui.practice;
+    const speed=full&&!editing&&(free||(!fitted&&required&&!checked));
+    const fit=free||full&&!editing&&!fitted&&(!required||checked);
+    const switchTape=free||s.runs.length>1&&!editing&&
+      (reads.every(x=>x===null)||fitted&&s.runs.some(r=>r.fit?.version!==r.version));
+    return {free,full,editing,speed,fit,switchTape};
+  }
+  function submitButtons(s){
+    const guided=s.mode!=='free';
+    const empty=id=>!$('#'+id).value.trim();
+    const run=selected(s),m=run&&measurement(run);
+    const aligned=m&&Math.abs(m.zero)<=.01&&Math.abs(m.cursor-expected(run))<=.2;
+    $('#recordButton').hidden=guided&&(!aligned||empty('readingInput'));
+    $('#checkSpeedButton').hidden=guided&&(empty('speedInput')||empty('speedTime'));
+    $('#submitAcceleration').hidden=guided&&(empty('accelerationInput')||empty('accelerationUnit'));
+  }
+  function stopCorrection(){
+    ui.revising=false;ui.practice=false;
+    $('#tapeAdjust').open=false;
+    ui.controlKey=ui.paperKey='';
+  }
+  function arrangeTape(s,run){
+    const options=$('#tapeOptions'),details=$('#tapeAdjust');
+    options.replaceChildren();
+    if(run&&s.mode!=='free'&&s.step>=3){
+      const phase=tapePhase(s,run);
+      const move=id=>{
+        const row=$('#taskSetupControls #'+id)?.closest('.ctrl-line');
+        if(row)options.append(row);
+      };
+      if(!phase.switchTape)move('paperSelect');
+      move('originInput');
+      if(phase.fit&&!run.speedCheck&&!ui.auto){
+        options.insertAdjacentHTML('beforeend','<button type="button" data-action="practice">练习算速度</button>');
+      }
+    }
+    details.hidden=!options.childElementCount||ui.auto;
+    if(details.hidden)details.open=false;
+    $('#taskSetupControls').hidden=!$('#taskSetupControls').childElementCount;
+  }
   function renderTape(s){
     const run=selected(s),enabled=s.measurementOpen&&!!run;
-    $('#readingForm').hidden=!run||!enabled;
+    const phase=enabled&&run?tapePhase(s,run):null;
+    const needsZero=phase&&!phase.free&&Math.abs(measurement(run).zero)>.01;
+    if(!ui.drag)$('#readingForm').hidden=!phase||needsZero||(!phase.free&&phase.full&&!phase.editing);
+    $('#cancelRead').hidden=!phase?.editing;
+    if(ui.practice&&!ui.revising&&!run?.speedCheck){$('#cancelRead').hidden=false;$('#cancelRead').textContent='返回拟合';}
+    else $('#cancelRead').textContent='取消改读';
     $('#speedLesson').hidden=true;
     $('#measureWork').classList.toggle('not-ready',!enabled);
     $('#tapeInfo').textContent=run?tapeLabel(run)+' · '+(run.fit?'已拟合':'待测量'):'纸带将在采集后保留';
@@ -2044,6 +2111,7 @@
       '跨'+conf.q+'个间隔 · T='+(conf.q/run.frequency).toFixed(2)+' s';
     $('#readingLabel').textContent='点'+ui.point+'读数 / mm';
     $('#readingProgress').textContent='已记录 '+conf.readings.filter(value=>value!==null).length+'/7 点'+(conf.readings[ui.point]!==null?' · 当前 '+conf.readings[ui.point].toFixed(1)+' mm':'');
+    if(needsZero)$('#readingProgress').textContent+=' · 对齐尺零线后读数';
     tape.innerHTML='<defs><clipPath id="tapeClip"><rect x="12" y="17" width="696" height="44"/></clipPath></defs>'+
       '<path d="M12 18H709V60H12l6-10-6-11 6-10Z" fill="#ded2af" stroke="#f0e4c4"/>'+
       '<g clip-path="url(#tapeClip)">'+dots.map((value,i)=>'<circle cx="'+px(value)+'" cy="39" r="'+(textbook||i>=conf.j0&&(i-conf.j0)%conf.q===0?3.5:1.6)+'" fill="#35464b"/>').join('')+'</g>'+
@@ -2059,7 +2127,7 @@
       '<g data-tool="cursor"><path d="M'+zx(m.cursor)+' 5V105" stroke="#65caff" stroke-width="2"/>'+
       '<path d="M'+(zx(m.cursor)-6)+' 6l6 9 6-9Z" fill="#65caff"/><rect x="'+(zx(m.cursor)-13)+'" y="3" width="26" height="102" fill="transparent"/></g>';
     $('#pointButtons').innerHTML=Array.from({length:7},(_,k)=>'<button type="button" data-point="'+k+'" class="'+(k===ui.point?'selected ':'')+(conf.readings[k]!==null?'read':'')+'" aria-label="测量计数点'+k+'">'+k+(conf.readings[k]!==null?' ✓':'')+'</button>').join('');
-    if(conf.readings.every(value=>value!==null)){
+    if(phase.speed){
       const T=conf.q/50,checked=run.speedCheck?.version===run.version;
       $('#speedLesson').hidden=false;
       $('#speedFormula').innerHTML='点1与点3之间历时 <b>2T = '+(2*T).toFixed(2)+' s</b>，用它们之间的平均速度估计点2的瞬时速度：<br><b>v₂ ≈ (x₃ − x₁) / (2T)</b> = ('+conf.readings[3].toFixed(1)+' − '+conf.readings[1].toFixed(1)+') ÷ 1000 ÷ '+(2*T).toFixed(2)+' m/s';
@@ -2172,7 +2240,7 @@
     const run=selected(s),free=s.mode==='free',atStart=s.position<=.005;
     const offerSources=s.task==='03'&&!s.runs.length&&!s.currentRun&&!s.motion&&!s.power;
     const sources=offerSources?priorRuns():[];
-    const key=[s.task,s.mode,s.step,s.mass,s.motion?.kind,s.power,s.stable,s.caught,s.currentRun?.invalidReason,!!s.currentRun,atStart,s.tapeMounted,s.trialDone,s.runs.length,run?.source,sources.map(r=>r.id).join(','),ui.runId,ui.point,s.runs.map(r=>r.version+':'+!!r.fit+':'+!!r.speedCheck).join(','),s.completed,!!resetRecovery].join('|');
+    const key=[s.task,s.mode,s.step,s.mass,s.motion?.kind,s.power,s.stable,s.caught,s.currentRun?.invalidReason,!!s.currentRun,atStart,s.tapeMounted,s.trialDone,s.runs.length,run?.source,sources.map(r=>r.id).join(','),ui.runId,ui.point,s.runs.map(r=>r.version+':'+!!r.fit+':'+!!r.speedCheck).join(','),s.completed,!!resetRecovery,ui.auto,ui.revising,ui.practice].join('|');
     if(key===ui.controlKey)return;ui.controlKey=key;
     let html='',actions='';
     const optionMass=mass=>'<option value="'+mass+'"'+(s.mass===mass?' selected':'')+'>'+Math.round(mass*1000)+' g'+(s.runs.some(r=>r.mass===mass)?' · 已采':'')+'</option>';
@@ -2193,7 +2261,7 @@
             actions+='<button type="button" data-action="discard">取下当前纸带</button>';
         }
       }else if(!s.motion){
-        if(s.trialDone||free)
+        if(free||s.trialDone&&atStart&&!s.tapeMounted)
           html+='<div class="ctrl-line"><label for="massSelect">悬挂总质量</label><select id="massSelect">'+[.02,.01,.03].map(optionMass).join('')+'</select></div>';
         if(!atStart)
           actions+='<button type="button" data-action="return" title="拖动小车回起点的替代操作">回拉到起点</button>';
@@ -2211,11 +2279,11 @@
       if(run.source!=='textbook')html+='<div class="ctrl-line"><label>起始点j<input id="originInput" type="number" min="5" max="'+(50-6*run.measurement.q)+'" step="1" value="'+run.measurement.j0+'"></label>'+
         '<label>原始间隔<select id="intervalSelect"><option value="5"'+(run.measurement.q===5?' selected':'')+'>5 · 0.10 s</option>'+
         (s.mode==='free'?'<option value="3"'+(run.measurement.q===3?' selected':'')+'>3 · 0.06 s</option>':'')+'</select></label><button data-action="points">重选</button></div>';
-      actions+='<button data-action="fit" id="fitButton" class="primary">描点并拟合本条</button>';
+      if(tapePhase(s,run).fit)actions+='<button data-action="fit" id="fitButton" class="primary">描点并拟合本条</button>';
     }
     if(resetRecovery&&s.mode==='guided')actions+='<button data-action="recover" class="recover-button">恢复重置前的实验</button>';
     $('#taskSetupControls').innerHTML=html;
-    $('#taskSetupControls').hidden=!html;
+    arrangeTape(s,run);
     $('#taskActionButtons').innerHTML=actions;
     $('#taskActionButtons').hidden=!actions;
   }
@@ -2289,6 +2357,7 @@
       : single&&q
         ? '把主尺零线对齐纸带 0 点，放大窗蓝线对准当前点，估读至 0.1 mm。计数点跨 '+q+' 个原始间隔，T='+ (q/run.frequency).toFixed(2)+' s。记录七点后计算中点速度并拟合。'
         : hints[s.step];
+    submitButtons(s);
     $('#autoDemoBtn').textContent=ui.auto?'退出演示':'演示模式';
     $('#resetBtn').textContent=ui.auto?(ui.paused?'继续演示':'暂停演示'):s.mode==='free'?'重置操作':'重置关卡';
     $('#freeBtn').textContent=s.mode==='free'?'退出自由模式':'自由模式';$('#freeBtn').disabled=ui.auto;
@@ -2333,7 +2402,11 @@
       const saved=resetRecovery;resetRecovery=null;lab=saved.model.fork();restoreView(saved.view);
       notify('已恢复器材、纸带、读数和分析；中断采样需重新采集');return;
     }
+    if(action==='practice'&&run&&tapePhase(s,run).fit){
+      stopCorrection();ui.practice=true;render();return;
+    }
     if(action==='fit'&&run){
+      if(!tapePhase(s,run).fit)return;
       const result=act('fitRun',run.id);
       if(result.ok){
         notify(run.label+'已计算五个内部点并拟合');
@@ -2342,7 +2415,7 @@
     }
     if(action==='points'&&run){
       const result=act('configureMeasurement',run.id,{j0:Number($('#originInput').value),q:Number($('#intervalSelect').value)});
-      if(result.ok){ui.measure[run.id]={zero:6,cursor:0};ui.point=0;ui.controlKey='';ui.quiz=0;ui.answers={};$('#readingInput').value='';render();}
+      if(result.ok){ui.measure[run.id]={zero:6,cursor:0};stopCorrection();ui.point=0;ui.controlKey='';ui.quiz=0;ui.answers={};$('#readingInput').value='';render();}
     }
     if(action==='record'&&run){
       const m=measurement(run),value=$('#readingInput').value;
@@ -2350,16 +2423,19 @@
       if(Math.abs(m.cursor-expected(run))>.2){notify('请将放大窗蓝线拖到当前纸带点',true);return;}
       if(!value.trim()){notify('请先按刻度填写毫米读数',true);return;}
       const result=act('recordReading',run.id,ui.point,Number(value));
-      if(result.ok){notify(result.suspect?'读数已保留；偏差超出估读容差，请复核':'点'+ui.point+'读数已记录');if(ui.point<6)choosePoint(ui.point+1);else{ui.controlKey='';$('#readingInput').value='';}render();}
+      if(result.ok){notify(result.suspect?'读数已保留；偏差超出估读容差，请复核':'点'+ui.point+'读数已记录');stopCorrection();
+        const reads=selected(lab.getState()).measurement.readings;
+        const next=reads.findIndex((value,k)=>k>ui.point&&value===null);
+        const pending=next<0?reads.indexOf(null):next;
+        if(pending>=0)choosePoint(pending);else{ui.controlKey='';$('#readingInput').value='';}render();}
     }
   }
-  {
-    const root=$('#controlContent');
+  for(const root of [$('#controlContent'),$('#tapeOptions')]){
     root.addEventListener('click',e=>{const button=e.target.closest('[data-action]');if(button)handler(button.dataset.action);});
     root.addEventListener('change',e=>{
       if(!allowed())return;
       if(e.target.id==='massSelect')act('setMass',Number(e.target.value));
-      if(e.target.id==='paperSelect'){
+      if(e.target.id==='paperSelect'){stopCorrection();
         const id=e.target.value;
         if(!lab.selectRun(id).ok)return;
         ui.runId=id;ui.point=0;ui.slopeTarget='A';ui.controlKey='';$('#readingInput').value='';render();
@@ -2369,6 +2445,21 @@
         if(Number($('#originInput').value)>max)$('#originInput').value=String(max);
       }
     });
+  }
+  $('#cancelRead').onclick=()=>{
+    if(!allowed())return;
+    stopCorrection();$('#readingInput').value='';render();
+  };
+  for(const form of [$('#readingForm'),$('#speedForm'),$('#accelerationForm')]){
+    const update=()=>submitButtons(lab.getState());
+    form.addEventListener('submit',event=>{
+      update();
+      if(form.closest('[hidden]')||form.querySelector('[type="submit"]').hidden){
+        event.preventDefault();event.stopImmediatePropagation();
+      }
+    },true);
+    form.addEventListener('input',update);
+    form.addEventListener('change',update);
   }
   $('#readingForm').addEventListener('submit',e=>{e.preventDefault();handler('record');});
   $('#speedForm').addEventListener('submit',e=>{
@@ -2533,14 +2624,14 @@
     const pop=$('#currentTaskHint');if(pop)pop.hidden=true;
     $('#hintPop').classList.remove('open');
   }
-  const viewKeys=['runId','measure','point','unreadItems','quiz','answers','slopeTarget','previousStep','doneDismissed','wasComplete'];
+  const viewKeys=['revising','practice','runId','measure','point','unreadItems','quiz','answers','slopeTarget','previousStep','doneDismissed','wasComplete'];
   function saveView(){
     const view=Object.fromEntries(viewKeys.map(key=>[key,ui[key]]));
     return JSON.parse(JSON.stringify({...view,panelOpen:!data.classList.contains('collapsed')}));
   }
   function restoreView(view=null){
     clearTransientUI();
-    const base={runId:null,measure:{},point:0,unreadItems:[],quiz:0,answers:{},slopeTarget:'A',previousStep:0,doneDismissed:false,wasComplete:false};
+    const base={runId:null,measure:{},point:0,revising:false,practice:false,unreadItems:[],quiz:0,answers:{},slopeTarget:'A',previousStep:0,doneDismissed:false,wasComplete:false};
     Object.assign(ui,base,view?JSON.parse(JSON.stringify(view)):{},{warning:false,warningText:'',controlKey:'',dataKey:'',paperKey:'',graphKey:'',rigKey:'',quizKey:''});
     $('#readingInput').value='';$('#speedInput').value='';$('#speedForm').dataset.key='';
     $('#accelerationInput').value='';$('#accelerationUnit').value='';$('#accelerationForm').dataset.key='';
@@ -2629,10 +2720,12 @@
     cursor.style.left=(x-b.left)+'px';cursor.style.top=(y-b.top)+'px';await wait(AUTO_DEMO_TIMING.aim,token);
   }
   async function clickElement(el,token){
+    submitButtons(lab.getState());
     checkpoint(token);revealDemo(el);
     const b=el.getBoundingClientRect();if(!b.width||!b.height)throw new Error('AUTO_TARGET_HIDDEN:'+el.id);
     await cursorTo(b.left+b.width/2,b.top+b.height/2,token);
     $('#demoCursor').classList.add('pulse');await wait(AUTO_DEMO_TIMING.press,token);
+    $('#demoCursor').hidden=true;
     ui.acting=true;
     try{
       if(el instanceof SVGElement)el.dispatchEvent(new MouseEvent('click',{bubbles:true}));else el.click();
@@ -2720,7 +2813,7 @@
         const select=$('#paperSelect');
         if(select){
           revealDemo(select);await cursorTo(select.getBoundingClientRect().left+40,select.getBoundingClientRect().top+15,token);
-          ui.acting=true;try{select.value=id;select.dispatchEvent(new Event('change',{bubbles:true}));}finally{ui.acting=false;}
+          ui.acting=true;try{select.value=id;select.dispatchEvent(new Event('change',{bubbles:true}));}finally{ui.acting=false;}$('#demoCursor').hidden=true;
         }
         const run=selected(lab.getState());let m=measurement(run);
         await gesture(tape,'ruler',{x:45+m.zero*tapeScale(run),y:90},{x:45,y:90},token);
