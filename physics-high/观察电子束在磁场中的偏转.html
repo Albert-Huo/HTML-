@@ -2015,11 +2015,11 @@ function draw(s){
   vectors(s,moving(s)?tip:M.point(s.trace,s.probe));
   textAt('beamOffset',moving(s)?'偏移 —':'偏移 '+signed(s.trace.offset)+' cm');
 }
-function apparatus(s){
+function apparatus(s,cue){
   attr('heater','stroke',s.powered?'#ffb56a':'#966848');
   show('acceleration',s.powered);
   for(const key of ['zone','fieldEdges','sectionField','sectionB'])show(key,s.inserted);
-  show('electronIn',s.powered);show('liftCue',!s.inserted);
+  show('electronIn',s.powered);show('liftCue',!s.inserted&&(lab.free&&!replay||cue==='beamPlace'));
   textAt('sectionLabel',s.powered?'⊗ 电子入射':'');
   const field=s.field;
   textAt('zoneName',field?'B '+fieldName(field):'无外磁场');
@@ -2027,8 +2027,12 @@ function apparatus(s){
   textAt('beamField',field?fieldName(field)+' '+Math.abs(field).toFixed(2)+' mT':'磁铁已移开');
   textAt('beamSpeed',s.powered?(s.trace.speed/1e6).toFixed(2)+' ×10⁶ m/s':'—');
   textAt('beamVoltage',s.powered?'2 000 V':'—');
-  textAt('magnetHint',!s.inserted?'上拖磁铁或点“移入磁铁”，让管身处在两极之间。':
-    (field>0?'后 N 近 S，磁场指向观察者。':'后 S 近 N，磁场背向观察者。')+'横拖换极，下拖移开。');
+  const orientation=field>0?'后 N 近 S，磁场指向观察者。':'后 S 近 N，磁场背向观察者。';
+  const explore=lab.free&&!replay;
+  const tip=!s.inserted?(explore||cue==='beamPlace'?'上拖磁铁或点“移入磁铁”。':''):
+    orientation+(explore?'横拖换极，下拖移开。':cue==='beamFlip'?'横拖换极。':cue==='beamPlace'?'下拖移开。':'');
+  textAt('magnetHint',tip);
+  visible('magnetHint',!!tip);
   attr('tubeScene','data-field',field);attr('tubeScene','data-powered',s.powered);
   attr('tubeScene','aria-label','正视束管，'+fieldName(field)+'，'+(!s.powered?'电子枪关闭':moving(s)?'正在慢放':bend(field)+'，偏移 '+signed(s.trace.offset)+' cm'));
   attr('beamFace','data-parked',!s.inserted);
@@ -2055,8 +2059,16 @@ function wake(){
   }
   motion=requestAnimationFrame(tick);
 }
+function available(key){
+  if(replay||reviewing())return false;
+  if(lab.free)return true;
+  return guide(lab.state)[0]===({power:'gunPower',place:'beamPlace',flip:'beamFlip'})[key];
+}
+function gripAction(s){
+  return s.inserted&&(lab.free||available('flip'))?'flip':'place';
+}
 function operate(key,value){
-  if(pointer||replay)return false;
+  if(pointer||!available(key))return false;
   const s=lab.state;
   if(key==='repeat'){
     if(!s.trace||moving(s))return false;
@@ -2079,7 +2091,7 @@ function interrupt(){cancelGrip();lastFrame=null;}
 function grip(){
   const el=$('magnetGrip');
   el.addEventListener('pointerdown',e=>{
-    if(replay||locked()||pointer||!e.isPrimary||e.button!==0)return;
+    if(el.disabled||replay||locked()||pointer||!e.isPrimary||e.button!==0)return;
     el.setPointerCapture(e.pointerId);
     pointer={id:e.pointerId,el,x:e.clientX,y:e.clientY,revision:lab.state.revision};
     attr('magnetGrip','data-drag',true);
@@ -2088,7 +2100,7 @@ function grip(){
     if(e.pointerId!==pointer?.id)return;
     const dx=e.clientX-pointer.x,dy=e.clientY-pointer.y;
     const up=!lab.state.inserted;
-    const x=up?0:clamp(dx,-2,2),y=up?clamp(dy,-10,0):clamp(dy,0,15);
+    const x=up||!available('flip')?0:clamp(dx,-2,2),y=up?clamp(dy,-10,0):available('place')?clamp(dy,0,15):0;
     $('beamMagnet').style.translate=x+'px '+y+'px';
   });
   for(const type of ['pointercancel','lostpointercapture'])el.addEventListener(type,e=>{
@@ -2100,11 +2112,11 @@ function grip(){
     cancelGrip();
     if(locked()||replay||lab.state.revision!==revision)return;
     const placed=lab.state.inserted;
-    if(Math.hypot(dx,dy)<=9)return operate(placed?'flip':'place');
+    if(Math.hypot(dx,dy)<=9)return operate(gripAction(lab.state));
     if(dx>Math.abs(dy)){if(placed&&dx>=24)operate('flip');}
     else if(placed?dy>=24:dy<=-24)operate('place');
   });
-  action('magnetGrip',e=>{if(e.detail===0)operate(lab.state.inserted?'flip':'place');});
+  action('magnetGrip',e=>{if(e.detail===0)operate(gripAction(lab.state));});
 }
 function candidate(){
   return !pointer&&!replay&&M.reading(lab.state,lab.records,source());
@@ -2176,26 +2188,30 @@ function guide(s){
 }
 function render(){
   const s=replay||lab.state;
-  apparatus(s);draw(s);
   const [cue,hint]=guide(s);
+  apparatus(s,cue);draw(s);
   textAt('beamTitle',replay?'回看 · 记录 '+s.id:'真空电子束管');
   textAt('beamHint',hint);
   textAt('gunPower',s.powered?'关闭电子枪':'开启电子枪');
   attr('gunPower','aria-pressed',s.powered);
-  attr('magnetGrip','aria-label',s.inserted?'横拖换极，下拖移开磁铁':'点按或上拖移入磁铁');
+  const explore=lab.free&&!replay;
+  const ready=!!s.trace&&!moving(s);
   textAt('beamPlace',s.inserted?'移开磁铁':'移入磁铁');
-  for(const id of ['gunPower','beamPlace','beamFlip','magnetGrip','beamRepeat']){
-    $(id).disabled=!!replay;
+  for(const id of ['gunPower','beamPlace','beamFlip','beamRepeat']){
+    const active=explore||cue===id;
+    visible(id,active);
+    $(id).disabled=!active||(id==='beamFlip'&&!s.inserted)||(id==='beamRepeat'&&!ready);
     attr(id,'data-cue',cue===id);
   }
-  $('beamFlip').disabled=!!replay||!s.inserted;
-  $('beamRepeat').disabled=!!replay||!s.trace||moving(s);
-  visible('beamStrength',lab.free&&!replay);$('beamStrength').disabled=!s.inserted;
+  const grip=explore||cue==='beamPlace'||cue==='beamFlip';
+  visible('magnetGrip',grip);$('magnetGrip').disabled=!grip;
+  attr('magnetGrip','aria-label',!s.inserted?'点按或上拖移入磁铁':explore?'横拖换极，下拖移开磁铁':
+    cue==='beamPlace'?'点按或下拖移开磁铁':'点按或横拖换极');
+  visible('beamStrength',explore);$('beamStrength').disabled=!explore||!s.inserted;
   $('beamStrength').value=String(s.level);
   visible('beamReturn',!!replay);
-  for(const id of ['gunPower','beamRepeat'])visible(id,!replay);
-  visible('beamLocator',true);
-  $('beamProbe').disabled=!!replay||!s.trace||moving(s);
+  visible('beamLocator',explore||ready&&!replay&&!reviewing());
+  $('beamProbe').disabled=!!replay||!ready||reviewing();
   if(!s.trace)textAt('probeX','—');
   $('beamProbe').value=String(s.probe);
   attr('beamFace','data-replay',!!replay);

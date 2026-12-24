@@ -1235,6 +1235,16 @@ body #app #stage #playfield{position:relative;inset:auto}
 }
 #labBench .asp-hot:focus-visible{outline:2px solid #f3c279;outline-offset:-3px}
 #labBench #aspLampGrip{cursor:ns-resize}
+#labBench #aspPrompt{font-size:14px;font-weight:650;color:#ffdc99;line-height:1.45;margin:0;padding:4px 6px}
+:root[data-theme=light] #labBench #aspPrompt{color:#734800}
+#app #stage #labBench .asp-hot{display:grid;place-content:center;min-width:0;padding:0;line-height:1;border-radius:50%}
+#app #stage #labBench .asp-hot[hidden]{display:none!important}
+#app #stage #labBench .asp-hot.asp-current{font-size:19px;color:white;outline:2px solid #ffe0a4;outline-offset:-6px;background:#11232d52!important}
+#aspTubeBench:has(#aspEmitter:not([hidden])) #aspTubeSwitch:not([hidden]),
+#aspTubeBench:has(#aspTubeSwitch:not([hidden])) #aspEmitter:not([hidden]){width:min(44px,7.4vw)}
+#app #stage #dataDock #recordChart{aspect-ratio:auto}
+#app #stage #recordChart svg{display:block;width:100%;background:#0d2631;border-radius:9px;margin:0 0 8px}
+#app #stage #recordChart text{fill:#eff8ff;font-size:14px;font-variant-numeric:tabular-nums}
 #labBench .asp-part{position:absolute;transform:translate(-50%,-50%);pointer-events:none;white-space:nowrap;font-size:15px;font-weight:700}
 #labBench .asp-k{left:12.7%;top:35%}
 #labBench .asp-a{left:21.45%;top:35%}
@@ -1348,6 +1358,7 @@ body #app #stage #playfield{position:relative;inset:auto}
     </div>
   </div>
 </div>
+<p id="aspPrompt" role="status"></p>
 <p id="benchFeedback" role="status" hidden></p>
 
 </div>
@@ -1390,9 +1401,9 @@ body #app #stage #playfield{position:relative;inset:auto}
     <section class="dock drawer data collapsed" id="dataDock" aria-label="数据面板">
   <div class="dock-header"><span>数据面板 <b id="dataNotice" class="data-notice"></b></span><button id="dataToggleBtn" type="button" aria-controls="dataDock" aria-expanded="false">展开</button></div>
   <div class="dock-body"><button class="sheet-close" id="dataSheetCloseBtn" type="button" aria-label="收起数据面板" title="收起">⌄</button><div class="data-content">
+      <div id="recordChart" hidden></div>
       <p id="resultNote" hidden></p>
       <p id="emptyRecords" class="empty">等待有效的实验记录。</p>
-      <div id="recordChart" hidden></div>
       <table id="recordsTable" hidden><thead><tr></tr></thead><tbody id="recordBody"></tbody></table>
     </div></div></section>
 
@@ -1578,21 +1589,32 @@ function label(c,text,x,y,color=colors.ink,size=16,align='left'){
   c.fillText(text,x,y);
 }
 const lab={
-  auto:false,pause:false,free:false,freeFresh:false,unread:new Set(),nextId:1,token:0,result:null,done:false,
-  state:null,records:[],manual:null
+  auto:false,pause:false,free:false,unread:new Set(),nextId:1,token:0,result:null,done:false,
+  state:null,records:[],manual:null,freeFresh:false
 };
 let specification;
 function note(message='',warning=false){
   $('benchFeedback').textContent=message;
   visible('benchFeedback',Boolean(message));
   $('hintPop').textContent=message||$('taskHint').textContent;
-  if(warning){$('hintLamp').classList.add('flash');globalThis.labSoundBus?.play?.(lab.free?'ui':'error');}
+  if(warning){
+    $('hintLamp').classList.add('flash');
+    globalThis.labSoundBus?.play?.(lab.free?'tap':'warn');
+  }
   return !warning;
 }
+const reviewing=()=>Boolean(lab.demoSnapshot&&!lab.auto);
+const locked=()=>lab.auto||reviewing();
 function action(id,fn,event='click'){
-  $(id).addEventListener(event,e=>{if(!lab.auto)fn(e);});
+  $(id).addEventListener(event,e=>{if(!locked()&&!drag)fn(e);});
 }
-function dataPanel(open){
+function dataPanel(open,fromToggle=false){
+  // Supersede any in-flight desktop drawer action when restoring a snapshot.
+  if(!fromToggle&&$('dataDock').dataset.codexDesktopPanel==='1'&&
+     open===$('dataDock').classList.contains('collapsed')){
+    $('dataToggleBtn').click();
+    return;
+  }
   const panel=$('dataDock');
   panel.classList.toggle('collapsed',!open);
   if(open){lab.unread.clear();renderRecords();}
@@ -1621,17 +1643,15 @@ function renderRecords(){
     remove.type = 'button';
     remove.className = 'remove-reading';
     remove.textContent = '删除';
-    remove.setAttribute('aria-label', '删除第 ' + (index + 1) + ' 条记录');
-    const locked=lab.auto||lab.free&&lab.manual.records.some(saved=>saved.id===record.id);
-    remove.disabled=locked;
+    remove.setAttribute('aria-label', '删除记录 ' + record.id);
+    remove.disabled = locked();
     remove.onclick = () => {
-      if(locked)return;
-      lab.records = lab.records.filter(saved => saved.id !== record.id);
+      if (locked()||drag) return;
+      discard(record);
       lab.unread.delete(record.id);
-      invalidateResult();
-      note();renderRecords();sync();
+      invalidateResult();note();renderRecords();sync();
     };
-    removeCell.append(remove);
+        removeCell.append(remove);
   });
   visible('recordsTable',lab.records.length>0);visible('emptyRecords',!lab.records.length);
   for(const id of ['dataNotice','mobileNotice']){
@@ -1640,15 +1660,15 @@ function renderRecords(){
   }
   $('resultNote').textContent=lab.result?.text||'';
   visible('resultNote',Boolean(lab.result));
-  visible('recordChart', Boolean(specification.chart && lab.result));
+  specification.renderHistory();
 }
 function storeRecord(record){
   if(!record)return false;
   invalidateResult();
   const id = lab.nextId++;
-  lab.records.push(Object.freeze({...record, id}));
+  lab.records.push(Object.freeze({...record,id,mode:lab.free?'free':lab.auto?'demo':'guided'}));
   if($('dataDock').classList.contains('collapsed'))lab.unread.add(id);
-  note();renderRecords();sync();globalThis.labSoundBus?.play?.('success');return true;
+  note();renderRecords();sync();globalThis.labSoundBus?.play?.('record');return true;
 }
 function analysis(){
   const result=specification.analyze();
@@ -1656,81 +1676,91 @@ function analysis(){
   lab.result=typeof result==='string'?{text:result}:result;
   lab.done=!lab.free;
   renderRecords();sync();dataPanel(true);
-  if(lab.done){
+  if(lab.done&&!lab.auto){
     $('doneMask').style.display='flex';
-    globalThis.labSoundBus?.play?.('complete');
+    globalThis.labSoundBus?.play?.('finish');
   }
   return true;
 }
 function sync(){
-  $('controlDock').hidden=!lab.free&&lab.done;
   if(!specification)return;
   const step=specification.progress(), steps=specification.steps, n=steps.length;
   $('taskCard').classList.toggle('free-mode',lab.free);
   $('taskCard').dataset.mode=lab.free?'free':'challenge';
   $('taskStep').textContent=lab.free?'自由实验':'关卡 '+(step+1)+' / '+n;
   $('taskText').textContent=lab.free?specification.freeTitle:steps[step][0];
-  $('taskHint').textContent=lab.free?specification.freeHint:steps[step][1];
+  $('taskHint').textContent=lab.free?specification.freeHint:instruction()[1];
   if($('benchFeedback').hidden)$('hintPop').textContent=$('taskHint').textContent;
   $('modeTag').textContent=lab.auto?(lab.pause?'演示模式 · 已暂停':'演示模式 · 自动运行'):
-    lab.free?'自由模式 · 自主探索':lab.done?'闯关模式 · 已通关':'闯关模式 · 关卡 '+(step+1)+'/'+n;
+    reviewing()?'演示模式 · 回看':lab.free?'自由模式 · 自主探索':lab.done?'闯关模式 · 已通关':'闯关模式 · 关卡 '+(step+1)+'/'+n;
   $('statusTag').textContent='状态：'+(lab.auto&&lab.pause?'演示已暂停':lab.free&&lab.freeFresh?'自由探索':lab.done?'已完成':specification.status());
-  $('autoDemoBtn').textContent=lab.auto?'退出演示':'演示模式';
+  $('autoDemoBtn').textContent=lab.auto?'退出演示':reviewing()?'返回手测':'演示模式';
   $('autoDemoBtn').disabled=lab.free;
-  $('freeBtn').disabled=lab.auto;
+  $('freeBtn').disabled=locked();$('resetBtn').disabled=reviewing();
   $('freeBtn').textContent=lab.free?'退出自由模式':'自由模式';
   $('resetBtn').textContent=lab.auto?(lab.pause?'继续演示':'暂停演示'):lab.free?'重置操作':'重置关卡';
+  const challengeDone=lab.free?lab.manual?.done:lab.done;
   for(const [i,dot] of Array.from($('dots').children).entries()){
-    dot.classList.toggle('done',i<step||lab.done);
-    dot.classList.toggle('active',i===step&&!lab.done);
+    dot.classList.toggle('done',i<step||challengeDone);
+    dot.classList.toggle('active',i===step&&!challengeDone);
   }
-  $('labBench').inert=lab.auto;
-  $('recordBtn').disabled=lab.auto;$('analysisBtn').disabled=lab.auto;
+  $('labBench').inert=locked();
+  $('recordBtn').disabled=locked();$('analysisBtn').disabled=locked();
   visible('recordBtn',specification.showRecord());
   const fields = $('lessonInputs');
-  if (fields) fields.inert = lab.auto;
+  if (fields) fields.inert = locked();
   if (lab.auto) for (const button of $('recordBody').querySelectorAll('button')) button.disabled = true;
+  $('analysisBtn').textContent=lab.free?'分析自由记录':'比较两组观察';
   visible('analysisBtn',specification.showAnalysis());
   specification.render();
+  syncCursor();
 }
 function snapshot(){
-  return structuredClone({state:lab.state,records:lab.records,free:lab.free,unread:lab.unread,nextId:lab.nextId,result:lab.result,done:lab.done,panelOpen:!$('dataDock').classList.contains('collapsed')});
+  const state=structuredClone(lab.state);
+  return structuredClone({state,step:specification.progress(),records:lab.records,free:lab.free,
+    freeFresh:lab.freeFresh,unread:lab.unread,nextId:lab.nextId,result:lab.result,done:lab.done,
+    panelOpen:!$('dataDock').classList.contains('collapsed')});
 }
 function restore(saved){
-  const {panelOpen,...state}=saved;
-  Object.assign(lab,state);note();renderRecords();dataPanel(panelOpen);sync();specification.resume?.();
+  const {panelOpen,...scene}=structuredClone(saved);
+  specification.reset?.();
+  Object.assign(lab,scene);
+  note();renderRecords();dataPanel(panelOpen);sync();specification.resume?.();
 }
 function reset(){
-  lab.token++;lab.auto=false;lab.pause=false;lab.freeFresh=false;lab.state=specification.create();
-  globalThis.labSoundBus?.hush?.();
+  cancelDrag();lab.token++;lab.auto=false;lab.pause=false;lab.freeFresh=false;lab.state=specification.create();
   lab.records=[];lab.unread=new Set();lab.nextId=1;lab.result=null;lab.done=false;
   $('doneMask').style.display='none';
   $('autoCursor').hidden=true;$('autoCursor').classList.remove('press');
   specification.reset?.();note();renderRecords();dataPanel(false);sync();
 }
-function resetExploration(){
-  const entry=structuredClone(lab.manual);
-  reset();
-  restore({...entry,free:true,freeFresh:true,done:false});
-}
 function toggleFree(){
-  if(lab.auto)return;
+  if(locked())return;
+  cancelDrag();
   if(!lab.free){
     lab.manual=snapshot();
-    lab.free=true;lab.freeFresh=true;lab.done=false;
-    $('doneMask').style.display='none';
-    note();renderRecords();sync();
-    return;
+    lab.free=true;
+    resetFree();
+  }else{
+    const manual=lab.manual;
+    lab.free=false;lab.manual=null;
+    reset();
+    restore(manual);
   }
-  const entry=structuredClone(lab.manual);
-  const observations=lab.records.filter(row=>row.exploratory&&row.id>=entry.nextId);
-  const unread=new Set([...entry.unread,...observations.filter(row=>lab.unread.has(row.id)).map(row=>row.id)]);
-  const nextId=Math.max(entry.nextId,lab.nextId);
-  lab.manual=null;
-  reset();
-  restore({...entry,records:[...entry.records,...observations],unread,nextId});
 }
-const AUTO_DEMO_TIMING={aim:400,press:220,drag:820,reading:1500,record:780,transition:780,analysis:1100};
+function resetFree(){
+  reset();
+  lab.freeFresh=true;
+  sync();
+}
+function returnToManual(){
+  const manual=lab.demoSnapshot;
+  lab.demoSnapshot=null;
+  globalThis.labSoundBus?.hush?.();
+  reset();
+  restore(manual);
+}
+const AUTO_DEMO_TIMING={aim:270,press:150,reading:820,record:640,transition:420,analysis:950};
 async function sleep(ms,token){
   let elapsed=0;
   while(elapsed<ms){
@@ -1739,7 +1769,28 @@ async function sleep(ms,token){
     if(!lab.pause&&!document.hidden)elapsed+=30;
   }
 }
+let cursorAnchor=null;
+function syncCursor(){
+  const cursor=$('autoCursor');
+  if(!lab.auto){cursorAnchor=null;return;}
+  if(lab.pause){
+    if(cursorAnchor&&!cursor.hidden){
+      cursorAnchor.paused=true;
+      cursor.hidden=true;
+    }
+  }else if(cursorAnchor?.paused){
+    cursorAnchor.el.scrollIntoView({block:'center',behavior:'instant'});
+    cursorAt(cursorAnchor.el,cursorAnchor.fraction);
+  }
+}
+function followCursor(){
+  if(lab.auto&&!lab.pause&&cursorAnchor&&!$('autoCursor').hidden)
+    cursorAt(cursorAnchor.el,cursorAnchor.fraction);
+}
+document.addEventListener('scroll',followCursor,true);
+globalThis.addEventListener?.('resize',followCursor);
 function cursorAt(el,fraction=.5){
+  cursorAnchor={el,fraction};
   const target=el.getBoundingClientRect(),cursor=$('autoCursor');
   cursor.hidden=false;cursor.style.left=target.left+target.width*fraction+'px';
   cursor.style.top=target.top+target.height/2+'px';
@@ -1747,48 +1798,28 @@ function cursorAt(el,fraction=.5){
 function demonstrator(token){
   return {
     async press(id,fn){
-      const el=$(id);el.scrollIntoView({block:'nearest'});
+      const el=$(id);
+      if(el.hidden)throw new Error('DEMO_TARGET_HIDDEN '+id);
+      el.scrollIntoView({block:'center',behavior:'instant'});
       cursorAt(el);await sleep(AUTO_DEMO_TIMING.aim,token);
       $('autoCursor').classList.add('press');await sleep(AUTO_DEMO_TIMING.press,token);
       const ok=fn();$('autoCursor').classList.remove('press');$('autoCursor').hidden=true;
       if(ok===false)throw new Error('DEMO_OPERATION_REJECTED '+id);
     },
-    async move(id,start,end,setter){
-      const el=$(id),min=Number(el.min),max=Number(el.max);
-      const point=value=>cursorAt(el,(value-min)/(max-min));
-      el.scrollIntoView({block:'nearest'});
-      point(start);await sleep(AUTO_DEMO_TIMING.aim,token);
-      const cursor=$('autoCursor');
-      cursor.classList.add('press');await sleep(AUTO_DEMO_TIMING.press,token);
-      for(let i=1;i<=12;i++){
-        const value=start+(end-start)*i/12;
-        setter(value);point(value);
-        await sleep(AUTO_DEMO_TIMING.drag/12,token);
-      }
-      cursor.classList.remove('press');cursor.hidden=true;
-    },
-    async slide(id,start,end,setter){
+    async observe(id){
       const el=$(id);
-      el.scrollIntoView({block:'nearest'});
-      cursorAt(el);await sleep(AUTO_DEMO_TIMING.aim,token);
-      const cursor=$('autoCursor');
-      cursor.classList.add('press');await sleep(AUTO_DEMO_TIMING.press,token);
-      for(let i=1;i<=14;i++){
-        if(setter(start+(end-start)*i/14)===false)throw new Error('DEMO_SLIDE_REJECTED');
-        cursorAt(el);await sleep(AUTO_DEMO_TIMING.drag/14,token);
+      el.scrollIntoView({block:'center',behavior:'instant'});
+      cursorAt(el);await sleep(AUTO_DEMO_TIMING.reading,token);
+      $('autoCursor').hidden=true;
+    },
+    async until(done){
+      for(let n=0;n<500;n++){
+        await sleep(30,token);
+        if(done())return;
       }
-      cursor.classList.remove('press');cursor.hidden=true;
+      throw new Error('BEAM_EVENT_TIMEOUT');
     },
     async wait(ms){await sleep(ms,token);},
-    async fill(id, value) {
-      const el = $(id);
-      el.scrollIntoView({block:'nearest'});
-      cursorAt(el);
-      await sleep(AUTO_DEMO_TIMING.aim, token);
-      el.value = value;
-      await sleep(AUTO_DEMO_TIMING.press, token);
-      $('autoCursor').hidden = true;
-    },
     async record(){
       const counts=lab.records.length;
       await this.press('recordBtn',specification.record);
@@ -1799,8 +1830,10 @@ function demonstrator(token){
   };
 }
 async function autoDemo(){
-  if(lab.auto){reset();return;}
   if(lab.free)return;
+  if(locked())return returnToManual();
+  cancelDrag();
+  lab.demoSnapshot=snapshot();
   reset();lab.auto=true;sync();
   const token=lab.token;
   try{
@@ -1808,11 +1841,14 @@ async function autoDemo(){
     if(!lab.done)throw new Error('DEMO_COMPLETION_MISSING');
   }catch(error){
     if(error.message!=='DEMO_CANCELLED'&&token===lab.token){
-      console.error(error);reset();note('演示已停止并回到关卡 1。',true);
+      console.error(error);returnToManual();
+      note('演示已停止，已恢复手测。',true);
     }
   }finally{
-    if(token===lab.token){lab.auto=false;lab.pause=false;renderRecords();
-      $('autoCursor').hidden=true;$('autoCursor').classList.remove('press');sync();}
+    if(token===lab.token){
+      lab.auto=false;lab.pause=false;renderRecords();
+      $('autoCursor').hidden=true;$('autoCursor').classList.remove('press');sync();
+    }
   }
 }
 function launch(spec){
@@ -1820,13 +1856,13 @@ function launch(spec){
   for(const _ of spec.steps){const dot=document.createElement('span');dot.className='dot';$('dots').append(dot);}
   action('recordBtn',spec.record);action('analysisBtn',analysis);
   $('freeBtn').onclick=toggleFree;$('autoDemoBtn').onclick=autoDemo;
-  $('resetBtn').onclick=()=>{if(lab.auto){lab.pause=!lab.pause;if(lab.pause)globalThis.labSoundBus?.hush?.();sync();}else if(lab.free)resetExploration();else reset();};
+  $('resetBtn').onclick=()=>{if(reviewing())return;if(lab.auto){lab.pause=!lab.pause;if(lab.pause)globalThis.labSoundBus?.hush?.();sync();}else if(lab.free)resetFree();else reset();};
   $('okBtn').onclick=()=>{$('doneMask').style.display='none';};
-  for(const id of ['dataTab','dataToggleBtn'])$(id).onclick=()=>dataPanel($('dataDock').classList.contains('collapsed'));
+  for(const id of ['dataTab','dataToggleBtn'])$(id).onclick=()=>dataPanel($('dataDock').classList.contains('collapsed'),true);
   $('dataSheetCloseBtn').onclick=()=>dataPanel(false);
-  document.addEventListener('visibilitychange',()=>{if(document.hidden&&lab.auto){lab.pause=true;sync();}});
+  document.addEventListener('visibilitychange',()=>{if(document.hidden)cancelDrag();if(document.hidden&&lab.auto){lab.pause=true;sync();}});
   globalThis.labSnapshot=()=>structuredClone({
-    state:lab.state, records:lab.records, free:lab.free, auto:lab.auto, pause:lab.pause,
+    state:lab.state, records:lab.records, free:lab.free, auto:lab.auto, pause:lab.pause, review:reviewing(),
     step:spec.progress(), unread:lab.unread.size, dataOpen:!$('dataDock').classList.contains('collapsed'),
     result:lab.result, done:lab.done
   });
@@ -1838,7 +1874,7 @@ function launch(spec){
     headings.append(heading);
   }
   spec.bind();reset();
-  const observer=new ResizeObserver(()=>{spec.render();if(lab.result)spec.chart?.(lab.result);});
+  const observer=new ResizeObserver(()=>{spec.render();spec.chart?.();});
   observer.observe($('labBench'));observer.observe($('dataDock'));
   observer.observe($('recordChart'));
 }
@@ -2024,8 +2060,9 @@ function opticalBoard(window){
   path(c,[[sx,sy+43],lampFoot],p.metal,7);
   const sourceOutput=[sx-27,sy+39],sourceBase=[42,230];
   cloth(c,sourceBase,[30,211],[39,183],sourceOutput,p.cream);
-  stud(c,...sourceOutput,p);stud(c,...sourceBase,p);
+  stud(c,...sourceBase,p);
   sourceLamp(c,sx,sy,s,p);
+  stud(c,...sourceOutput,p);
   const post=(x,top)=>{
     fill(c,x-5,top,10,213-top,4,p.metal,p.line);
     fill(c,x-16,207,32,8,3,p.panel,p.line);
@@ -2098,20 +2135,101 @@ const steps=[
 ];
 let motion=0,drag=null;
 const key=row=>row.scene==='crt'?row.field:row.source;
-const guided=()=>lab.records.filter(row=>!row.exploratory);
-function progress(){
-  const data=guided();
-  const missing=groups.findIndex(group=>group.some(condition=>!data.some(row=>key(row)===condition)));
-  return missing<0?groups.length:missing;
-}
+const mode=()=>lab.free?'free':lab.auto||reviewing()?'demo':'guided';
 const sign=mm=>(mm>0?'+':mm<0?'−':'')+Math.abs(mm).toFixed(1)+' mm';
+function valid(row){
+  if(row.mode!==mode()||!row.on||!(Number.isSafeInteger(row.trialId)&&row.trialId>0))return false;
+  if(row.scene==='crt')return M.fields.includes(row.field)&&Number.isFinite(row.mm)&&row.unit==='mm'
+    &&Math.abs(row.mm-1000*M.trajectory(row.field,M.beam.L+M.beam.D))<1e-8;
+  if(row.scene!=='spectrum'||!row.slit||!row.aligned||!groups[3].includes(row.source)||!Array.isArray(row.lines))return false;
+  const expected=M.spectralWindow({on:true,slit:true,offset:0,source:row.source});
+  return row.kind===expected.kind&&row.unit===expected.unit&&row.min===expected.min&&row.max===expected.max
+    &&row.lines.length===expected.lines.length&&expected.lines.every((line,i)=>line.wavelength===row.lines[i]?.wavelength
+      &&line.label===row.lines[i].label&&line.from===row.lines[i].from&&line.angle===row.lines[i].angle);
+}
+function readings(){
+  const byKey=new Map(),seen=new Set();
+  for(const row of lab.records){
+    if(!valid(row))continue;
+    const trial=row.scene+'-'+row.trialId;
+    if(seen.has(trial))continue;
+    seen.add(trial);
+    byKey.set(key(row),row);
+  }
+  return byKey;
+}
+function needed(){
+  const data=readings();
+  return groups.flat().find(id=>!data.has(id));
+}
+function progress(){
+  if(lab.free)return lab.manual.step;
+  const target=needed();
+  return target?groups.findIndex(group=>group.includes(target)):groups.length;
+}
+function discard(row){
+  lab.records=lab.records.filter(r=>r.id!==row.id);
+  const {crt,spectrum}=lab.state;
+  if(row.scene==='crt'&&crt.event?.trialId===row.trialId){crt.event=null;crt.elapsed=0;}
+  if(row.scene==='spectrum'&&spectrum.capture?.trialId===row.trialId)spectrum.capture=null;
+}
+function candidate(){
+  if(drag||reviewing())return null;
+  const {scene,crt,spectrum}=lab.state;
+  const data=scene==='crt'?M.crtReading(crt):M.spectrumReading(spectrum);
+  if(!data||(!lab.free&&key(data)!==needed()))return null;
+  const row={...data,mode:mode(),exploratory:lab.free};
+  if(!valid(row)||lab.records.some(r=>r.scene===scene&&r.trialId===row.trialId&&r.mode===row.mode))return null;
+  return row;
+}
+function save(){
+  const row=candidate();
+  if(!row)return note('请完成当前观察再保存。',true);
+  return storeRecord(row);
+}
+function instruction(){
+  if(reviewing())return ['','演示已完成，可在数据面板回看，点“返回手测”继续。'];
+  if(lab.free)return ['',specification.freeHint];
+  const {scene,crt:t,spectrum:p}=lab.state,target=needed();
+  if(!target)return lab.done?['','对照完成，可在数据面板回看。']:['analysisBtn','比较五个屏点和两组光谱。'];
+  if(M.flying(t))return ['','电子束飞行中，观察右侧荧光屏。'];
+  if(candidate())return ['recordBtn',scene==='crt'?'屏点已稳定，保存本次观察。':'已读谱，保存本次观察。'];
+  if(M.fields.includes(target)){
+    if(scene!=='crt')return ['aspTubeTab','回到阴极射线管，补测'+fieldNames[target]+'。'];
+    if(!t.on)return ['aspTubeSwitch','点管下方的 ⏻，开启射线管。'];
+    if(t.field!==target)return [fieldButtons[target],'切换到'+fieldNames[target]+'。'];
+    return ['aspEmitter','点管下方的 ▶ 发束，观察荧光屏。'];
+  }
+  if(scene!=='spectrum')return ['aspSpecTab','切换到光栅分光仪。'];
+  if(p.source!==target)return [target==='white'?'aspWhite':'aspHydrogen','换上'+sourceNames[target]+'，重新对准。'];
+  if(!p.on)return ['aspSpecPower','开启光源。'];
+  if(!p.slit)return ['aspSlitDoor','点 ▥ 打开窄缝。'];
+  if(p.offset!==0||drag)return ['aspAlign','上下拖动灯座，使光源中心对准窄缝。'];
+  return ['aspPhysicalCapture','点右侧 ◎ 或下方谱窗读谱。'];
+}
+function allowed(id){
+  if(reviewing())return false;
+  const {scene,crt:t}=lab.state;
+  if(!lab.free)return instruction()[0]===id;
+  if(id==='aspTubeTab'||id==='aspSpecTab')return true;
+  if(id==='aspEmitter')return scene==='crt'&&t.on&&!M.flying(t);
+  if(id==='aspTubeSwitch'||Object.values(fieldButtons).includes(id))return scene==='crt';
+  return scene==='spectrum';
+}
+function canDrag(){
+  return !locked()&&lab.state.scene==='spectrum'&&(lab.free||allowed('aspAlign')||allowed('aspPhysicalCapture')
+    ||allowed('recordBtn'));
+}
 function clearMotion(){cancelAnimationFrame(motion);motion=0;}
-function releaseDrag(){
+function cancelDrag(){
+  if(!drag)return;
   const handle=$('aspLampGrip'),active=drag;
   drag=null;
-  if(active&&handle.hasPointerCapture(active.id))handle.releasePointerCapture(active.id);
+  Object.assign(lab.state.spectrum,active.start);
+  if(handle.hasPointerCapture(active.id))handle.releasePointerCapture(active.id);
+  sync();
 }
-function resetSpec(){clearMotion();releaseDrag();}
+function resetSpec(){clearMotion();cancelDrag();}
 function wake(){
   const state=lab.state;
   if(motion||state.scene!=='crt'||!M.flying(state.crt))return;
@@ -2163,47 +2281,29 @@ function slit(){
   return true;
 }
 function source(value){
-  if(M.source(lab.state.spectrum,value)){note('已换灯。沿垂直导轨拖灯座，对准窄缝。');sync();}
+  if(M.source(lab.state.spectrum,value)){note();sync();}
   return true;
 }
 function align(value){
   const p=lab.state.spectrum;
   if(M.align(p,value)){
-    if(p.offset===0)note();
-    render();
+    if(!drag)note();
+    sync();
   }
   return true;
 }
 function capture(){
   const p=lab.state.spectrum;
+  if(drag)return false;
   if(!M.spectralWindow(p))return note('请开启光源和窄缝，再把发光中心对准缝。',true);
   if(!M.capture(p))return note('当前光谱已经读取。换源重新对准，就可以读另一组。',true);
   lab.freeFresh=false;
-  note('已读取这一组光谱，可在任务卡保存。');sync();
+  note();sync();
   return true;
 }
-function saved(row){
-  return lab.records.some(item=>item.scene===row.scene&&item.trialId===row.trialId&&(lab.free
-    ?item.exploratory&&item.id>=lab.manual.nextId:!item.exploratory));
-}
-function save(){
-  const s=lab.state;
-  if(lab.freeFresh)return note('先重新发束或读取另一组光谱。',true);
-  if(drag)return note('先停稳灯座，再读取当前光谱。',true);
-  const row=s.scene==='crt'?M.crtReading(s.crt):M.spectrumReading(s.spectrum);
-  if(!row)return note(s.scene==='crt'?'开启射线管并发束，等荧光屏上出现实际屏点。':
-    '开启光源和窄缝。对准以后在实际谱窗读取，再保存。',true);
-  if(saved(row))return note('该试次已经保存。请重新观察下一种条件。',true);
-  if(!lab.free&&!groups[progress()]?.includes(key(row)))
-    return note('本次条件与关卡不同。请按任务卡更换条件，重新发束或读取。',true);
-  if(!lab.free&&guided().some(item=>key(item)===key(row))){
-    return note('这一方向已有记录。请比较本关卡的另一方向。',true);
-  }
-  return storeRecord({...row,exploratory:lab.free,mode:lab.free?'free':lab.auto?'demo':'guided'});
-}
 function compare(){
-  const all=lab.free?lab.records:guided();
-  const row=id=>all.find(record=>key(record)===id);
+  const data=readings(),row=id=>data.get(id);
+  if(!lab.free&&needed())return null;
   let result='';
   if(groups.slice(0,3).flat().every(id=>row(id))){
     result='无场屏点 '+sign(row('none').mm)+'。上板正、负时分别为 '+sign(row('e+').mm)+'、'+sign(row('e-').mm)
@@ -2217,25 +2317,65 @@ function compare(){
   }
   return result||null;
 }
+function renderHistory(){
+  const chart=$('recordChart');
+  chart.replaceChildren();
+  visible('recordChart',!!lab.result);
+  if(!lab.result)return;
+  const data=readings();
+  const svg=(height,caption,content)=>{
+    const panel=document.createElementNS('http://www.w3.org/2000/svg','svg');
+    panel.setAttribute('viewBox','0 0 304 '+height);
+    panel.setAttribute('role','img');panel.setAttribute('aria-label',caption);
+    panel.innerHTML=content;chart.append(panel);
+  };
+  if(M.fields.every(k=>data.has(k))){
+    const rows=M.fields.map(k=>data.get(k)),x=i=>34+59*i;
+    let plot='<text x="12" y="21">荧光屏偏移 / mm</text><path d="M12 97H292" stroke="#a0bcca"/>';
+    rows.forEach(({id,mm},i)=>{
+      const y=97-mm*12,color=i===0?'#f6db93':i<3?'#85daff':'#8be4ae';
+      plot+='<g data-record-id="'+id+'" text-anchor="middle"><path stroke="'+color+'" stroke-width="2" d="M'+x(i)+' 97V'+y+'"/>'+
+        '<circle cx="'+x(i)+'" cy="'+y+'" fill="'+color+'" r="4"/><text x="'+x(i)+'" y="'+(y+(mm<0?20:-10))+'">'+sign(mm).split(' ')[0]+'</text>'+
+        '<text x="'+x(i)+'" y="184">'+['无场','上板＋','上板−','磁场⊙','磁场⊗'][i]+'</text></g>';
+    });
+    svg(196,'同一零线下的五个屏点，向上为正',plot);
+  }
+  if(data.has('white')&&data.has('hydrogen')){
+    const lamp=data.get('white'),gas=data.get('hydrogen'),x=nm=>16+272*(nm-lamp.min)/(lamp.max-lamp.min);
+    let plot='<defs><linearGradient id="aspBand">';
+    for(let nm=lamp.min;nm<=lamp.max;nm+=5)
+      plot+='<stop offset="'+(nm-lamp.min)/(lamp.max-lamp.min)+'" stop-color="'+colorOf(nm)+'"/>';
+    plot+='</linearGradient></defs><text x="16" y="22">白炽灯</text><text x="288" y="22" text-anchor="end">波长 / nm</text>'+
+      '<rect data-record-id="'+lamp.id+'" x="16" y="31" width="272" height="17" fill="url(#aspBand)"/>'+
+      '<text x="16" y="70">氢放电管</text><g data-record-id="'+gas.id+'"><rect x="16" y="79" width="272" height="22" fill="#000b17"/>';
+    for(const {wavelength:nm} of gas.lines)
+      plot+='<path stroke="'+colorOf(nm)+'" stroke-width="3" d="M'+x(nm)+' 79v22"/>';
+    for(let nm=lamp.min;nm<=lamp.max;nm+=100)
+      plot+='<path stroke="#a0bcca" d="M'+x(nm)+' 103v5"/><text text-anchor="middle" x="'+x(nm)+'" y="125">'+nm+'</text>';
+    svg(138,'同一波长标尺下的白炽灯连续谱和氢原子线谱',plot+'</g>');
+  }
+}
 const beamStatus=s=>!s.on?'射线管关闭':M.flying(s)?'电子束飞行中':s.event?'已到达荧光屏':'电源已开，待发束';
 const lightStatus=p=>!p.on?'光源关闭':!p.slit?'窄缝关闭':p.offset!==0?'灯座未对准':p.capture?'已经读取光谱':'光路对准';
 function status(){const s=lab.state;return s.scene==='crt'?beamStatus(s.crt):lightStatus(s.spectrum);}
 function render(){
   const s=lab.state,scene=s.scene;
-  const pending=groups[progress()]?.filter(value=>!guided().some(r=>key(r)===value))||[];
-  visible('aspTubeTab',lab.free||scene!=='crt'&&progress()<3);
-  visible('aspSpecTab',lab.free||scene!=='spectrum'&&progress()===3);
-  const row=scene==='crt'?M.crtReading(s.crt):M.spectrumReading(s.spectrum);
-  visible('recordBtn',lab.free||row&&!saved(row)&&pending.includes(key(row)));
-  for(const [value,id] of Object.entries(fieldButtons)){
-    visible(id,lab.free||scene==='crt'&&pending.includes(value));
-    $(id).disabled=lab.auto||scene!=='crt';
+  const [cue,hint]=instruction();
+  const ids=['aspTubeTab','aspSpecTab','aspTubeSwitch','aspEmitter',...Object.values(fieldButtons),
+    'aspWhite','aspHydrogen','aspSpecPower','aspAlign','aspSlitDoor','aspPhysicalCapture'];
+  for(const id of ids){
+    const active=allowed(id);
+    visible(id,active);
+    $(id).disabled=!active;
+    $(id).classList.toggle('asp-current',cue===id);
   }
-  for(const id of ['aspWhite','aspHydrogen','aspSpecPower','aspAlign']){
-    const value=id==='aspWhite'?'white':id==='aspHydrogen'?'hydrogen':null;
-    visible(id,lab.free||scene==='spectrum'&&(!value||pending.includes(value)));
-    $(id).disabled=lab.auto||scene!=='spectrum';
-  }
+  const handle=canDrag()||!!drag||lab.auto&&scene==='spectrum'&&cue==='aspAlign';
+  visible('aspLampGrip',handle);
+  $('aspLampGrip').disabled=!handle;
+  $('aspSpectrum').style.cursor=allowed('aspPhysicalCapture')?'pointer':'default';
+  const prompt=$('aspPrompt');
+  visible('aspPrompt',!lab.free&&!reviewing());
+  if(prompt.textContent!==hint)prompt.textContent=hint;
   visible('aspTubeBench',scene==='crt');visible('aspSpectrumBench',scene==='spectrum');
   $('aspTubeTab').setAttribute('aria-pressed',String(scene==='crt'));
   $('aspSpecTab').setAttribute('aria-pressed',String(scene==='spectrum'));
@@ -2265,51 +2405,53 @@ function render(){
   }
 }
 function bind(){
-  action('aspTubeTab',()=>transition('crt'));action('aspSpecTab',()=>transition('spectrum'));
-  action('aspTubeSwitch',powerTube);
-  action('aspEmitter',emit);
-  for(const [value,id] of Object.entries(fieldButtons))action(id,()=>changeField(value));
-  action('aspSpecPower',powerLamp);action('aspSlitDoor',slit);
-  action('aspWhite',()=>source('white'));action('aspHydrogen',()=>source('hydrogen'));
-  action('aspPhysicalCapture',capture);
-  action('aspSpectrum',capture);
-  action('aspAlign',()=>{align(0);sync();});
+  const controls={
+    aspTubeTab:()=>transition('crt'),aspSpecTab:()=>transition('spectrum'),
+    aspTubeSwitch:powerTube,aspEmitter:emit,aspSpecPower:powerLamp,aspSlitDoor:slit,
+    aspWhite:()=>source('white'),aspHydrogen:()=>source('hydrogen'),
+    aspPhysicalCapture:capture,aspAlign:()=>align(0)
+  };
+  for(const [value,id] of Object.entries(fieldButtons))controls[id]=()=>changeField(value);
+  for(const [id,fn] of Object.entries(controls))action(id,()=>allowed(id)&&fn());
+  action('aspSpectrum',()=>allowed('aspPhysicalCapture')&&capture());
   const handle=$('aspLampGrip'),canvas=$('aspOptics');
-  action('aspLampGrip',event=>{if(event.detail===0){align(0);sync();}});
-  handle.addEventListener('keydown',event=>{
-    if(lab.auto||!['ArrowUp','ArrowDown'].includes(event.key))return;
-    event.preventDefault();align(lab.state.spectrum.offset+(event.key==='ArrowUp'?-5:5));sync();
+  action('aspLampGrip',e=>{if(e.detail===0&&canDrag())align(0);});
+  handle.addEventListener('keydown',e=>{
+    if(!canDrag()||drag||!['ArrowUp','ArrowDown'].includes(e.key))return;
+    e.preventDefault();align(lab.state.spectrum.offset+(e.key==='ArrowUp'?-5:5));
   });
-  handle.addEventListener('pointerdown',event=>{
-    if(lab.auto||!event.isPrimary||event.button!==0||drag)return;
-    const box=canvas.getBoundingClientRect();
-    drag={id:event.pointerId,y:event.clientY,offset:lab.state.spectrum.offset,factor:apparatus.H/box.height};
-    handle.setPointerCapture(event.pointerId);
-    event.preventDefault();
+  handle.addEventListener('pointerdown',e=>{
+    if(!canDrag()||!e.isPrimary||e.button!==0||drag)return;
+    const start=structuredClone(lab.state.spectrum);
+    handle.setPointerCapture(e.pointerId);
+    drag={id:e.pointerId,y:e.clientY,start,factor:apparatus.H/canvas.getBoundingClientRect().height};
+    e.preventDefault();sync();
   });
-  function moveLamp(event){
-    const dy=event.clientY-drag.y;
-    if(Math.abs(dy)>2||drag.started){drag.started=true;align(drag.offset+dy*drag.factor);}
+  function move(e){
+    const dy=e.clientY-drag.y;
+    if(Math.abs(dy)>2||drag.started){
+      drag.started=true;
+      align(drag.start.offset+dy*drag.factor);
+    }
   }
-  window.addEventListener('pointermove',event=>{
-    if(drag?.id===event.pointerId)moveLamp(event);
-  },true);
-  function finishDrag(event){
-    if(drag?.id!==event.pointerId)return;
-    if(event.type==='pointerup')moveLamp(event);
-    drag=null;sync();
-  }
-  window.addEventListener('pointerup',finishDrag,true);
-  window.addEventListener('pointercancel',finishDrag,true);
-  handle.addEventListener('lostpointercapture',finishDrag);
+  handle.addEventListener('pointermove',e=>{if(e.pointerId===drag?.id)move(e);});
+  handle.addEventListener('pointerup',e=>{
+    if(e.pointerId!==drag?.id)return;
+    move(e);
+    if(lab.state.spectrum.offset===drag.start.offset)Object.assign(lab.state.spectrum,drag.start);
+    drag=null;note();sync();
+  });
+  for(const name of ['pointercancel','lostpointercapture'])
+    handle.addEventListener(name,e=>{if(e.pointerId===drag?.id)cancelDrag();});
+  window.addEventListener('blur',cancelDrag);
   new MutationObserver(render).observe(document.documentElement,{attributes:true,attributeFilter:['data-theme']});
 }
 
 launch({
-  steps,progress,status,create:M.initial,reset:resetSpec,resume:wake,bind,render,
+  steps,progress,status,create:M.initial,reset:resetSpec,resume:wake,bind,render,renderHistory,
   freeTitle:'自由观察电子束和光谱',
-  freeHint:'在射线管改变场向可重新发束；在分光仪换灯、对准、开窄缝后可重新读取。',
-  analysisHint:'阴极射线或原子光谱至少需要一组完整的实际对照。',
+  freeHint:'在射线管改变场向后重新发束。在分光仪换灯、对准、开窄缝后重新读谱。',
+  analysisHint:'请先保存一组完整的屏点或光谱对照。',
   columns:['器材','条件','模拟观察'],
   row(row){
     if(row.scene==='crt')return ['阴极射线管',fieldNames[row.field],'荧光屏点 '+sign(row.mm)];
@@ -2317,21 +2459,31 @@ launch({
       '亮线 · '+row.lines.map(line=>Math.round(line.wavelength)).join('／')+' nm'];
   },
   record:save,analyze:compare,
-  showRecord:()=>lab.free||progress()<groups.length,
-  showAnalysis:()=>progress()===groups.length||lab.free&&Boolean(compare()),
+  showRecord:()=>!!candidate(),
+  showAnalysis:()=>!lab.result&&!drag&&!!compare(),
   async demo(d){
     await d.press('aspTubeSwitch',powerTube);
     for(const value of M.fields){
       if(value!=='none')await d.press(fieldButtons[value],()=>changeField(value));
-      await d.press('aspEmitter',emit);await d.wait(920);await d.record();
+      await d.press('aspEmitter',emit);
+      await d.until(()=>!M.flying(lab.state.crt));
+      await d.wait(500);await d.record();
     }
-    await d.press('aspTubeSwitch',powerTube);
     await d.press('aspSpecTab',()=>transition('spectrum'));
     await d.press('aspSpecPower',powerLamp);
     await d.press('aspSlitDoor',slit);
     for(const value of ['white','hydrogen']){
       if(value==='hydrogen')await d.press('aspHydrogen',()=>source(value));
-      await d.slide('aspLampGrip',lab.state.spectrum.offset,0,align);
+      const handle=$('aspLampGrip'),start=lab.state.spectrum.offset;
+      handle.scrollIntoView({block:'center',behavior:'instant'});
+      cursorAt(handle);await d.wait(300);
+      $('autoCursor').classList.add('press');
+      for(let i=1;i<=16;i++){
+        await d.wait(45);align(start*(1-i/16));
+        if(handle.hidden)break;
+        cursorAt(handle);
+      }
+      $('autoCursor').classList.remove('press');$('autoCursor').hidden=true;
       await d.press('aspPhysicalCapture',capture);await d.wait(650);await d.record();
     }
     await d.analyze();
