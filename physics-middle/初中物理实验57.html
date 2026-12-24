@@ -2983,27 +2983,33 @@ function layoutBench(){
 }
 
 // Sample actual forward motion. The first increment cannot inherit the time spent holding still.
+const maxLiftGap=450;
+const liftPauseHint='中途停顿太久。请连续上提约两秒。';
 function completeSegment(s){
   return !s.invalid && s.ticks>=6 && s.ms>=500 && s.high>=full-2 &&
     s.thirds.every(ms=>ms>=70) && s.windowMax<=.20+1e-6 && inRange(s.F) && s.F>0;
 }
 function sample(d,t,up){
   const s=d.trace, value=state.pull, dx=value-s.high;
-  const invalidate=()=>{
-    s.invalid=true;
+  const invalidate=reason=>{
+    s.invalid=reason;
     state.F=s.F=null;
   };
   if(s.invalid)return;
-  if(dx< -2 || !Number.isFinite(t) || s.ticks && t<s.last)return invalidate();
+  if(dx< -2)return invalidate('测力计向下退了。请从起点连续向上提。');
+  if(!Number.isFinite(t) || s.ticks && t<s.last)return invalidate('上提中断了。请从起点重新上提。');
   if(dx<=.001)return;
   const dt=s.ticks?t-s.last:0;
-  if(dt>250 || dx>full*.2+.001)return invalidate();
+  if(dt>maxLiftGap)return invalidate(liftPauseHint);
+  const tooFast='上提太快。请放慢速度，匀速提到标线。';
+  if(dx>full*.2+.001)return invalidate(tooFast);
   s.ticks++;
   s.windowMax=Math.max(s.windowMax,dx/full);
   // A burst split over many small events must still fit the same speed envelope.
   s.burst=Math.max(0,s.burst-.32*dt)+dx;
-  if(s.burst>full*.2+.001)return invalidate();
-  const active=Math.min(dt,dx*45);
+  if(s.burst>full*.2+.001)return invalidate(tooFast);
+  // Allow brief input gaps without counting the extra pause as motion.
+  const active=Math.min(dt,250,dx*45);
   for(let i=0;i<3;i++){
     const span=Math.max(0,Math.min(value,(i+1)*full/3)-Math.max(s.high,i*full/3));
     s.thirds[i]+=active*span/dx;
@@ -3015,9 +3021,9 @@ function sample(d,t,up){
     clearTimeout(d.expiry);
     if(value<full-2)d.expiry=setTimeout(()=>{
       if(state.drag!==d || s.invalid)return;
-      invalidate();
+      invalidate(liftPauseHint);
       drawRig();
-    },255);
+    },maxLiftGap+5);
   }
   if(!up && s.ticks>=3 && s.ms>=120){
     s.F=state.F=liftingForce(state.G);
@@ -3127,9 +3133,12 @@ function release(cancel=false){
   if(typeof d.id==='number' && rig.hasPointerCapture(d.id))rig.releasePointerCapture(d.id);
   let ok=false;
   if(d.kind==='pull'){
+    const reached=state.pull>=full-2;
     if(cancel)clearLift();
     else ok=finishPull(d);
-    if(!ok)state.feedback='慢一点，从起点连续向上提约两秒。下钩到达标线后再松手。';
+    if(!ok)state.feedback=d.trace.invalid || (!reached
+      ?'下钩还没到标线。请提到 35 cm 再松手。'
+      :'请放慢速度，连续上提约两秒。');
   }else if(target){
     if(target==='rope'){
       state.attached=true;
