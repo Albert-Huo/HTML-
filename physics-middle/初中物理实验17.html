@@ -995,6 +995,7 @@ body #app .toolbar button:disabled{
   #p17Cue[data-warn]{color:#ffd383}
   #labArea #p17Actions #p17Key {min-width:118px;color:#0d292a;background:#8de8d0;border-color:#c1ffec;box-shadow:inset 0 -3px #46b69d}
   #labArea #p17Actions #p17Key[data-running]{color:#34230c;background:#ffce78;border-color:#ffe4b7;box-shadow:inset 0 -3px #ce893b}
+  #labArea #p17Actions #p17Key[data-due]{outline:3px solid #fff;outline-offset:2px}
   #labArea #p17Actions button:active {transform:translateY(1px);box-shadow:none}
   #labArea #p17Hands button:disabled {opacity:.55}
   #labArea #p17Step {width:100%;min-width:48px;height:32px;accent-color:#84e5d1;touch-action:pan-y}
@@ -1929,7 +1930,9 @@ body #app .toolbar button:disabled{
       return a.release*Math.exp(-damping17*t)*
         (Math.cos(a.omega*t)+damping17/a.omega*Math.sin(a.omega*t));
     }
-    const tolerance17=a=>Math.min(.22,.18*a.period);
+    const tolerance17=a=>a.targetCycles===1?Math.min(.22,.18*a.period):Math.min(.40,.30*a.period);
+    const durationTolerance17=a=>a.targetCycles===1?tolerance17(a):Math.min(.50,.40*a.period);
+    const durationOk17=(a,t)=>Math.abs(t-a.start-a.targetCycles*a.period)<=durationTolerance17(a)+1e-8;
     const crossed17=(a,t)=>Math.floor((t-a.origin)/a.period+1e-8);
     const goal17=a=>a.origin+a.targetCycles*a.period;
     const cents17=t=>Math.round(t*100+1e-8);
@@ -1991,9 +1994,8 @@ body #app .toolbar button:disabled{
         setStatus('手动计时');
       }else if(kind==='stop'&&a.stopwatchRunning){
         a.stop=a.t;a.stopwatchRunning=false;
-        const ds=a.start-a.origin,de=a.stop-goal17(a);
         a.invalid=a.invalid||mismatch17(a,a.t,a.targetCycles);
-        if(!a.invalid&&Math.abs(de-ds)>tolerance17(a)+1e-8)a.invalid='两次按表偏差相差较大，请重测';
+        if(!a.invalid&&!durationOk17(a,a.stop))a.invalid='启表和停表的偏差相差较大，请重测';
         a.pending=!a.invalid&&a.t<goal17(a);
         if(a.pending)setStatus('等球过线');
         else judge17(a);
@@ -2030,6 +2032,12 @@ body #app .toolbar button:disabled{
       const closer=one.c3===ten.c3?'两次结果按显示精度相同':(errors[0]<errors[1]?'1 次':'10 次')+'的结果更接近参考值';
       return '本轮 '+closer+'。同样的计时误差分摊到 10 次，对每次的影响只有原来的十分之一。实际按表有早有晚，未必每次都更准。';
     }
+    function due17(a){
+      if(replay17||!a.pendulumOn||a.stop!==null||a.invalid)return false;
+      const crossing=a.stopwatchRunning?goal17(a):
+        a.first+Math.max(0,Math.round((a.t-a.first)/a.period))*a.period;
+      return Math.abs(a.t-crossing)<=tolerance17(a)+1e-8&&(!a.stopwatchRunning||durationOk17(a,a.t));
+    }
     function hint17(){
       const a=state.apparatus;
       if(!a)return '';
@@ -2047,12 +2055,14 @@ body #app .toolbar button:disabled{
         if(!state.freeMode&&state.currentTask===2)return selection17?'沿用第一次的释放位置，再次放摆':'先猜哪组更接近参考值，再放摆';
         return '拉开金属球再松手，或点「放摆」';
       }
-      if(a.start===null)return '球心向右过虚线时启表，记作 0';
+      if(a.start===null)return due17(a)?'现在按「启表」，向右过线记 0':'等球心向右过虚线，按「启表」';
       if(a.invalid)return a.invalid+(a.stopwatchRunning?'，请停表重测':'');
       if(a.pending)return '表已停，等球心实际通过虚线';
       if(a.stopwatchRunning){
+        if(due17(a))return '现在按「停表」，第 '+a.targetCycles+' 次向右过线';
+        if(a.targetCycles>1&&a.cyclesDone===a.targetCycles-1)return '还差 1 个来回，准备停表';
         return a.t<a.origin?'秒表已启动，等待向右过线记 0':
-          a.t>goal17(a)+tolerance17(a)?'已经错过目标过线，停表后重测':
+          a.t>goal17(a)+tolerance17(a)||a.t>goal17(a)&&!durationOk17(a,a.t)?'已经错过目标过线，停表后重测':
           a.targetCycles===1?'下一次向右过线时停表':'第 '+a.targetCycles+' 次向右返回时停表';
       }
       if(a.recorded)return '已记录。可以慢放，或换个条件再试';
@@ -2144,6 +2154,7 @@ body #app .toolbar button:disabled{
       }
       const cue=$('#p17Cue'),msg=hint17();
       if(cue.textContent!==msg)cue.textContent=msg;
+      $('#p17Key').toggleAttribute('data-due',due17(a));
     }
     function hit17(p){
       if(state.autoPlaying||state.completed||replay17)return '';
