@@ -1699,7 +1699,7 @@ function note(message='',warning=false){
 const reviewing=()=>Boolean(lab.demoSnapshot&&!lab.auto);
 const locked=()=>lab.auto||reviewing();
 function action(id,fn,event='click'){
-  $(id).addEventListener(event,e=>{if(!locked()&&!pointer)fn(e);});
+  $(id).addEventListener(event,e=>{if(!locked()&&!pointer&&e.currentTarget.getClientRects().length)fn(e);});
 }
 function dataPanel(open,fromToggle=false){
   // Supersede any in-flight desktop drawer action when restoring a snapshot.
@@ -1778,7 +1778,7 @@ function analysis(){
   return true;
 }
 function sync(){
-  $('controlDock').hidden=!lab.free&&lab.done;
+  $('controlDock').hidden=!lab.free&&lab.done&&!lab.state.powered;
   if(!specification)return;
   const step=specification.progress(), steps=specification.steps, n=steps.length;
   $('taskCard').classList.toggle('free-mode',lab.free);
@@ -1895,7 +1895,9 @@ function cursorAt(el,fraction=.5){
 function demonstrator(token){
   return {
     async press(id,fn){
-      const el=$(id);el.scrollIntoView({block:'center',behavior:'instant'});
+      const el=$(id);
+      if(!el.getClientRects().length)throw new Error('DEMO_TARGET_HIDDEN '+id);
+      el.scrollIntoView({block:'center',behavior:'instant'});
       cursorAt(el);await sleep(AUTO_DEMO_TIMING.aim,token);
       $('autoCursor').classList.add('press');await sleep(AUTO_DEMO_TIMING.press,token);
       const ok=fn();$('autoCursor').classList.remove('press');$('autoCursor').hidden=true;
@@ -2151,6 +2153,11 @@ function cancelGrip(){
   if(button.hasPointerCapture(id))button.releasePointerCapture(id);
 }
 function bindPost(el,key){
+  // Terminals commit on pointerup. A later touch-generated click could hit a
+  // switch that moved under the finger when the card changed height.
+  el.addEventListener('touchend',event=>{
+    if(event.cancelable)event.preventDefault();
+  },{passive:false});
   // Native keyboard activation goes through the same two-terminal pairing.
   action(el.id,event=>{if(event.detail===0)terminalTap(key);});
   el.addEventListener('pointerdown',e=>{
@@ -2233,7 +2240,7 @@ function step(){
 }
 function instruction(s,r){
   const goal=!lab.free&&M.next(lab.records);
-  if(!lab.free&&!goal)return '打开数据面板查看记录，或比较两组数据。';
+  if(!lab.free&&!goal)return s.powered?'先断开交流电源。':'打开数据面板查看记录，或比较两组数据。';
   if(s.powered&&r.meter==='over')return '超量程 · 断电后换大挡。';
   if(s.powered&&r.meter==='dc')return '挡位不符 · 断电后改用交流挡。';
   if(!s.closed)return '点击上方铁芯横梁，将磁路闭合。';
@@ -2255,6 +2262,21 @@ function status(){
   if(!S().closed)return '铁芯待合上';
   return '已断电 · 可更换抽头';
 }
+function circuitActions(s,read,records,free){
+  const goal=M.next(records);
+  const matched=!!goal&&s.closed&&M.primary(s)&&M.secondary(s)&&read.n1===goal.n1&&read.n2===goal.n2;
+  const range=matched&&!s.selected&&!s.powered;
+  const tested=M.verified(s);
+  const selected=s.selected&&Object.entries(s.wires).some(([slot,end])=>end&&(s.selected===slot||s.selected===end));
+  const expected=tested?M.recommended(s.tested.high):'ac20';
+  return {
+    core:free||!!goal&&!s.closed&&!s.powered,
+    unplug:free||!!goal&&!s.powered&&!!selected,
+    range:free||range,
+    power:free||s.powered||range&&s.range===expected,
+    trial:s.range==='ac20'&&read.meter==='valid'&&(free||matched&&!tested)
+  };
+}
 function render(){
   const s=S(), read=M.observe(s);
   for(const id of ['unplugBtn','meterRange','trialBtn'])$(id).disabled=locked();
@@ -2262,11 +2284,14 @@ function render(){
   $('yokeGrip').setAttribute('aria-pressed',String(s.closed));
   $('coreBtn').textContent=s.closed?'移开铁芯':'合上铁芯';
   $('coreBtn').setAttribute('aria-pressed',String(s.closed));
-  visible('powerBtn',lab.free||s.powered||s.closed&&M.primary(s)&&M.secondary(s));
-  visible('unplugBtn',lab.free||!s.powered&&Object.values(s.wires).some(Boolean));
+  const actions=circuitActions(s,read,lab.records,lab.free);
+  visible('coreBtn',actions.core);
+  visible('powerBtn',actions.power);
+  visible('unplugBtn',actions.unplug);
+  visible('rangeControls',actions.range);
   $('powerBtn').textContent=s.powered?'断开交流':'接通交流';
   $('powerBtn').setAttribute('aria-pressed',String(s.powered));
-  visible('trialBtn', s.range==='ac20' && read.meter==='valid');
+  visible('trialBtn',actions.trial);
   $('trialBtn').disabled=locked()||Boolean(s.tested);
   $('trialBtn').textContent=s.tested?'高挡试测已确认':'确认高挡试测';
   $('trialBtn').setAttribute('aria-pressed',String(Boolean(s.tested)));
@@ -2353,7 +2378,7 @@ async function demo(d){
   for(const [n1,n2] of [[450,300],[450,450],[450,600],[300,450],[450,450],[600,450]]){
     if(S().wires['source-high']!=='primary-'+n1)await wire('source-high','primary-'+n1);
     if(S().wires['meter-high']!=='secondary-'+n2)await wire('meter-high','secondary-'+n2);
-    await d.press('meterRange',()=>setRange('ac20'));
+    if(S().range!=='ac20')await d.press('meterRange',()=>setRange('ac20'));
     await d.press('powerBtn',powerToggle);
     await d.press('trialBtn',trial);
     const voltage=M.observe(S()).u2;
@@ -2371,7 +2396,7 @@ launch({steps,columns,create:M.create,bind,render,chart,progress:step,status,rec
   renderHistory:history,
   row:r=>[r.series==='F'?'自由':r.slot,r.n1,r.n2,fixed(r.u1,1),fixed(r.u2,M.ranges[r.range].digits),M.ranges[r.range].label,fixed(r.u1/r.u2,3),fixed(r.n1/r.n2,3)],
   showRecord:()=>Boolean(M.sample(S(),lab.records,lab.free).record),
-  showAnalysis:()=>!lab.result&&Boolean(M.analyze(lab.records,lab.free)),
+  showAnalysis:()=>!lab.result&&(lab.free||!S().powered)&&Boolean(M.analyze(lab.records,lab.free)),
   analysisHint:'闯关需要两组各三种不同的抽头组合。',
   freeTitle:'改变两侧匝数，观察升压与降压',
   freeHint:'任意选择两个抽头。断电换线，先高挡试测，再用合适的交流挡记录。'
