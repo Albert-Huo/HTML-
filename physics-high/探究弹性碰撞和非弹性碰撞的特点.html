@@ -1262,6 +1262,7 @@ body #app #stage #playfield{position:relative;inset:auto}
   <div class="dock-header"><span>实验面板</span><button id="controlToggleBtn" type="button">展开</button></div>
   <div class="dock-body"><button class="sheet-close" id="controlSheetCloseBtn" type="button" aria-label="收起实验面板" title="收起">⌄</button>
 <div id="lessonInputs" class="control-row card-settings" aria-label="调平、通气、称量和释放">
+  <span id="trackRecovery" role="status" hidden>请在数据面板删除剩下的粘连记录，再从弹性碰撞开始。</span>
   <button id="trackLevel" type="button" aria-pressed="false">调平导轨</button>
   <button id="airSupply" type="button" aria-pressed="false">开启气源</button>
   <label id="trackMassField">滑块 A
@@ -1567,6 +1568,7 @@ function snapshot(){
 }
 function restore(saved){
   Object.assign(lab,saved);note();renderRecords();dataPanel(false);sync();
+  if(lab.state.moving&&lab.state.run)resumeTrack(lab.state);
 }
 function reset(){
   lab.token++;lab.auto=false;lab.pause=false;lab.state=specification.create();
@@ -1590,6 +1592,7 @@ async function sleep(ms,token){
   }
 }
 function cursorAt(el,fraction=.5){
+  if(!el.getClientRects().length)throw new Error('DEMO_TARGET_HIDDEN '+el.id);
   const target=el.getBoundingClientRect(),cursor=$('autoCursor');
   cursor.hidden=false;cursor.style.left=target.left+target.width*fraction+'px';
   cursor.style.top=target.top+target.height/2+'px';
@@ -1597,9 +1600,12 @@ function cursorAt(el,fraction=.5){
 function demonstrator(token){
   return {
     async press(id,fn){
-      const el=$(id);el.scrollIntoView({block:'nearest'});
+      const el=$(id);
+      await sleep(30,token);
+      for(let i=0;i<3&&!el.getClientRects().length;i++)await sleep(30,token);
+      el.scrollIntoView({block:'center',behavior:'instant'});
       cursorAt(el);await sleep(AUTO_DEMO_TIMING.aim,token);
-      $('autoCursor').classList.add('press');await sleep(AUTO_DEMO_TIMING.press,token);
+      cursorAt(el);$('autoCursor').classList.add('press');await sleep(AUTO_DEMO_TIMING.press,token);
       const ok=fn();$('autoCursor').classList.remove('press');$('autoCursor').hidden=true;
       if(ok===false)throw new Error('DEMO_OPERATION_REJECTED '+id);
     },
@@ -1777,12 +1783,19 @@ function operate() {
   if (!shot) return note('当前设置无法完成这轮光电门测量。', true);
   s.run = shot;
   s.moving = true;
-  const token = lab.token;
+  note();
+  sync();
+  resumeTrack(s);
+  return true;
+}
+
+function resumeTrack(s) {
+  const token = lab.token, shot = s.run;
   let last = performance.now();
   function animate(now) {
     if (lab.token !== token || lab.state !== s) return;
-    const elapsed = Math.min((now - last) / 1000, 0.06);
-    last = now;
+    const elapsed = Math.min(Math.max(now - last, 0) / 1000, 0.06);
+    last = Math.max(last, now);
     if (!lab.pause && !document.hidden) {
       s.time = Math.min(shot.end,s.time + elapsed * 1.75);
       s.samples = shot.pulses.filter(p => p.end <= s.time);
@@ -1795,10 +1808,7 @@ function operate() {
       sync();
     }
   }
-  note();
-  sync();
   motionFrame = requestAnimationFrame(animate);
-  return true;
 }
 
 function record() {
@@ -1807,6 +1817,8 @@ function record() {
   if (lab.records.some(r => r.trial === s.trial)) return note('本轮已经保存，请准备下一轮。', true);
   const result = model.measure(s.run,s.samples);
   if (!result) return note('至少有一道光电门没有完整计时，不能由缺测算出速度。', true);
+  // Deleting a saved row must not offer the same old gate pulses as a fresh measurement.
+  if (!lab.free) s.lastSaved = s.trial;
   return storeRecord({ trial:s.trial, mass:s.mass, targetMass:model.targetMass, speed:s.speed, kind:s.kind,
     pulseWidths:{ ...model.width }, samples:s.samples.map(sample => ({ ...sample })), ...result });
 }
@@ -1930,19 +1942,45 @@ function visual(c, s) {
   label(c,'向右为正',420,238,'#abd3e2',18);
 }
 
+function trackActions(s,first,complete,byMass,saved) {
+  if (complete) return { hint:'两轮记录已齐，可以比较。' };
+  if (!byMass && first && first.kind !== 'elastic')
+    return { orphan:true, hint:'先在数据面板删除粘连记录，再依次测弹性碰撞和粘连碰撞。' };
+  if (s.moving) return { hint:'观察挡光片通过光电门，等计时结束。' };
+
+  const match = byMass ? !first || s.mass !== first.mass : s.kind === (first?'stick':'elastic');
+  if (s.run) {
+    if (saved) return { run:true, hint:'本轮已保存。放回滑块再调整下一轮。' };
+    if (!match) return { run:true, hint:'当前试次与所需条件不符。先放回滑块，再重新准备。' };
+    return { record:true, run:true, hint:'核对光电门读数后保存。需要重测可先放回滑块。' };
+  }
+  if (!s.level) return { level:true, hint:'先调平气垫导轨。' };
+  if (!s.air) return { air:true, hint:'开启气源，让滑块悬浮。' };
+  if (!match) return byMass
+    ? { mass:true, hint:'保持释放档不变，选择另一档质量。' }
+    : { kind:true, hint:first?'换成撞针与橡皮泥，做粘连碰撞。':'换回弹性碰撞架，重测第一轮。' };
+  if (!ready(s)) return { mass:!first||byMass, speed:!first, weigh:true,
+    hint:first?'按新配置重新称量两滑块。':'确定滑块 A 的质量和释放档，再称量两滑块。' };
+  return { run:true, hint:'释放 A，观察碰撞前后的光电门读数。' };
+}
+
 function renderControls(step) {
   const s = lab.state;
-  const setup = step === 0;
-  const compare = step === 3;
-  const adjusting = !s.run;
-  visible('trackLevel',lab.free || (adjusting && !compare && !s.level));
-  visible('airSupply',lab.free || (adjusting && !compare && !s.air));
-  visible('trackMassField',lab.free || (adjusting && (setup || (byMass && step === 2))));
-  visible('trackSpeedField',lab.free || (adjusting && setup));
-  visible('collisionKindLabel',!byMass && (lab.free || (adjusting && !compare &&
-    (step === 2 || s.kind !== 'elastic'))));
-  visible('weighCarts',lab.free || (adjusting && !compare && s.level && s.air && !ready(s)));
-  visible('collisionRun',lab.free || (!compare && (s.run || ready(s))));
+  const a = trackActions(s, lab.records[0], step===3, byMass,
+    lab.records.some(row=>row.trial===s.trial) || s.lastSaved===s.trial);
+  if (!byMass) visible('trackRecovery',!lab.free && a.orphan);
+  visible('trackLevel',lab.free || a.level);
+  visible('airSupply',lab.free || a.air);
+  visible('trackMassField',lab.free || a.mass);
+  visible('trackSpeedField',lab.free || a.speed);
+  visible('collisionKindLabel',!byMass && (lab.free || a.kind));
+  visible('weighCarts',lab.free || a.weigh);
+  visible('collisionRun',lab.free || a.run);
+  if (!lab.free) {
+    visible('recordBtn',a.record && specification.showRecord());
+    $('taskHint').textContent = a.hint;
+    if ($('benchFeedback').hidden) $('hintPop').textContent = a.hint;
+  }
 }
 
 function render() {
@@ -1958,7 +1996,7 @@ function render() {
   $('trackMass').disabled = Boolean(s.run) || (!lab.free && !byMass && lab.records.length>0);
   $('trackSpeed').disabled = Boolean(s.run) || (!lab.free && lab.records.length>0);
   $('collisionRun').disabled = s.moving;
-  $('collisionRun').textContent = s.moving?'滑块运动中':s.run?'准备下一轮':'释放 A';
+  $('collisionRun').textContent = s.moving?'滑块运动中':s.run?(!lab.free && s.lastSaved!==s.trial?'放回重测':'准备下一轮'):'释放 A';
   $('balanceValue').textContent = s.measured ? 'A '+s.measured.mass+' / B '+model.targetMass+' g' : '待称量';
   $('gateReadings').textContent = ['G1','G2'].map(g => g+' '+s.samples.filter(p=>p.sensor===g).length).join(' · ');
   visible('livePulses',s.samples.length>0);

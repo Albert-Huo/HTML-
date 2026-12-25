@@ -538,6 +538,7 @@ body #app #stage #playfield{position:relative;inset:auto}
 #labBench .install-tools select{width:100%}
 #labBench .optical-caption{margin:4px 0;text-align:center;word-spacing:3px}
 #labBench .endpoint-grid{display:grid;gap:6px;grid-template-columns:repeat(2,minmax(0,1fr))}
+#labBench .endpoint-grid button{display:block;width:100%;margin-top:5px}
 #labBench .endpoint-grid output{margin-inline-start:4px}
 #taskCard #slitGapEntry{display:flex;align-items:center;gap:6px;white-space:nowrap}
 #taskCard #spaces{width:64px;padding:3px 5px;color:inherit;background:transparent;border:1px solid currentColor;border-radius:6px;font:inherit}
@@ -1512,6 +1513,7 @@ async function sleep(ms,token){
   }
 }
 function cursorAt(el,fraction=.5){
+  if(!el.getClientRects().length)throw new Error('DEMO_TARGET_HIDDEN '+el.id);
   const target=el.getBoundingClientRect(),cursor=$('autoCursor');
   cursor.hidden=false;cursor.style.left=target.left+target.width*fraction+'px';
   cursor.style.top=target.top+target.height/2+'px';
@@ -1520,27 +1522,31 @@ function demonstrator(token){
   return {
     async press(id,fn){
       const el=$(id);
-      // Wait for the task card's empty-group observer before locating the button.
-      for(let count=0;count<3&&!el.getClientRects().length;count++)await sleep(30,token);
-      if(!el.offsetWidth||!el.offsetHeight)throw new Error('DEMO_TARGET_HIDDEN '+id);
-      el.scrollIntoView({block:'nearest'});
+      await sleep(30,token);
+      for(let i=0;i<3&&!el.getClientRects().length;i++)await sleep(30,token);
+      el.scrollIntoView({block:'center',behavior:'instant'});
       cursorAt(el);await sleep(AUTO_DEMO_TIMING.aim,token);
-      $('autoCursor').classList.add('press');await sleep(AUTO_DEMO_TIMING.press,token);
+      cursorAt(el);$('autoCursor').classList.add('press');await sleep(AUTO_DEMO_TIMING.press,token);
       const ok=fn();$('autoCursor').classList.remove('press');$('autoCursor').hidden=true;
       if(ok===false)throw new Error('DEMO_OPERATION_REJECTED '+id);
     },
     async move(id,start,end,setter){
-      const el=$(id);el.scrollIntoView({block:'nearest'});
-      const min=Number(el.min),max=Number(el.max);
+      const el=$(id),min=Number(el.min),max=Number(el.max);
+      const aim=value=>cursorAt(el,(value-min)/(max-min));
+      await sleep(30,token);
+      el.scrollIntoView({block:'center',behavior:'instant'});
+      aim(start);await sleep(AUTO_DEMO_TIMING.aim,token);
+      aim(start);$('autoCursor').classList.add('press');
       for(let i=1;i<=12;i++){
         await sleep(AUTO_DEMO_TIMING.drag/12,token);
         const value=start+(end-start)*i/12;
-        cursorAt(el,(value-min)/(max-min));setter(value);
+        setter(value);aim(value);
       }
-      $('autoCursor').hidden=true;
+      $('autoCursor').classList.remove('press');$('autoCursor').hidden=true;
     },
     async observe(id,ms){
-      $(id).scrollIntoView({block:'center'});
+      await sleep(30,token);
+      $(id).scrollIntoView({block:'center',behavior:'instant'});
       await sleep(ms,token);
     },
     async record(){
@@ -1740,6 +1746,50 @@ function drawMicrometer(){
   }
   for(let x=420;x<518;x+=9)line(c,x,18,x,65,'#254351',3);
 }
+function slitActions(s,free) {
+  const measuring=M.ready(s.optics)&&!s.saved;
+  const wanted=groups[s.group];
+  const match=free||s.optics.filter===wanted.filter&&s.optics.d===wanted.d;
+  const taking=measuring&&match;
+  const both=taking&&s.a&&s.b;
+  const hint=s.saved?null:!match?'本组需要'+names[wanted.filter]+'和 '+fixed(wanted.d,3)+' mm 双缝。请先调整光具座。':
+    !measuring?null:!s.a?'转动手轮，让中央刻线穿过一条亮纹中心，记下第一个位置。':
+    !s.b?'移到另一条亮纹中心，再记第二个位置。可在读数旁重取第一个位置。':
+    '数出两条亮纹之间的间隔并填写。需改读数时，将刻线重新对准亮纹，再点读数旁的重取。';
+  return { first:taking, second:taking&&(free||!!s.a), gap:!!both,
+    save:!!both&&(free||s.intervals.trim()!==''), hint };
+}
+
+// Keep the same button and handler. Repeat readings belong beside the measured positions.
+function placeCapture(id,which,point,enabled) {
+  const button=$(id),gap=$('slitGapEntry');
+  const retry=enabled&&point&&!lab.free;
+  const home=retry?$(which===1?'firstRead':'secondRead').parentElement:gap.parentElement;
+  if(button.parentElement!==home){
+    const next=which===1&&$('captureSecond').parentElement===home?$('captureSecond'):gap;
+    home.insertBefore(button,retry?null:next);
+  }
+  const label=retry?'重取位置 '+which:which===1?'记第一个位置':'记第二个位置';
+  if(button.textContent!==label)button.textContent=label;
+  visible(id,enabled);
+}
+function syncSlitActions(){
+  const s=S(),a=slitActions(s,lab.free);
+  placeCapture('captureFirst',1,s.a,a.first);
+  placeCapture('captureSecond',2,s.b,a.second);
+  visible('slitGapEntry',a.gap);
+  visible('recordBtn',a.save&&!lab.done);
+  if(!lab.free&&!lab.done&&a.hint){
+    if($('taskHint').textContent!==a.hint)$('taskHint').textContent=a.hint;
+    if($('benchFeedback').hidden&&$('hintPop').textContent!==a.hint)$('hintPop').textContent=a.hint;
+  }
+}
+function setIntervals(value){
+  S().intervals=value;
+  note();
+  syncSlitActions();
+  return true;
+}
 function render(){
   const s=S(),o=s.optics;
   $('filter').value=o.filter;$('plate').value=o.d;
@@ -1760,10 +1810,7 @@ function render(){
   $('firstRead').textContent=s.a?fixed(s.a.read,3)+' mm':'—';
   $('secondRead').textContent=s.b?fixed(s.b.read,3)+' mm':'—';
   if($('spaces').value!==s.intervals)$('spaces').value=s.intervals;
-  const measuring=prepared()&&!s.saved;
-  visible('captureFirst',measuring);
-  visible('captureSecond',measuring&&(lab.free||Boolean(s.a)));
-  visible('slitGapEntry',measuring&&Boolean(s.a&&s.b));
+  syncSlitActions();
   visible('endpointReadings',Boolean(s.a||s.b));
   visible('lengthControl',lab.free);
   visible('nextGroup',s.saved&&(lab.free||s.group<2));
@@ -1779,7 +1826,7 @@ function bind(){
   action('wheel',e=>wheel(Number(e.target.value)),'input');
   action('wheelBack',()=>wheel(S().position-.01));action('wheelForward',()=>wheel(S().position+.01));
   action('captureFirst',()=>capture('a'));action('captureSecond',()=>capture('b'));
-  action('spaces',e=>{S().intervals=e.target.value;},'input');action('nextGroup',next);
+  action('spaces',e=>setIntervals(e.target.value),'input');action('nextGroup',next);
   dragSurface('fringeScope',592,132,p=>p.y>=12&&p.y<=98,
     p=>wheel((p.x-20)*16/552));
 }
@@ -1804,7 +1851,7 @@ async function demo(demo){
       await demo.observe('headReading',AUTO_DEMO_TIMING.read);
       await demo.press(point,()=>capture(which));
     }
-    await demo.press('spaces',()=>{S().intervals='5';render();return true;});
+    await demo.press('spaces',()=>{ $('spaces').value='5';return setIntervals('5'); });
     await demo.record();
   }
   await demo.analyze();
