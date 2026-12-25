@@ -1670,6 +1670,7 @@ async function sleep(ms,token){
   }
 }
 function cursorAt(el,fraction=.5){
+  if(!el.getClientRects().length)throw new Error('DEMO_TARGET_HIDDEN '+el.id);
   const target=el.getBoundingClientRect(),cursor=$('autoCursor');
   cursor.hidden=false;cursor.style.left=target.left+target.width*fraction+'px';
   cursor.style.top=target.top+target.height/2+'px';
@@ -1677,9 +1678,11 @@ function cursorAt(el,fraction=.5){
 function demonstrator(token){
   return {
     async press(id,fn){
-      const el=$(id);el.scrollIntoView({block:'nearest'});
+      const el=$(id);
+      await sleep(30,token);
+      el.scrollIntoView({block:'center',behavior:'instant'});
       cursorAt(el);await sleep(AUTO_DEMO_TIMING.aim,token);
-      $('autoCursor').classList.add('press');await sleep(AUTO_DEMO_TIMING.press,token);
+      cursorAt(el);$('autoCursor').classList.add('press');await sleep(AUTO_DEMO_TIMING.press,token);
       const ok=fn();$('autoCursor').classList.remove('press');$('autoCursor').hidden=true;
       if(ok===false)throw new Error('DEMO_OPERATION_REJECTED '+id);
     },
@@ -1805,6 +1808,7 @@ function setTarget(value){
   if(next===s.target)return true;
   s.target=next;
   lab.freeFresh=false;
+  syncLenzActions();
   syncPosition();
   note();
   pendingFrame();
@@ -1948,11 +1952,49 @@ function loopWord(loop){
 function forceWord(force,closed){
   return !closed?'无可辨偏转':Math.abs(force)<.013?'无持续作用':force>0?'排斥 · 向右':'吸引 · 向左';
 }
-function updateScene(){
-  if(!lab.free&&!lab.done&&!finished()){
-    const {missing,attempt}=pendingReading();
-    visible('recordBtn',attempt?.fullRange&&attempt.key===missing);
+function lenzActions(s,missing,attempt){
+  if(!missing)return {hint:'六次观察已齐，比较不同磁极和铝环下的记录。'};
+  const stopped=s.target===s.magnet&&!s.moving&&Math.abs(s.velocity)<.014&&Math.abs(s.angle)<.002;
+  const closed=missing!=='open-near-S',pole=missing.endsWith('-S')?'S':'N';
+  if(s.closed!==closed||s.pole!==pole){
+    if(!stopped)return {hint:'等磁铁和铝环停稳，再调整器材。'};
+    if(s.closed!==closed)return {ring:true,hint:closed?'换回闭合环，补做对照。':'换成开口环，观察靠近时的响应。'};
+    return {pole:true,hint:'翻转磁铁，让 '+pole+' 极朝向铝环。'};
   }
+  if(attempt?.fullRange&&attempt.key===missing)return {record:true,hint:'本次观察已完成，保存这组记录。'};
+  if(missing==='still'){
+    if(s.target<.84)return {move:true,hint:'把 N 极移到近端，保持静止。'};
+    if(s.stillUsed)return {move:true,hint:'将磁铁移开再送回近端，停稳后重新记录。'};
+    return {hint:'磁铁保持在近端，等铝环停止回摆。'};
+  }
+  const near=missing.includes('near');
+  const start=near?'远端':'近端',end=near?'近端':'远端';
+  const waiting=s.moving||s.target!==s.magnet||s.event&&!s.event.ready;
+  return {move:true,assist:missing==='near-S'&&!s.assist&&!waiting,
+    hint:waiting?'等磁铁停下，观察铝环的响应。':
+      (near?s.magnet>.16:s.magnet<.84)?'先把磁铁移到'+start+'，再完整移到'+end+'。':
+      '让 '+pole+' 极从'+start+'移到'+end+'，观察铝环的响应。'};
+}
+function syncLenzActions(){
+  const {missing,attempt}=pendingReading();
+  const a=lab.free?{move:true,pole:true,ring:true,assist:true,record:true}:
+    lab.done?{}:lenzActions(lab.state,missing,attempt);
+  function show(el,on){
+    if(el.hidden===Boolean(on))el.hidden=!on;
+  }
+  const slider=$('magnetPosition'),buttons=$('lenzPole').parentElement;
+  show(slider,a.move);show(slider.parentElement,a.move);
+  show(buttons,a.pole||a.ring||a.assist);
+  show(buttons.parentElement,a.pole||a.ring||a.assist||a.move);
+  show($('lenzPole'),a.pole);show($('lenzRing'),a.ring);
+  show($('lenzAssist'),a.assist);show($('recordBtn'),a.record);
+  if(a.hint){
+    display('taskHint',a.hint);
+    if($('benchFeedback').hidden)display('hintPop',a.hint);
+  }
+}
+function updateScene(){
+  syncLenzActions();
   const s=lab.state,trial=s.event;
   const moving=s.moving;
   const motion=moving?(trial?.direction>0?'靠近':'远离'):'静止';
@@ -1981,9 +2023,11 @@ function syncPosition(){
 function render(){
   const s=lab.state;
   syncPosition();
-  display('lenzPole','朝环 '+s.pole+' 极');
-  $('lenzPole').setAttribute('aria-label','翻转磁铁，当前朝环 '+s.pole+' 极');
-  display('lenzRing',s.closed?'闭合环':'开口环');
+  const pole=lab.free?'朝环 '+s.pole+' 极':'翻到 '+(s.pole==='N'?'S':'N')+' 极';
+  const ring=lab.free?(s.closed?'闭合环':'开口环'):(s.closed?'换开口环':'换闭合环');
+  display('lenzPole',pole);display('lenzRing',ring);
+  $('lenzPole').setAttribute('aria-label',lab.free?'翻转磁铁，当前'+pole:pole);
+  $('lenzRing').setAttribute('aria-label',lab.free?'切换铝环开闭，当前'+ring:ring);
   $('lenzRing').setAttribute('aria-pressed',String(!s.closed));
   $('lenzAssist').setAttribute('aria-pressed',String(s.assist));
   visible('lenzAssistRead',s.assist);
@@ -2067,7 +2111,8 @@ async function demoUntil(d,test){
 }
 async function demoMove(d,to){
   const rig=$('lenzRig'),cursor=$('autoCursor');
-  rig.scrollIntoView({block:'nearest'});
+  await d.wait(30);
+  rig.scrollIntoView({block:'center',behavior:'instant'});
   const position=()=>{
     const b=rig.getBoundingClientRect();
     const face=M.geometry(lab.state).face;
@@ -2078,6 +2123,7 @@ async function demoMove(d,to){
   cursor.hidden=false;
   position();
   await d.wait(400);
+  position();
   cursor.classList.add('press');
   for(let i=1;i<=18;i++){
     setTarget(from+(to-from)*i/18);
@@ -2894,7 +2940,7 @@ launch({
       installDesktopPanels();
     })();
   </script>
-<script type="application/json" data-middle-task-config>{"liveHint": true, "steps": [{"title": "让 N 极靠近闭合铝环", "hint": "把条形磁铁沿轴向从远端拖到近端。观察铝环运动，磁铁停下后保存。"}, {"title": "磁铁静置在环前", "hint": "保持 N 极与闭合铝环位置不变。等铝环停止回摆后记录静置对照。"}, {"title": "把 N 极移离闭合铝环", "hint": "把磁铁沿原路拉回远端，观察铝环的响应并保存。"}, {"title": "换 S 极做一来一回", "hint": "停稳后翻转磁铁。先让 S 极靠近并保存，再把它移远并保存。可打开磁通与环流对照。"}, {"title": "比较开口铝环", "hint": "把磁铁停在远端，切换为同尺寸的开口环。用 S 极重复靠近，再保存对照。"}], "recordLabel": "保存本次观察", "analysisLabel": "比较观察记录", "controls": [{"id": "lenzPole", "steps": [4, 5]}, {"id": "lenzRing", "steps": [5]}, {"id": "lenzAssist", "steps": [4, 5]}]}</script>
+<script type="application/json" data-middle-task-config>{"liveHint": true, "steps": [{"title": "让 N 极靠近闭合铝环", "hint": "把条形磁铁沿轴向从远端拖到近端。观察铝环运动，磁铁停下后保存。"}, {"title": "磁铁静置在环前", "hint": "保持 N 极与闭合铝环位置不变。等铝环停止回摆后记录静置对照。"}, {"title": "把 N 极移离闭合铝环", "hint": "把磁铁沿原路拉回远端，观察铝环的响应并保存。"}, {"title": "换 S 极做一来一回", "hint": "停稳后翻转磁铁。先让 S 极靠近并保存，再把它移远并保存。可打开磁通与环流对照。"}, {"title": "比较开口铝环", "hint": "把磁铁停在远端，切换为同尺寸的开口环。用 S 极重复靠近，再保存对照。"}], "recordLabel": "保存本次观察", "analysisLabel": "比较观察记录", "controls": []}</script>
 <style>
 #taskCard .lesson-actions,#taskCard .lesson-actions > :is(div,section,fieldset){
   display:flex;align-items:center;flex-wrap:wrap;gap:6px;min-width:0;max-width:100%;
