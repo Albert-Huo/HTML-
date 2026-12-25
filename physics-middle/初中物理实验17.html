@@ -1028,6 +1028,87 @@ body #app .toolbar button:disabled{
   #app #stage #dataBody #p17Compare{font-size:13px;line-height:1.5}
   #app #stage #dataBody .p17Review{min-height:44px}
 </style>
+  <style id="experiment-notes">
+    body{ min-height:100vh; min-height:100dvh; }
+    details.explanation{
+      border:1px solid rgba(255,255,255,.1);
+      border-radius:12px;
+      background:rgba(255,255,255,.04);
+      --note-inset:clamp(10px,3vw,16px);
+      margin:8px 0 12px !important;
+      padding:0 !important;
+    }
+    details.explanation:not([open]){ margin-bottom:4px !important; }
+    .explanation > summary{
+      display:flex;
+      align-items:center;
+      justify-content:space-between;
+      gap:8px;
+      min-height:46px;
+      padding:6px var(--note-inset);
+      border-radius:inherit;
+      cursor:pointer;
+      list-style:none;
+    }
+    /* 实验馆的右侧滑动条占用屏幕边缘，给说明文字与箭头留出空间。 */
+    details.explanation[data-scroll-handle] > :is(summary,ul,p){
+      padding-right:calc(44px + env(safe-area-inset-right)) !important;
+    }
+    .explanation > summary::-webkit-details-marker{ display:none; }
+    .explanation > summary:focus-visible{ outline:2px solid currentColor; outline-offset:2px; }
+    .explanation > summary:hover{ background:rgba(95,163,213,.09); }
+    .explanation > summary h2{ margin:0 !important; }
+    .explanation .note-action{
+      display:flex;
+      align-items:center;
+      gap:9px;
+      padding-right:3px;
+      white-space:nowrap;
+      font-size:14px;
+      font-weight:600;
+      color:var(--theme-accent,var(--shell-title-ink));
+    }
+    .explanation .note-action::after{
+      content:"";
+      width:7px;
+      height:7px;
+      border:solid currentColor;
+      border-width:0 2px 2px 0;
+      transform:translateY(-2px) rotate(45deg);
+    }
+    .explanation[open] .note-action::after{ transform:translateY(2px) rotate(225deg); }
+    details.explanation > ul{
+      margin:0;
+      padding:2px var(--note-inset) 8px calc(var(--note-inset) + 22px) !important;
+      border-top:1px solid var(--theme-border,var(--line));
+    }
+    details.explanation > p{
+      padding:0 var(--note-inset);
+      margin:8px 0;
+    }
+    details.explanation > p:last-child{ padding-bottom:8px; }
+    .explanation > summary h2{ min-width:0; overflow-wrap:anywhere; }
+    .explanation .note-action{ flex:none; }
+    details.explanation li{ margin:6px 0; }
+    @media(max-width:520px){
+      .explanation > summary h2{ line-height:1.35; }
+      .explanation .note-action{ font-size:13px; gap:6px; }
+      .explanation > summary h2{ font-size:clamp(16px,5vw,18px) !important; }
+      .explanation .note-prefix{
+        position:absolute;
+        width:1px;
+        height:1px;
+        clip-path:inset(50%);
+        overflow:hidden;
+        white-space:nowrap;
+      }
+    }
+    @media(prefers-reduced-motion:no-preference){
+      .explanation .note-action::after{ transition:transform .2s ease; }
+      .explanation[open] > ul{ animation:revealExperimentNotes .2s ease-out; }
+      @keyframes revealExperimentNotes{ from{ opacity:0; transform:translateY(-4px); } }
+    }
+  </style>
 </head>
 <body>
 <script id="codex-lab-sound-bus" data-native-audio="false">
@@ -1362,10 +1443,38 @@ body #app .toolbar button:disabled{
     </div>
   </div>
 
-  <div class="explanation">
-    <h2 id="expTitle"></h2>
+  <details class="explanation">
+    <summary>
+      <h2 id="expTitle"></h2>
+      <span class="note-action">实验说明</span>
+    </summary>
     <ul id="expBullets"></ul>
-  </div>
+  </details>
+  <script id="experiment-notes-scroll">
+    document.addEventListener("DOMContentLoaded", () => {
+      const notesTitle = document.getElementById("expTitle");
+      if (notesTitle.textContent.startsWith("实验名：")) {
+        const prefix = document.createElement("span");
+        prefix.className = "note-prefix";
+        prefix.textContent = notesTitle.textContent.slice(0, 4);
+        notesTitle.firstChild.deleteData(0, 4);
+        notesTitle.prepend(prefix);
+      }
+    }, {once:true});
+    const notes = document.querySelector("details.explanation");
+    if (window.parent !== window) {
+      window.addEventListener("message", ({source, data}) => {
+        if (source !== window.parent || data?.channel !== "science-lab.scroll.v1") return;
+        if (data.type === "connect") notes.setAttribute("data-scroll-handle", "");
+        if (data.type === "disconnect") notes.removeAttribute("data-scroll-handle");
+      });
+    }
+    notes.addEventListener("toggle", () => {
+      if (!notes.open || notes.getBoundingClientRect().bottom <= window.innerHeight) return;
+      const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      notes.scrollIntoView({block:"nearest", inline:"nearest", behavior:reduceMotion ? "instant" : "smooth"});
+    });
+  </script>
 
   <script>
     const LAB_ID = 17;

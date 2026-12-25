@@ -1231,6 +1231,87 @@ html[data-middle-task-controls] body #app #taskCard:not([data-task-free]) #contr
   }
 </style>
 
+  <style id="experiment-notes">
+    body{ min-height:100vh; min-height:100dvh; }
+    details.explanation{
+      border:1px solid rgba(255,255,255,.1);
+      border-radius:12px;
+      background:rgba(255,255,255,.04);
+      --note-inset:clamp(10px,3vw,16px);
+      margin:8px 0 12px !important;
+      padding:0 !important;
+    }
+    details.explanation:not([open]){ margin-bottom:4px !important; }
+    .explanation > summary{
+      display:flex;
+      align-items:center;
+      justify-content:space-between;
+      gap:8px;
+      min-height:46px;
+      padding:6px var(--note-inset);
+      border-radius:inherit;
+      cursor:pointer;
+      list-style:none;
+    }
+    /* 实验馆的右侧滑动条占用屏幕边缘，给说明文字与箭头留出空间。 */
+    details.explanation[data-scroll-handle] > :is(summary,ul,p){
+      padding-right:calc(44px + env(safe-area-inset-right)) !important;
+    }
+    .explanation > summary::-webkit-details-marker{ display:none; }
+    .explanation > summary:focus-visible{ outline:2px solid currentColor; outline-offset:2px; }
+    .explanation > summary:hover{ background:rgba(95,163,213,.09); }
+    .explanation > summary h2{ margin:0 !important; }
+    .explanation .note-action{
+      display:flex;
+      align-items:center;
+      gap:9px;
+      padding-right:3px;
+      white-space:nowrap;
+      font-size:14px;
+      font-weight:600;
+      color:var(--theme-accent,var(--shell-title-ink));
+    }
+    .explanation .note-action::after{
+      content:"";
+      width:7px;
+      height:7px;
+      border:solid currentColor;
+      border-width:0 2px 2px 0;
+      transform:translateY(-2px) rotate(45deg);
+    }
+    .explanation[open] .note-action::after{ transform:translateY(2px) rotate(225deg); }
+    details.explanation > ul{
+      margin:0;
+      padding:2px var(--note-inset) 8px calc(var(--note-inset) + 22px) !important;
+      border-top:1px solid var(--theme-border,var(--line));
+    }
+    details.explanation > p{
+      padding:0 var(--note-inset);
+      margin:8px 0;
+    }
+    details.explanation > p:last-child{ padding-bottom:8px; }
+    .explanation > summary h2{ min-width:0; overflow-wrap:anywhere; }
+    .explanation .note-action{ flex:none; }
+    details.explanation li{ margin:6px 0; }
+    @media(max-width:520px){
+      .explanation > summary h2{ line-height:1.35; }
+      .explanation .note-action{ font-size:13px; gap:6px; }
+      .explanation > summary h2{ font-size:clamp(16px,5vw,18px) !important; }
+      .explanation .note-prefix{
+        position:absolute;
+        width:1px;
+        height:1px;
+        clip-path:inset(50%);
+        overflow:hidden;
+        white-space:nowrap;
+      }
+    }
+    @media(prefers-reduced-motion:no-preference){
+      .explanation .note-action::after{ transition:transform .2s ease; }
+      .explanation[open] > ul{ animation:revealExperimentNotes .2s ease-out; }
+      @keyframes revealExperimentNotes{ from{ opacity:0; transform:translateY(-4px); } }
+    }
+  </style>
 </head>
 <body>
 <script id="codex-lab-sound-bus" data-native-audio="true">
@@ -1572,8 +1653,11 @@ html[data-middle-task-controls] body #app #taskCard:not([data-task-free]) #contr
     </div>
   </div>
 
-  <section class="explanation">
-    <h2>实验名：测量小灯泡的电功率</h2>
+  <details class="explanation">
+    <summary>
+      <h2><span class="note-prefix">实验名：</span>测量小灯泡的电功率</h2>
+      <span class="note-action">实验说明</span>
+    </summary>
     <ul>
       <li><b>看铭牌，接好电路</b>　小灯泡标有 2.5 V。断开刀闸，把电源正极、刀闸、电流表、小灯泡、变阻器和电源负极依次串起来。电压表跨接灯座两端。两表均从正柱流入。点两柱或拖线连接。</li>
       <li><b>从暗到亮</b>　变阻器接上柱与一个下柱。先移到接入阻值最大的一端再合闸。移动滑片，看亮度随灯压怎样变化。用 ± 键微调，每次改变灯压 0.01 V。依次测低于、等于和略高于额定电压的三组数据。</li>
@@ -1583,7 +1667,22 @@ html[data-middle-task-controls] body #app #taskCard:not([data-task-free]) #contr
       <li><b>模拟条件</b>　本台采用 3 V 电源、理想电表与 12 Ω 变阻器，灯丝电阻随电压升高而增大。明暗只表示功率变化趋势，忽略热惯性。测量范围及保护时间为本站设置。</li>
       <li id="principle" hidden><b>实验结论</b>　同一只灯在不同电压下的实际功率不同。额定功率对应额定电压。</li>
     </ul>
-  </section>
+  </details>
+  <script id="experiment-notes-scroll">
+    const notes = document.querySelector("details.explanation");
+    if (window.parent !== window) {
+      window.addEventListener("message", ({source, data}) => {
+        if (source !== window.parent || data?.channel !== "science-lab.scroll.v1") return;
+        if (data.type === "connect") notes.setAttribute("data-scroll-handle", "");
+        if (data.type === "disconnect") notes.removeAttribute("data-scroll-handle");
+      });
+    }
+    notes.addEventListener("toggle", () => {
+      if (!notes.open || notes.getBoundingClientRect().bottom <= window.innerHeight) return;
+      const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      notes.scrollIntoView({block:"nearest", inline:"nearest", behavior:reduceMotion ? "instant" : "smooth"});
+    });
+  </script>
   </div>
 
   <script>
