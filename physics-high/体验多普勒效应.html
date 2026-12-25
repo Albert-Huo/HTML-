@@ -998,6 +998,10 @@
 #labBench #dopTrace{display:block;width:100%;height:100%;min-height:0;border-radius:5px}
 #labBench .dop-axis{display:flex;justify-content:space-between;margin:0 0 0 39px;font-size:15px}
 #labBench #dopPhase{margin:2px 0 0;min-height:1.45em;font-size:15px;color:#ffe1a2}
+#autoCursor{position:fixed;z-index:1000;width:20px;height:20px;pointer-events:none;transform:translate(-50%,-50%);border:2px solid #fff3ba;border-radius:50%;box-shadow:0 0 12px #ffd37a}
+#autoCursor.press{background:#ffd37a88}
+#taskCard:not(.free-mode) #controlDock .control-content{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+#taskCard #pairNotice{font-size:14px;line-height:1.5}
 #labBench .dop-controls{display:grid;gap:5px;grid-template-columns:repeat(2,minmax(0,1fr));grid-column:1/-1}
 #labBench .dop-controls button{min-height:40px;padding:3px 2px;
   font-size:15px;color:#eaf8fa;background:#233f4b;border-color:#789ca4;transition:transform .05s ease}
@@ -1362,6 +1366,7 @@
     <button id="dopReverse" type="button">反向</button>
   </div></div>
 
+  <span id="pairNotice" role="status" hidden></span>
   <button id="recordBtn" class="primary" type="button">保存本次观察</button>
   <button id="analysisBtn" class="primary" type="button" hidden>比较三次观察</button>
 </div></div></section>
@@ -1608,7 +1613,7 @@ function analysis(){
   return true;
 }
 function sync(){
-  $('controlDock').hidden=!lab.free&&lab.done;
+  $('controlDock').hidden=!lab.free&&lab.done&&lab.state.motion==='stopped';
   if(!specification)return;
   const step=specification.progress(), steps=specification.steps, n=steps.length;
   $('taskCard').classList.toggle('free-mode',lab.free);
@@ -1684,6 +1689,7 @@ async function sleep(ms,token){
   }
 }
 function cursorAt(el,fraction=.5){
+  if(!el.getClientRects().length)throw new Error('DEMO_TARGET_HIDDEN '+el.id);
   const target=el.getBoundingClientRect(),cursor=$('autoCursor');
   cursor.hidden=false;cursor.style.left=target.left+target.width*fraction+'px';
   cursor.style.top=target.top+target.height/2+'px';
@@ -1691,8 +1697,11 @@ function cursorAt(el,fraction=.5){
 function demonstrator(token){
   return {
     async press(id,fn){
-      const el=$(id);el.scrollIntoView({block:'nearest'});
+      const el=$(id);
+      for(let i=0;i<4&&!el.getClientRects().length;i++)await sleep(30,token);
+      el.scrollIntoView({block:'center',behavior:'instant'});
       cursorAt(el);await sleep(AUTO_DEMO_TIMING.aim,token);
+      cursorAt(el);
       $('autoCursor').classList.add('press');await sleep(AUTO_DEMO_TIMING.press,token);
       const ok=fn();$('autoCursor').classList.remove('press');$('autoCursor').hidden=true;
       if(ok===false)throw new Error('DEMO_OPERATION_REJECTED '+id);
@@ -2002,6 +2011,26 @@ function moveArm(rate,direction=lab.state.direction){
   note();sync();wake();
   return true;
 }
+function sameTurn(a,b){
+  return a.epoch===b.epoch&&a.motion===b.motion&&a.direction===b.direction;
+}
+function windowConflict(phase,trial,rows){
+  const other=phase==='approach'?'recede':phase==='recede'?'approach':null;
+  const retained=other&&rows.find(row=>row.phase===other);
+  if(!retained||sameTurn(retained,trial))return '';
+  return '转动条件已变。请在数据面板删除原'+(other==='approach'?'接近':'远离')+'记录，再测同一次转动的接近和远离。';
+}
+function soundActions(s,phase,rows,ready,free,done){
+  if(free)return {speed:true,stop:true,record:true,notice:''};
+  const spinning=s.motion!=='stopped';
+  const notice=windowConflict(phase,s,rows);
+  return {
+    speed:!notice&&phase==='approach'&&s.power&&!spinning,
+    stop:spinning,
+    record:!notice&&!!phase&&s.power&&ready&&!done,
+    notice
+  };
+}
 function freeWindow(){
   const {reading}=lab.state;
   const priority=[reading?.phase,...targets];
@@ -2014,16 +2043,14 @@ function save(){
   if(!phase||alreadySaved(phase))return note('本条件已经保存。可换速度、停杆，或重新开启蜂鸣器。',true);
   const reading=M.take(lab.state,phase);
   if(!reading)return note(phase==='still'?'停住竹竿，等静止发出的波连续抵达。':'保持转动，等这一类波前抵达并形成短窗。',true);
-  if(!lab.free&&phase==='recede'){
-    const incoming=guided().find(row=>row.phase==='approach');
-    if(incoming.epoch!==reading.epoch)
-      return note('远离和接近需要来自同一次转动。可在数据面板删除先前的接近记录，再用同一档位重测两个窗口。',true);
-  }
+  const conflict=!lab.free&&windowConflict(phase,reading,guided());
+  if(conflict)return note(conflict,true);
   return storeRecord({...reading,sourceHz:reading.source});
 }
 function compare(){
   const [still,near,far]=findRows(lab.free?lab.records:guided());
   if(!still||!near||!far)return null;
+  if(!lab.free&&!sameTurn(near,far))return null;
   return '同一蜂鸣器始终以 '+hz(still.sourceHz)+' 发声。静止时听者接收 '+hz(still.heard)+'，波峰相隔 '+gap(still.interval)
     +'。\n接近时 '+gap(near.interval)+' 到一个波峰，接收 '+hz(near.heard)+'，音调升高。远离时 '+gap(far.interval)
     +' 到一个波峰，接收 '+hz(far.heard)+'，音调降低。';
@@ -2045,9 +2072,20 @@ function render(){
   $('dopPhase').textContent=tail?'听者仍收到在途波':r?(names[r.phase]||'波峰连续抵达')+(s.motion==='stopped'?'':' · '+rates[s.motion]):
     s.power?'等连续波峰抵达':'等待蜂鸣器发声';
   const required=lab.free?freeWindow():targets[progress()];
-  visible('recordBtn',lab.free||Boolean(required&&s.power&&!alreadySaved(required)&&M.take(s,required)));
-  if($('benchFeedback').hidden&&required){
-    $('hintPop').textContent=M.take(s,required)?names[required]+'已取到，可以保存。':$('taskHint').textContent;
+  const ready=!!(required&&!alreadySaved(required)&&M.take(s,required));
+  const a=soundActions(s,required,lab.free?[]:guided(),ready,lab.free,lab.done);
+  for(const [id,on] of [['dopSlow',a.speed],['dopFast',a.speed],['dopStop',a.stop],['recordBtn',a.record]]){
+    if($(id).hidden===on)visible(id,on);
+  }
+  const notice=$('pairNotice');
+  if(notice.textContent!==a.notice)notice.textContent=a.notice;
+  if(notice.hidden===!!a.notice)notice.hidden=!a.notice;
+  if(!lab.free&&$('benchFeedback').hidden&&required){
+    const hint=a.notice||(!s.power?'先打开杆端蜂鸣器。':
+      required==='still'&&a.stop?'先停杆，等静止波峰抵达。':
+      ready?names[required]+'已取到，可以保存。':
+      a.speed?'选慢转或快转，连续观察同一次转动。':$('taskHint').textContent);
+    if($('hintPop').textContent!==hint)$('hintPop').textContent=hint;
   }
   rig();trace();updateTone();
 }
@@ -2107,7 +2145,7 @@ launch({
     '接收 '+hz(row.heard)+' · 间隔 '+gap(row.interval)];},
   record:save,analyze:compare,
   showRecord:()=>lab.free||progress()<targets.length,
-  showAnalysis:()=>progress()===targets.length||lab.free&&Boolean(compare()),
+  showAnalysis:()=>!lab.done&&(progress()===targets.length||lab.free&&Boolean(compare())),
   async demo(d){
     await d.press('dopSwitch',()=>switchPower(true));await d.wait(900);await d.record();
     await d.press('dopSlow',()=>moveArm('slow'));await d.wait(1050);await d.record();
@@ -2894,7 +2932,7 @@ launch({
       installDesktopPanels();
     })();
   </script>
-<script type="application/json" data-middle-task-config>{"liveHint": true, "recordLabel": "保存本次观察", "analysisLabel": "比较三次观察", "steps": [{"title": "启动蜂鸣器，听静止参考", "hint": "开启杆端蜂鸣器。保持竹竿静止，等听者接收到连续波峰，再保存参考。"}, {"title": "转动竹竿，观察接近时的音调", "hint": "沿圆周推竹竿或按慢转。原发声频率不变，等到接近窗口可测后保存。"}, {"title": "在同一转速观察远离窗口", "hint": "保持杆转动，等待同一条件下的远离窗口。比较波峰间隔并保存。"}, {"title": "比较三次实际接收频率", "hint": "对照静止、接近与远离记录。听者固定，比较声源沿视线方向的运动如何影响接收频率。"}], "controls": [{"id": "dopSlow", "steps": [2, 3]}, {"id": "dopFast", "steps": [2, 3]}, {"id": "dopStop", "steps": [2, 3, 4]}, {"id": "dopReverse", "steps": []}]}</script>
+<script type="application/json" data-middle-task-config>{"liveHint": true, "recordLabel": "保存本次观察", "analysisLabel": "比较三次观察", "steps": [{"title": "启动蜂鸣器，听静止参考", "hint": "开启杆端蜂鸣器。保持竹竿静止，等听者接收到连续波峰，再保存参考。"}, {"title": "转动竹竿，观察接近时的音调", "hint": "沿圆周推竹竿或按慢转。原发声频率不变，等到接近窗口可测后保存。"}, {"title": "在同一转速观察远离窗口", "hint": "保持杆转动，等待同一条件下的远离窗口。比较波峰间隔并保存。"}, {"title": "比较三次实际接收频率", "hint": "对照静止、接近与远离记录。听者固定，比较声源沿视线方向的运动如何影响接收频率。"}], "controls": [{"id": "dopSlow", "steps": [2, 3]}, {"id": "dopFast", "steps": [2, 3]}, {"id": "dopStop", "steps": [1, 2, 3, 4]}, {"id": "dopReverse", "steps": []}]}</script>
 <style>
 #taskCard .lesson-actions,#taskCard .lesson-actions > :is(div,section,fieldset){
   display:flex;align-items:center;flex-wrap:wrap;gap:6px;min-width:0;max-width:100%;

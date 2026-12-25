@@ -859,6 +859,7 @@
   .live-values{color:inherit;flex:1 1 300px;font-variant-numeric:tabular-nums}
   .live-values > span{white-space:nowrap}
   #rollReadout{font-weight:700}
+  #apparatusControls #releaseButton{min-height:44px}
   .inspection{display:flex;flex:1 1 100%;align-items:center;gap:10px;font-size:13px}
   .inspection label{white-space:nowrap}
   .inspection input{flex:1 1 auto;min-width:62px;max-width:430px;height:38px;accent-color:#4daec9}
@@ -1727,6 +1728,26 @@
     ui.feedback = setTimeout(() => $('#checkmark').classList.remove('active'),600);
   }
 
+  function trackStep(s,k,busy) {
+    if(s.mode==='free')return {release:true,dock:true,record:true};
+    if(busy||k===3)return {};
+    const match=['none','forward','side'][k]===condition(s.magnet);
+    const observed=s.phase==='observed'&&s.current?.end&&!s.current.recorded;
+    if(!match)return {dock:!!s.magnet};
+    if(observed)return {retry:true,record:true};
+    return {release:true};
+  }
+  const launchButton=$('#releaseButton'),launchHome=launchButton.parentElement;
+  function syncTrajectory(s,k,busy){
+    const a=trackStep(s,k,busy);
+    // Keep the original retry action next to the trajectory it replaces.
+    const home=a.retry?$('#apparatusControls'):launchHome;
+    if(launchButton.parentElement!==home)home.insertBefore(launchButton,a.retry?$('#overlayBox'):$('#dockMagnetBtn'));
+    launchButton.hidden=!(a.release||a.retry);
+    $('#dockMagnetBtn').hidden=!a.dock;
+    $('#recordBtn').hidden=!a.record;
+  }
+
   function currentHint(s) {
     if (s.complete) return '打开数据面板，对照三组已记录的轨迹和结论。';
     const k = step(s);
@@ -1777,12 +1798,10 @@
     $('#dockMagnetBtn').disabled = busy || !s.magnet || ui.auto || Boolean(ui.drag);
     $('#inspectSlider').disabled = ui.auto;
     $('#overlayToggle').disabled = ui.auto;
-    $('#dockMagnetBtn').hidden = !free && (!s.magnet || k === 3);
-    $('#recordBtn').hidden = !free && (!inspected || !s.current.end || s.current.recorded ||
-      ['none','forward','side'][k] !== condition(s.magnet));
-    $('#recordBtn').disabled = ui.auto && !ui.acting;
+    syncTrajectory(s,k,busy);
+    $('#recordBtn').disabled = Boolean(ui.drag) || ui.auto && !ui.acting;
     $('#analyzeBtn').hidden = !free && (k !== 3 || s.complete);
-    $('#analyzeBtn').disabled = s.complete || ui.auto && !ui.acting;
+    $('#analyzeBtn').disabled = Boolean(ui.drag) || s.complete || ui.auto && !ui.acting;
     text($('#autoDemoBtn'),ui.auto?'退出演示':'演示模式');
     $('#autoDemoBtn').disabled = free;
     text($('#freeBtn'),free?'退出自由模式':'自由模式');
@@ -1803,6 +1822,12 @@
 
   function release() {
     if (!allowed() || ui.drag) return false;
+    const s=lab.read(),k=step(s);
+    const a=trackStep(s,k,lab.isBusy());
+    if(s.mode==='guided'&&!a.release&&!a.retry){
+      feedback(currentHint(s),true);
+      return false;
+    }
     return apply(lab.release(),() => { ui.sample = null; });
   }
 
@@ -1811,7 +1836,7 @@
   }
 
   function record() {
-    if (!allowed()) return;
+    if (!allowed() || ui.drag) return;
     apply(lab.record(),() => {
       if (!ui.open) ui.unread++;
       if (lab.read().mode === 'guided') markSuccess();
@@ -1819,7 +1844,7 @@
   }
 
   function analyze() {
-    if (!allowed()) return;
+    if (!allowed() || ui.drag) return;
     apply(lab.compare(),() => {
       setPanel(true);
       if (lab.read().complete) $('#doneMask').style.display = 'flex';
@@ -1990,6 +2015,7 @@
     };
     aim();
     await wait(AUTO_DEMO_TIMING.aim,token);
+    if (!button.contains(aim())) throw Error('AUTO_CONTROL_HIT_MISMATCH: '+button.id);
     cursor.classList.add('pulse');
     await wait(AUTO_DEMO_TIMING.press,token);
     if (!button.contains(aim())) throw Error(`AUTO_CONTROL_HIT_MISMATCH: ${button.id}`);

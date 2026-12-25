@@ -1255,10 +1255,32 @@ function showToast(text){$('#toast').textContent=text;$('#toast').classList.add(
 function setStatus(text){state.status=text;$('#statusTag').textContent='状态：'+text}
 function warn(text){if(!state.freeMode)state.warning=true;showToast(text);syncUI();return false}
 function setModeLabel(){$('#modeTag').textContent=state.autoPlaying?(state.autoPaused?'演示模式 · 已暂停':'演示模式 · 自动运行'):state.freeMode?'自由模式 · 自主探索':state.completed?'闯关模式 · 已通关':`闯关模式 · 关卡 ${state.currentTask+1}/4`}
+function meterActions(s,r,raw){
+  if(s.freeMode)return {input:true,record:true,analyze:true,hint:''};
+  if((s.completed&&(s.currentTask!==3||s.analysis))||s.currentTask===0)return {input:false,record:false,analyze:false,hint:''};
+  const calibrated=Math.abs(s.rs-8)<=.01;
+  const compare=s.currentTask===3;
+  const segment=(s.currentTask===1?['a','b']:['c','d']).includes(r.segment);
+  const ready=!compare&&s.closed&&!s.drag&&calibrated&&segment&&r.valid&&s.stableMs>=150;
+  const hint=!calibrated?'将滑动变阻器调回 8.0 Ω，保持各次测量条件相同。':
+    !compare&&s.closed&&!s.drag&&(!r.valid||!segment)?'请先断电，再把红、黑探针分别接到本关同一导体的 H、L 端。':'';
+  return {input:ready,record:ready&&raw.trim()!=='',analyze:compare&&!s.drag&&calibrated,hint};
+}
+const entry=$('#readingInput'),entryRow=entry.closest('.reading-row');
+let meterHint='';
+function syncMeter(reading=M.reading(state)){
+  const a=meterActions(state,reading,entry.value);
+  if(entryRow.hidden===a.input)entryRow.hidden=!a.input;
+  if($('#recordBtn').hidden===a.record)$('#recordBtn').hidden=!a.record;
+  if($('#analyzeBtn').hidden===a.analyze)$('#analyzeBtn').hidden=!a.analyze;
+  meterHint=a.hint;
+}
+window.__labCurrentTaskHint=()=>meterHint;
+entry.addEventListener('input',()=>syncMeter());
 function syncUI(){setModeLabel();canvas.style.touchAction=state.autoPlaying?'pan-y':'none';$('.toolbar').classList.toggle('demo-active',state.autoPlaying);$('#taskStep').textContent=`关卡 ${state.currentTask+1} / 4`;$('#taskText').textContent=tasks[state.currentTask][0];$('#taskHint').textContent=tasks[state.currentTask][1];$('#hintPop').textContent=state.freeMode?'断电后可改变样本参数；记录按电源、滑阻与全部样本条件分组。不同条件不能直接混比。':'红针接 H，黑针接 L。点击刀闸通断；拖动滑片改变串联电阻。电压表每小格 0.1 V，估读到 0.01 V。先断电，再拖动探针到另一导体的夹口。';
  $('#dots').innerHTML=tasks.map((_,i)=>`<span class="dot ${i<state.currentTask||state.completed?'done':i===state.currentTask?'active':''}" style="${state.warning&&i===state.currentTask?'background:#ff6b6b':''}"></span>`).join('');
  $('#taskCard').classList.toggle('free-mode',state.freeMode);$('#taskCard').dataset.mode=state.freeMode?'free':'challenge';$('#resetBtn').textContent=state.autoPlaying?(state.autoPaused?'继续演示':'暂停演示'):state.freeMode?'重置操作':'重置关卡';$('#autoDemoBtn').textContent=state.autoPlaying?'退出演示':'演示模式';$('#autoDemoBtn').disabled=state.freeMode;$('#freeBtn').textContent=state.freeMode?'退出自由模式':'自由模式';$('#freeBtn').disabled=state.autoPlaying;$('#freeControls').hidden=!state.freeMode;
- $('#recordBtn').disabled=state.autoPlaying;$('#analyzeBtn').disabled=state.autoPlaying;$('#readingInput').disabled=state.autoPlaying;$('#clearBtn').disabled=state.autoPlaying;$('#analyzeBtn').hidden=!state.freeMode&&state.currentTask<3;$('#conclusion').hidden=!state.analysis;$('#conclusion').innerHTML=state.analysis?state.analysis.text:'';syncPanels();}
+ $('#recordBtn').disabled=state.autoPlaying;$('#analyzeBtn').disabled=state.autoPlaying;$('#readingInput').disabled=state.autoPlaying;$('#clearBtn').disabled=state.autoPlaying;syncMeter();$('#conclusion').hidden=!state.analysis;$('#conclusion').innerHTML=state.analysis?state.analysis.text:'';syncPanels();}
 function showCheck(){$('#checkmark').classList.add('active');clearTimeout(showCheck.timer);showCheck.timer=setTimeout(()=>$('#checkmark').classList.remove('active'),520)}
 function advance(){if(state.freeMode||state.completed)return;state.warning=false;showCheck();state.currentTask=Math.min(3,state.currentTask+1);syncUI()}
 function rowsCurrent(){return state.records.filter(r=>r.groupKey===M.groupKey(state))}
@@ -1679,6 +1701,7 @@ for(const event of ['pointerup','pointercancel','lostpointercapture'])canvas.add
   state.analysis=d.before.analysis;state.touched=d.before.touched;
   $('#readingInput').value=d.before.draft;setStatus(d.before.status);renderData();syncUI();
  }
+ syncMeter();
  if(canvas.hasPointerCapture(e.pointerId))canvas.releasePointerCapture(e.pointerId);
  draw();e.preventDefault();
 });
@@ -1688,9 +1711,12 @@ function frame(now){
  if(!state.autoPaused){
   const reading=M.reading(state),target=reading.value;
   state.pointer+=(target-state.pointer)*(1-Math.exp(-dt/120));
+  const stable=state.stableMs>=150;
   if(reading.valid&&Math.abs(target-state.pointer)<.003)state.stableMs+=dt;
   else state.stableMs=0;
-  checkProgress();draw();
+  checkProgress();
+  if(stable!==(state.stableMs>=150))syncMeter(reading);
+  draw();
  }
  state.rafId=requestAnimationFrame(frame);
 }
@@ -1700,12 +1726,25 @@ function cursor(p,press=false){if(state.autoPlaying)revealDemo(stage.getBounding
 async function path(from,to,id,onMove){cursor(from,true);await sleep(timing.press,id);for(let i=1;i<=40;i++){await sleep(timing.drag/40,id);const p={x:from.x+(to.x-from.x)*i/40,y:from.y+(to.y-from.y)*i/40};onMove(p);cursor(state.drag?.type==='probe'?state.drag.point:p,true)}cursor(to)}
 async function autoProbe(name,terminalId,id){const from=probeEnd(name);cursor(from);await sleep(timing.aim,id);const to={get x(){return state.layout.terminals[terminalId].x},get y(){return state.layout.terminals[terminalId].y}};startProbe(name,from,true);await path(from,to,id,moveProbe);checkpoint(id);endProbe(to);await sleep(timing.observe,id)}
 async function autoSwitch(id){const p=state.layout.handle;cursor(p);await sleep(timing.aim,id);cursor(p,true);toggleSwitch(true);await sleep(timing.press,id);cursor(p);await sleep(timing.observe,id)}
-async function autoButton(selector,fn,id){setPanelCollapsed(controlDock,false);await sleep(timing.panel,id);const b=$(selector);revealDemo(b);const a=b.getBoundingClientRect(),s=stage.getBoundingClientRect();cursor({x:a.x-s.x+a.width/2,y:a.y-s.y+a.height/2});await sleep(timing.aim,id);$('#demoCursor').classList.add('press');fn();await sleep(timing.press,id);$('#demoCursor').classList.remove('press')}
+async function autoButton(selector,fn,id){
+ // The task card owns these controls. The legacy drawer has no measurable body between readings.
+ await sleep(timing.panel,id);
+ const b=$(selector);
+ const aim=press=>{
+  if(!b.getClientRects().length)throw new Error('AUTO_HIDDEN '+selector);
+  revealDemo(b);
+  const a=b.getBoundingClientRect(),s=stage.getBoundingClientRect();
+  cursor({x:a.x-s.x+a.width/2,y:a.y-s.y+a.height/2},press);
+ };
+ aim(false);await sleep(timing.aim,id);aim(true);
+ await sleep(timing.press,id);aim(false);fn();
+ $('#demoCursor').hidden=true;
+}
 async function autoRecord(id){
  const meter=state.layout.meter;
  revealDemo(stage.getBoundingClientRect().top+meter.y-meter.r,stage.getBoundingClientRect().top+meter.y+meter.r);
  await sleep(timing.reading,id);
- await autoButton('#readingInput',()=>{$('#readingInput').value=M.reading(state).value.toFixed(2)},id);const before=state.records.length;await autoButton('#recordBtn',()=>record(true),id);if(state.records.length!==before+1)throw new Error('AUTO_RECORD_NOT_PERSISTED');await sleep(timing.record,id)}
+ await autoButton('#readingInput',()=>{entry.value=M.reading(state).value.toFixed(2);syncMeter()},id);const before=state.records.length;await autoButton('#recordBtn',()=>record(true),id);if(state.records.length!==before+1)throw new Error('AUTO_RECORD_NOT_PERSISTED');await sleep(timing.record,id)}
 function exitAuto(){state.autoRunId++;state.autoPlaying=false;state.autoPaused=false;state.drag=null;$('#demoCursor').hidden=true;restoreTrial()}
 function revealDemo(target, end = target) {
   const inset = 20;
