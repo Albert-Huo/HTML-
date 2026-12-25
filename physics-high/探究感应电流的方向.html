@@ -1807,22 +1807,46 @@ function updatePosition(){
   canvas.setAttribute('aria-valuenow',String(position));
   canvas.setAttribute('aria-valuetext',S.model.pole+' 极朝下，插入位置 '+position+'%');
 }
+function coilActions(m,free,done){
+  const cal=m.circuit==='calibration',side=m.incoming<0?0:1,ready=m.seen.every(Boolean);
+  const closing=cal&&!m.calibrationOn&&!ready,active=!cal&&!done&&!M.complete(m);
+  const target=m.records.filter(r=>r.pole==='N').length<2?'N':'S';
+  const turn=active&&M.closed(m)&&m.pole!==target;
+  const outside=!m.drag&&M.zone(m.position)==='far';
+  const flip=free||turn&&outside;
+  return {
+    calSwitch:cal&&(m.calibrationOn||!m.seen[side]),
+    calLeft:closing&&side===1&&!m.seen[0],calRight:closing&&side===0&&!m.seen[1],
+    enterCoil:cal&&!m.calibrationOn&&ready,
+    leadLeft:free||active&&!m.leads[0],leadRight:free||active&&!m.leads[1],
+    flipMagnet:flip,turnPole:free||active&&M.closed(m)&&outside&&(!m.draft||turn),
+    hint:cal
+      ? m.calibrationOn?'观察表针偏转，断开开关后再换向或拆除支路。'
+        : ready?'两个方向都已观察，拆除校准支路。'
+        : m.seen[side]?'换到另一端流入，再闭合开关观察。'
+        : '闭合开关，观察电流从'+(side?'右':'左')+'端流入时的偏转。'
+      : active&&!M.closed(m)?'接好两根引线，确认回路闭合后再插拔磁铁。'
+      : turn?(flip?'翻转磁铁，让 '+target+' 极朝下。':'先完全拔出磁铁并松手，再换到 '+target+' 极。')
+      : ''
+  };
+}
 function sync(){
   const m=S.model,step=level(),cal=m.circuit==='calibration',connected=M.closed(m);
+  const actions=coilActions(m,S.free,S.done);
   const bench=S.free?'可改变磁极、插拔速度和电路通断':cal?'断开刀闸后点电池换向':'从同一侧沿线圈轴拖动磁铁';
   const desc=cal?'校准开关'+(m.calibrationOn?'闭合':'断开'):connected?'线圈回路闭合':'线圈回路断开';
   $('taskCard').classList.toggle('free-mode',S.free);
   $('taskCard').dataset.mode=S.free?'free':'challenge';
   $('taskStep').textContent=S.free?'自由实验':'关卡 '+(step+1)+' / '+steps.length;
   $('taskText').textContent=S.free?'自由探究磁极、动作和回路通断':steps[step][0];
-  $('taskHint').textContent=S.free?'先接引线比较闭合与开路，再从同一侧插拔磁铁。':steps[step][1];
+  $('taskHint').textContent=S.free?'先接引线比较闭合与开路，再从同一侧插拔磁铁。':actions.hint||steps[step][1];
   $('modeTag').textContent=S.reviewing?'演示模式 · 已完成':S.auto?(S.pause?'演示模式 · 已暂停':'演示模式 · 自动运行'):
     S.free?'自由模式 · 自主探索':S.done?'闯关模式 · 已通关':'闯关模式 · 关卡 '+(step+1)+'/'+steps.length;
   $('statusTag').textContent='状态：'+(S.done?'已完成':desc);
   $('benchNote').textContent=bench;
   if($('benchFeedback').hidden)$('hintPop').textContent=$('taskHint').textContent;
     for(const id of ['reverseCell','toggleKnife'])show(id,cal);
-  for(const id of ['plugBlue','plugOrange','turnPole'])show(id,!cal);
+  for(const id of ['plugBlue','plugOrange'])show(id,!cal);
   $('apparatus').inert=S.auto||S.reviewing;
   $('toggleKnife').setAttribute('aria-pressed',String(m.calibrationOn));
   $('plugBlue').setAttribute('aria-pressed',String(m.leads[0]));
@@ -1838,7 +1862,7 @@ function sync(){
   $('calLeft').setAttribute('aria-pressed',String(m.incoming===-1));
   $('calRight').setAttribute('aria-pressed',String(m.incoming===1));
   $('calLeft').disabled=S.auto||m.calibrationOn;$('calRight').disabled=S.auto||m.calibrationOn;
-  $('enterCoil').hidden=!S.free&&(m.calibrationOn||!m.seen.every(Boolean));
+  for(const id of ['calLeft','calRight','calSwitch','enterCoil','leadLeft','leadRight','flipMagnet','turnPole'])show(id,actions[id]);
   $('calSwitch').textContent=m.calibrationOn?'断开校准开关':'闭合校准开关';
   for(const [id,index,color] of [['leadLeft',0,'蓝色'],['leadRight',1,'橙色']]){
     $(id).setAttribute('aria-pressed',String(m.leads[index]));
@@ -1851,7 +1875,6 @@ function sync(){
   $('resetBtn').disabled=S.reviewing;
   $('resetBtn').textContent=S.auto?(S.pause?'继续演示':'暂停演示'):S.free?'重置自由实验':'重置关卡';
   showObservation(sceneTime());
-  show('flipMagnet',!cal&&!S.done&&(S.free||m.pole==='S'||m.records.filter(r=>r.pole==='N').length===2));
   show('analysisBtn',!S.done&&(S.free?m.records.length>0:M.complete(m)));
   Array.from($('dots').children).forEach((dot,i)=>{
     dot.classList.toggle('done',S.done||(!S.free&&i<step));
@@ -2023,9 +2046,13 @@ function cursorAt(x,y,press=false){
 async function clickDemo(id,fn,token){
   const button=$(id);
   (button.closest('#apparatus')||button).scrollIntoView({block:'center'});
-  const box=button.getBoundingClientRect(),cx=box.left+box.width/2,cy=box.top+box.height/2;
-  cursorAt(cx,cy);await wait(timing.aim,token);
-  cursorAt(cx,cy,true);await wait(timing.press,token);
+  function aim(press){
+    const box=button.getBoundingClientRect();
+    if(!box.width||!box.height)throw new Error('DEMO_TARGET_HIDDEN '+id);
+    cursorAt(box.left+box.width/2,box.top+box.height/2,press);
+  }
+  aim(false);await wait(timing.aim,token);
+  aim(true);await wait(timing.press,token);
   if(!fn())throw new Error('DEMO_ACTION_REJECTED '+id);
   $('autoCursor').hidden=true;
 }

@@ -1582,6 +1582,9 @@ function renderRecords(){
       if(locked)return;
       lab.records = lab.records.filter(saved => saved.id !== record.id);
       lab.unread.delete(record.id);
+      if(record.id===lab.state.savedRecordId){
+        Object.assign(lab.state,{visible:null,hidden:null,observed:null,measuredH:null,savedRecordId:null});
+      }
       invalidateResult();
       note();renderRecords();sync();
     };
@@ -1641,7 +1644,7 @@ function sync(){
   $('taskCard').dataset.mode=lab.free?'free':'challenge';
   $('taskStep').textContent=lab.free?'自由实验':'关卡 '+(step+1)+' / '+n;
   $('taskText').textContent=lab.free?specification.freeTitle:steps[step][0];
-  $('taskHint').textContent=lab.free?specification.freeHint:steps[step][1];
+  $('taskHint').textContent=lab.free?specification.freeHint:waterHint()||steps[step][1];
   if($('benchFeedback').hidden)$('hintPop').textContent=$('taskHint').textContent;
   $('modeTag').textContent=lab.auto?(lab.pause?'演示模式 · 已暂停':'演示模式 · 自动运行'):
     lab.free?'自由模式 · 自主探索':lab.done?'闯关模式 · 已通关':'闯关模式 · 关卡 '+(step+1)+'/'+n;
@@ -1679,15 +1682,20 @@ function reset(){
   $('autoCursor').hidden=true;$('autoCursor').classList.remove('press');
   specification.reset?.();note();renderRecords();dataPanel(false);sync();
 }
+function beginExploration(s){
+  // Keep the instruments in place, but collect independent boundary readings.
+  return {...s,observed:null,measuredH:null,visible:null,hidden:null,savedRecordId:null,oppositeView:false};
+}
 function resetExploration(){
   const entry=structuredClone(lab.manual);
   reset();
-  restore({...entry,free:true,freeFresh:true,done:false});
+  restore({...entry,state:beginExploration(entry.state),free:true,freeFresh:true,done:false});
 }
 function toggleFree(){
   if(lab.auto)return;
   if(!lab.free){
     lab.manual=snapshot();
+    lab.state=beginExploration(lab.state);
     lab.free=true;lab.freeFresh=true;lab.done=false;
     closeCompletion();
     note();renderRecords();sync();
@@ -1711,6 +1719,7 @@ async function sleep(ms,token){
   }
 }
 function cursorAt(el,fraction=.5){
+  if(!el.getClientRects().length)throw new Error('DEMO_TARGET_HIDDEN '+el.id);
   const target=el.getBoundingClientRect(),cursor=$('autoCursor');
   cursor.hidden=false;cursor.style.left=target.left+target.width*fraction+'px';
   cursor.style.top=target.top+target.height/2+'px';
@@ -1718,13 +1727,16 @@ function cursorAt(el,fraction=.5){
 function demonstrator(token){
   return {
     async press(id,fn){
-      const el=$(id);el.scrollIntoView({block:'nearest'});
+      // Let the task card reveal the next control group before locating it.
+      await sleep(30,token);
+      const el=$(id);el.scrollIntoView({block:'center',behavior:'instant'});
       cursorAt(el);await sleep(AUTO_DEMO_TIMING.aim,token);
-      $('autoCursor').classList.add('press');await sleep(AUTO_DEMO_TIMING.press,token);
+      cursorAt(el);$('autoCursor').classList.add('press');await sleep(AUTO_DEMO_TIMING.press,token);
       const ok=fn();$('autoCursor').classList.remove('press');$('autoCursor').hidden=true;
       if(ok===false)throw new Error('DEMO_OPERATION_REJECTED '+id);
     },
     async trace(id,surface,start,end,setter){
+      await sleep(30,token);
       const el=$(id),marker=$('autoCursor');
       const area=el.getBoundingClientRect();
       const initialY=area.top+(area.height*start.y/surface.height);
@@ -1738,6 +1750,7 @@ function demonstrator(token){
         marker.style.top=box.top+box.height*point.y/surface.height+'px';
       }
       markAt(start);await sleep(AUTO_DEMO_TIMING.aim,token);
+      markAt(start);
       marker.classList.add('press');await sleep(AUTO_DEMO_TIMING.press,token);
       for(let i=1;i<=9;i++){
         const u=i/9,point={x:start.x+u*(end.x-start.x),y:start.y+u*(end.y-start.y)};
@@ -1764,9 +1777,15 @@ function demonstrator(token){
     async analyze(){await sleep(AUTO_DEMO_TIMING.analysis,token);await this.press('analysisBtn',analysis);}
   };
 }
+function restoreBeforeDemo(){
+  const saved=lab.beforeDemo;
+  lab.beforeDemo=null;reset();
+  if(saved)restore(saved);
+}
 async function autoDemo(){
-  if(lab.auto){reset();return;}
+  if(lab.auto){restoreBeforeDemo();return;}
   if(lab.free)return;
+  lab.beforeDemo=snapshot();
   reset();lab.auto=true;sync();
   const token=lab.token;
   try{
@@ -1774,10 +1793,10 @@ async function autoDemo(){
     if(!lab.done)throw new Error('DEMO_COMPLETION_MISSING');
   }catch(error){
     if(error.message!=='DEMO_CANCELLED'&&token===lab.token){
-      console.error(error);reset();note('演示已停止并回到关卡 1。',true);
+      console.error(error);restoreBeforeDemo();note('演示已停止，已恢复手测。',true);
     }
   }finally{
-    if(token===lab.token){lab.auto=false;lab.pause=false;renderRecords();
+    if(token===lab.token){lab.beforeDemo=null;lab.auto=false;lab.pause=false;renderRecords();
       $('autoCursor').hidden=true;$('autoCursor').classList.remove('press');sync();}
   }
 }
@@ -2027,8 +2046,9 @@ function moveCursor(kind,value){
   }
   lab.freeFresh=false;render();
 }
-function view(position=lab.state.probe,settle=true){
+function view(position=lab.state.probe,settle=true,oppositeView=false){
   if(!M.inspect(lab.state,position))return false;
+  lab.state.oppositeView=oppositeView;
   if(settle)return changed();
   lab.freeFresh=false;render();return true;
 }
@@ -2038,7 +2058,7 @@ function edgeView(){
 }
 function opposite(){
   const s=lab.state;
-  return view(s.probe===0?-(M.radius(s)+.2):-s.probe);
+  return view(s.probe===0?-(M.radius(s)+.2):-s.probe,true,true);
 }
 function tangent(){
   const s=lab.state;
@@ -2081,23 +2101,46 @@ const opticalStatus={
   transmitted:'露水面透射 · 可从这一空气侧视向看见针尖',
   critical:'临界光贴水面行进 · 没有射入上方空气',
 };
+function waterHint(){
+  const s=lab.state;
+  if(guided().length===2)return '';
+  if(guided().some(row=>row.disk===s.disk))return '这一只圆塞已记录，换另一只独立复测。';
+  if(s.measuredR===null)return '拖动俯视尺读线到塞边，从针轴量出半径。';
+  if(M.result(s))return '两档相邻的实读深度已齐，保存本次观察。';
+  if(s.visible?.h===s.h)return '已留可见档。将针调浅 1 mm，重新观察塞缘外的光路。';
+  if(!Object.values(s.diagnostics).every(Boolean))return '拖动水面取光点，分别观察塞内遮挡、露水透射和全反射。';
+  if(!s.observed)return '重新观察塞缘外的光路，再从水面量到针尖。';
+  if(s.observed.kind==='critical')return '临界光贴着水面，不能当作透射光。重新观察塞缘外。';
+  return '';
+}
+function waterActions(s,free,measuring){
+  const all=Object.values(s.diagnostics).every(Boolean);
+  const radius=s.measuredR!==null,depth=s.measuredH===s.h;
+  const current=s.observed?.h===s.h?s.observed:null;
+  const stored=s.visible?.h===s.h,complete=!!M.result(s);
+  const active=measuring&&radius&&!stored&&!complete;
+  const edge=current&&Math.abs(current.rho-M.radius(s)-.2)<1e-6;
+  const evidence=current&&(current.kind==='transmitted'||current.kind==='reflected'&&current.rho<=M.radius(s)+1);
+  const reading=active&&all&&!!evidence;
+  const compare=active&&!depth&&!s.visible&&current?.kind==='transmitted';
+  return {
+    readRadius:measuring&&!radius,
+    readDepth:!depth&&(free||reading),
+    takeBoundary:depth&&(free?radius&&all&&!!current&&!complete:reading),
+    nearEdge:free||active&&!edge&&(!reading||current.kind==='reflected'),
+    observeRay:free||active&&!current,
+    otherSide:free||compare&&!s.oppositeView,
+    criticalRay:free||compare&&s.oppositeView&&M.exists(s),
+  };
+}
 function render(){
   const s=lab.state,ray=M.ray(s);
   const measuring=lab.free||!guided().some(row=>row.disk===s.disk);
-  const observedKinds=Object.values(s.diagnostics).every(Boolean);
-  const canReadDepth=measuring&&(lab.free||s.measuredR!==null&&observedKinds);
-  const readyDepth=s.measuredH===s.h;
-  visible('readRadius',measuring&&s.measuredR===null);
-  visible('readDepth',canReadDepth&&!readyDepth);
-  visible('takeBoundary',measuring&&observedKinds&&s.measuredR!==null&&readyDepth&&s.observed?.h===s.h&&!M.result(s));
+  const actions=waterActions(s,lab.free,measuring);
+  for(const [id,enabled] of Object.entries(actions))visible(id,enabled);
   for(const id of ['readRadius','readDepth','takeBoundary'])$(id).disabled=lab.auto;
   $('diskSelect').value=String(s.disk);
   $('shallower').disabled=s.h===M.minDepth;$('deeper').disabled=s.h===M.maxDepth;
-  const observing=measuring&&s.measuredR!==null;
-  visible('nearEdge',lab.free||observing);
-  visible('otherSide',lab.free||observing&&!s.visible);
-  visible('criticalRay',lab.free||observing&&!s.visible&&M.exists(s));
-  visible('observeRay',lab.free||observing&&!s.visible);
   for(const id of ['nearEdge','otherSide','observeRay'])$(id).disabled=lab.auto;
   $('criticalRay').disabled=lab.auto||!M.exists(s);
   $('waterAngle').textContent=ray.kind==='blocked'?'—':angle(ray.i);

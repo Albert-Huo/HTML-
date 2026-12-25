@@ -1725,7 +1725,7 @@ function sync(){
   $('taskCard').dataset.mode=lab.free?'free':'challenge';
   $('taskStep').textContent=lab.free?'自由实验':'关卡 '+(step+1)+' / '+n;
   $('taskText').textContent=lab.free?specification.freeTitle:steps[step][0];
-  $('taskHint').textContent=lab.free?specification.freeHint:steps[step][1];
+  $('taskHint').textContent=lab.free?specification.freeHint:lightHint(step)||steps[step][1];
   if($('benchFeedback').hidden)$('hintPop').textContent=$('taskHint').textContent;
   $('modeTag').textContent=lab.auto?(lab.pause?'演示模式 · 已暂停':'演示模式 · 自动运行'):
     reviewing()?'演示模式 · 回看':lab.free?'自由模式 · 自主探索':lab.done?'闯关模式 · 已通关':'闯关模式 · 关卡 '+(step+1)+'/'+n;
@@ -1827,6 +1827,7 @@ document.addEventListener('scroll',followCursor,true);
 globalThis.addEventListener?.('resize',followCursor);
 function cursorAt(el,fraction=.5){
   cursorAnchor={el,fraction};
+  if(!el.getClientRects().length)throw new Error('DEMO_TARGET_HIDDEN '+el.id);
   const target=el.getBoundingClientRect(),cursor=$('autoCursor');
   cursor.hidden=false;cursor.style.left=target.left+target.width*fraction+'px';
   cursor.style.top=target.top+target.height/2+'px';
@@ -1836,7 +1837,7 @@ function demonstrator(token){
     async press(id,fn){
       const el=$(id);el.scrollIntoView({block:'center',behavior:'instant'});
       cursorAt(el);await sleep(AUTO_DEMO_TIMING.aim,token);
-      $('autoCursor').classList.add('press');await sleep(AUTO_DEMO_TIMING.press,token);
+      cursorAt(el);$('autoCursor').classList.add('press');await sleep(AUTO_DEMO_TIMING.press,token);
       const ok=fn();$('autoCursor').classList.remove('press');$('autoCursor').hidden=true;
       if(ok===false)throw new Error('DEMO_OPERATION_REJECTED '+id);
     },
@@ -2288,6 +2289,12 @@ function save(){
   note('已保存第 '+lab.records.at(-1).id+' 条记录。'+msg);
   return true;
 }
+function discardReading(row,z,t){
+  if(row.scene==='zinc'&&row.trialId===z.serial){
+    z.obs=null;z.prepared=false;
+  }
+  if(row.scene==='tube'&&row.trialId===t.serial)M.clear(t);
+}
 function remove(row){
   cancel(true);stop();
   const remaining=lab.records.filter(r=>r.id!==row.id);
@@ -2301,11 +2308,18 @@ function remove(row){
       s.tube.level=n===2||n===3&&remaining.some(r=>M.key(r)==='500:1')?2:1;
     }
     lab.state=s;
-  }
+  }else discardReading(row,zinc(),tube());
   resume();return [row];
 }
 const textAt=(id,str)=>{if($(id).textContent!==str)$(id).textContent=str;};
 const pressed=(id,on)=>$(id).setAttribute('aria-pressed',String(on));
+function exposureLabel(z,records){
+  if(z.contact!==null)return '正在预充';
+  const saved=records.find(r=>r.scene==='zinc'&&r.trialId===z.serial);
+  if(saved)return saved.wave===z.wave?'本次读数已保存':'换光后请重新预充';
+  if(z.obs?.angleEnd!=null)return '0.85 s 的读数已锁定';
+  return z.obs?'连续照射 '+z.obs.seconds.toFixed(2)+' s':'连续照射 0.85 s 后读数';
+}
 function zincReadout(){
   const z=zinc();
   textAt('pheZnStatus',status());textAt('pheZnAngle','当前 '+angle(M.angle(z)));
@@ -2315,7 +2329,7 @@ function zincReadout(){
     used(z)?'本次已记录。换光后请重新预充。':!z.on?'请开灯。':z.shade?'请移开挡片。':
     z.aim!==0?'向'+(z.aim<0?'下':'上')+'拖灯架，对准小孔。':ready?'对照读数已保留，当前指针继续响应光照。':'观察张角变化。';
   textAt('pheZnHelp',prompt);
-  textAt('pheWindow',ready?'0.85 s 的读数已锁定':z.obs?'连续照射 '+z.obs.seconds.toFixed(2)+' s':'连续照射 0.85 s 后读数');
+  textAt('pheWindow',exposureLabel(z,lab.records));
   for(const w of [405,254]){
     const r=z.wave===w&&z.obs&&!used(z)?z.obs:latest().get('zn'+w);
     textAt('before'+w,r?angle(r.angleStart):'—');
@@ -2339,32 +2353,64 @@ function tubeReadout(){
     '黄点是当前读数。'+(s.level===1?'弱光扫描用虚线。':'强光扫描用实线。'));
   tubeBoard(s,r);curve($('pheGraph'),[s],r);
 }
+function lightHint(n){
+  const z=zinc(),t=tube();
+  if(n<2){
+    if(n===1&&z.wave!==254)return '先换成 254 nm 紫外光，再重新预充。';
+    if(!z.prepared||used(z))return '按装置上的负电柄，重新给锌板预充。';
+    if(!z.on)return '开灯，再把光源对准锌板小孔。';
+    if(z.shade)return '移开挡片，保持光路畅通。';
+    if(z.aim!==0)return '拖动灯架或点照准锌板，让光照进小孔。';
+    const row=M.zincReading(z);
+    if(row&&!M.usable(row))return '请重新预充，从 36° 开始观察。';
+  }else if(n<5&&t.wave===[620,500,430][n-2]){
+    if(!t.on||!t.circuit||t.shade)return '打开光源、闭合刀闸，确认光路无遮挡。';
+    if(n===2&&t.points.at(-1)?.U!==t.U&&t.points.some(p=>p.U===t.U))return '这个偏压已取过点，请回到最后一次取点的位置或换一个偏压。';
+    if(t.sweep)return '正在扫描，请等曲线完整后再保存。';
+    if(n===3&&latest().has(M.key({wave:t.wave,level:t.level})))return '这一档已保存，换另一档光强再扫描。';
+  }
+  return '';
+}
+function lightActions(z,t,first,n,free,saved,spent,row){
+  const expected=first?(n===0?405:254):[620,500,430][n-2];
+  const choice=(first?z:t).wave!==expected;
+  const store=!!row&&(!first||!spent)&&M.groups[n]?.includes(M.key(row))&&!saved.has(M.key(row))&&M.usable(row);
+  const align=first&&!choice&&!store&&z.prepared&&!spent&&z.contact===null;
+  const tubeStage=!first&&n>=2&&n<=4&&!store&&!t.sweep;
+  const available=level=>M.groups[n]?.includes(t.wave+':'+level)&&!saved.has(t.wave+':'+level);
+  const measure=tubeStage&&!choice&&available(t.level)&&M.current(t).valid;
+  return {
+    pheVisible:free||first&&n===0&&choice,pheUV:free||first&&n===1&&choice,
+    pheZnLamp:free||align&&!z.on,pheZnCenter:free||align&&z.on&&z.aim!==0,
+    pheRed:free||tubeStage&&choice&&n===2,pheGreen:free||tubeStage&&choice&&n===3,
+    pheBlue:free||tubeStage&&choice&&n===4,
+    pheLevel:free||tubeStage&&!choice&&available(3-t.level),
+    pheSample:!first&&(free||measure&&n===2&&t.U>=M.config.saturation&&!t.points.some(p=>p.U===t.U)),
+    pheSweep:!first&&(free||measure&&(n===3||n===4)),
+    recordBtn:free||store
+  };
+}
 function render(){
   const z=zinc(),t=tube(),first=lab.state.scene==='zinc',n=step();
   visible('pheTabs',lab.free);
-  visible('pheVisible',lab.free||n===0);
-  visible('pheUV',lab.free||n===1);
-  visible('pheZnCenter',lab.free||z.aim!==0);
-  visible('pheRed',lab.free||n===2);
-  visible('pheGreen',lab.free||n===3);
-  visible('pheBlue',lab.free||n===4);
   const row=first?M.zincReading(z):M.tubeReading(t);
-  visible('recordBtn',lab.free||row&&M.groups[n]?.includes(M.key(row))&&!latest().has(M.key(row))&&M.usable(row));
+  const actions=lightActions(z,t,first,n,lab.free,latest(),used(z),row);
+  for(const [id,enabled] of Object.entries(actions))visible(id,enabled);
   for(const id of ['pheZnBench','pheZnCompare','pheZnControls'])visible(id,first);
   for(const id of ['pheTubeBench','pheCurve','pheTubeControls'])visible(id,!first);
   $('pheZnCenter').disabled=z.aim===0;
-  visible('pheSample',!first&&(lab.free||n===2));
-  visible('pheSweep',!first&&(lab.free||n===3||n===4));
   visible('conclusionCopy',lab.done);
   for(const id of ['pheSample','pheSweep','pheBias','pheBiasGrip'])$(id).disabled=!!t.sweep;
   for(const id of ['pheCharge','pheZnTab','pheTubeTab'])$(id).disabled=z.contact!==null;
   $('lessonInputs').inert=locked()||lab.done;
   $('labBench').inert=locked()||lab.done;
   textAt('pheZnLamp',z.on?'关灯':'开灯');
-  textAt('pheLevel',t.level===2?'强光 ×2':'弱光 ×1');
+  textAt('pheLevel',lab.free?(t.level===2?'强光 ×2':'弱光 ×1'):(t.level===2?'换弱光 ×1':'换强光 ×2'));
   for(const [id,v] of Object.entries({pheZnTab:first,pheTubeTab:!first,pheZnLamp:z.on,pheVisible:z.wave===405,
     pheUV:z.wave===254,pheZnShade:z.shade,pheTubeLamp:t.on,pheCircuitSwitch:t.circuit,pheTubeShade:t.shade,
-    pheRed:t.wave===620,pheGreen:t.wave===500,pheBlue:t.wave===430,pheLevel:t.level===2}))pressed(id,v);
+    pheRed:t.wave===620,pheGreen:t.wave===500,pheBlue:t.wave===430}))pressed(id,v);
+  if(lab.free)pressed('pheLevel',t.level===2);
+  else $('pheLevel').removeAttribute('aria-pressed');
   for(const [id,v] of Object.entries({pheZnShade:z.shade?'移开锌板遮光片':'插入锌板遮光片',pheTubeShade:t.shade?'移开光电管遮光片':'插入光电管遮光片',
     pheTubeLamp:t.on?'关闭光电管光源':'开启光电管光源',pheCircuitSwitch:t.circuit?'断开收集回路':'闭合收集回路'}))$(id).setAttribute('aria-label',v);
   if(first)zincReadout();else tubeReadout();
