@@ -1243,6 +1243,8 @@ body #app #stage #playfield{position:relative;inset:auto}
   <span><b>计时</b> <output id="springT">—</output></span>
 </div>
 <style>
+#labBench > #springRelease{justify-self:start;align-self:start;min-height:44px;width:auto}
+#lessonInputs[hidden],#lessonInputs label[hidden]{display:none!important}
 @media(min-width:900px){
   #labBench:has(#liveOscillatorGraph:not([hidden])){
     display:grid;grid-template-columns:minmax(0,1.23fr) minmax(0,1fr);
@@ -1521,6 +1523,7 @@ function snapshot(){
 }
 function restore(saved){
   Object.assign(lab,saved);note();renderRecords();dataPanel(false);sync();
+  if(lab.state.running) resume(lab.state);
 }
 function reset(){
   lab.token++;lab.auto=false;lab.pause=false;lab.state=specification.create();
@@ -1647,7 +1650,7 @@ const palette = ['#95e1d1','#fbc287'];
 const steps = byPhoto ? [
   ['为连拍做好准备','点击开启连拍。相机以 0.05 s 为间隔记录小球球心的坐标。'],
   ['从右侧释放并描点','将小球拉到 O 的右侧，松手后等待一轮连拍。分批描点，然后保存。'],
-  ['从左侧释放、重拍和描点','准备下一轮，重新开启连拍。从左侧释放，描点后对照曲线起点。'],
+  ['补拍另一侧并描点','重新开启连拍，从缺少的一侧释放，描点后对照曲线起点。'],
   ['比较两轮位移–时间图','横轴读时刻、纵轴读有符号位移。在同相位的两点间读取周期。']
 ] : [
   ['从 O 右侧松手','将小球沿杆拖到右侧后松手，观察一个往复，再保存端点和过 O 的读数。'],
@@ -1658,7 +1661,24 @@ let motionFrame = 0;
 let pointer = null;
 
 function create() {
-  return { initial:0, pose:model.read(0,0), camera:false, samples:[], plotted:0, running:false, completed:false, trial:1 };
+  return { initial:0, pose:model.read(0,0), camera:false, saved:false, samples:[], plotted:0, running:false, completed:false, trial:1 };
+}
+
+function missingSide(rows) {
+  return [1,-1].find(sign=>!rows.some(row=>Math.sign(row.initial)===sign))??null;
+}
+
+function shotActions(s,rows,free) {
+  if(free)return {pull:true,release:true,camera:true,plot:true,save:s.completed&&s.plotted===s.samples.length};
+  const side=missingSide(rows);
+  if(side===null||s.running)return {};
+  if(!s.completed) {
+    if(!s.camera)return {camera:true};
+    return {pull:true,release:Math.sign(s.initial)===side};
+  }
+  if(s.saved||rows.some(r=>r.trial===s.trial)||Math.sign(s.initial)!==side)return {next:true};
+  const save=s.samples.length===model.frameCount&&s.plotted===s.samples.length;
+  return {retry:true,plot:!save,save};
 }
 
 function progress() {
@@ -1694,21 +1714,27 @@ function release() {
   if (byPhoto && !s.camera) return note('请先开启连拍，再由静止释放小球。',true);
   if (byPhoto && !s.initial) return note('请从离开 O 的位置释放，取得可描绘的位移变化。',true);
   if (!lab.free) {
-    const first = lab.records[0];
-    if (!first && s.initial <= 0) return note('请从 O 右侧拉开再释放。',true);
-    if (first && (s.initial >= 0 || (!byPhoto && Math.abs(s.initial) === Math.abs(first.initial)))) {
-      return note(byPhoto?'请从 O 左侧释放。':'请从 O 左侧拉开，并改用另一个振幅。',true);
-    }
+    const side=missingSide(lab.records);
+    if(side===null)return note('两侧已拍完，请比较两轮位移图。',true);
+    if(Math.sign(s.initial)!==side)return note(side>0?'请从 O 右侧拉开再释放。':'请从 O 左侧拉开再释放。',true);
   }
-  const token = lab.token;
   s.running = true;
   s.samples = [model.photo(s.initial,0)];
-  let t = 0;
+  note();
+  sync();
+  resume(s);
+  return true;
+}
+
+// Restoring a snapshot continues the same exposure. Keep every photo already taken.
+function resume(s) {
+  const token = lab.token;
+  let t = s.pose.t;
   let then = performance.now();
   function animate(now) {
     if (token !== lab.token || s !== lab.state) return;
-    const dt = Math.min((now-then)/1000,0.06);
-    then = now;
+    const dt = clamp((now-then)/1000,0,0.06);
+    then = Math.max(then,now);
     if (!lab.pause && !document.hidden) {
       t = Math.min(model.period,t+dt*0.92);
       s.pose = model.read(s.initial,t);
@@ -1725,10 +1751,7 @@ function release() {
       sync();
     }
   }
-  note();
-  sync();
   motionFrame = requestAnimationFrame(animate);
-  return true;
 }
 
 function operate() {
@@ -1756,14 +1779,17 @@ function record() {
   }
   if (byPhoto && s.plotted < s.samples.length) return note('请先把本轮连拍点全部描在位移–时间图上。',true);
   if (lab.records.some(r=>r.trial===s.trial)) return note('本轮已保存，请准备下一轮。',true);
+  if(!lab.free&&!shotActions(s,lab.records,false).save)return note('请重新准备，补拍缺少的一侧。',true);
   const samples = s.samples.map(p=>({...p}));
   const key = [0,model.frameCount-1].map(index=>samples[index]);
+  s.saved=true;
   return storeRecord({ trial:s.trial, initial:s.initial, samples, period:key[1].t-key[0].t,
     amplitude:Math.max(...samples.map(p=>Math.abs(p.x))), end:samples[0], centre:samples[(model.frameCount-1)/4] });
 }
 
 function analyze() {
   const rows = lab.records.slice(-2);
+  if (!lab.free && missingSide(rows)!==null) return null;
   if (rows.length < 2 || rows.every(r => r.amplitude === 0)) return null;
   if (byPhoto) {
     return { rows, text:'两轮都从各自的端点开始，曲线起点分别为 ' + rows.map(r=>signed(r.initial,1)+' cm').join('、') +
@@ -1883,6 +1909,31 @@ function graph(id, tracks, connect) {
   });
 }
 
+const trigger=$('springRelease'), home=trigger.parentElement;
+function syncExposure(s) {
+  const a=shotActions(s,lab.records,lab.free);
+  const retry=a.retry&&!lab.auto;
+  const host=retry?$('labBench'):home;
+  if(trigger.parentElement!==host)host.insertBefore(trigger,retry?$('benchFeedback'):null);
+  home.hidden=!(a.pull||a.next);
+  $('springPull').parentElement.hidden=!a.pull;
+  // Keep the range the same width as the thumb crosses zero.
+  trigger.style.visibility=a.pull&&!a.release?'hidden':'';
+  trigger.hidden=!(a.pull||a.next||retry);
+  trigger.disabled=s.running;
+  const label=retry?'重拍本轮':s.running?'观察进行中':s.completed?'准备下一轮':'由静止释放';
+  if(trigger.textContent!==label)trigger.textContent=label;
+  visible('springCamera',!!a.camera);
+  visible('plotSamples',!!a.plot);
+  if(lab.free||!$('benchFeedback').hidden||lab.done)return;
+  const side=missingSide(lab.records)>0?'右':'左';
+  const hint=a.camera?'先开启连拍。每隔 0.05 s 记录一次球心的位置。':
+    a.pull?'将小球拖到 O '+side+'侧松手，或用滑杆设定初位移后释放。':
+    s.running?'等待一轮连拍完成。':a.plot?'按拍摄顺序分批描点，直到全部描完。':
+    a.save?'保存本轮描点。':a.next?'准备下一轮，重新开启连拍，从 O '+side+'侧释放。':$('taskHint').textContent;
+  if($('hintPop').textContent!==hint)$('hintPop').textContent=hint;
+}
+
 function render() {
   const s = lab.state;
   const p = s.pose;
@@ -1892,15 +1943,11 @@ function render() {
   $('springT').textContent=s.samples.length?fixed(p.t,2)+' s':'—';
   $('springPull').value=String(s.initial);
   $('springPull').disabled=s.running||s.completed;
-  visible('springRelease',lab.free||!byPhoto||s.camera||s.completed);
-  $('springRelease').disabled=s.running;
-  $('springRelease').textContent=s.running?'观察进行中':s.completed?'准备下一轮':'由静止释放';
-  visible('springCamera',byPhoto&&(lab.free||(!s.camera&&!s.running&&!s.completed)));
+  syncExposure(s);
   $('springCamera').disabled=lab.auto||s.camera||s.running||s.completed;
   $('springCamera').textContent=s.camera?'相机已准备':'开启连拍';
-  visible('plotSamples',byPhoto&&(lab.free||(s.completed&&s.plotted<s.samples.length)));
   $('plotSamples').disabled=lab.auto||!s.completed||s.plotted>=s.samples.length;
-  $('plotSamples').textContent=s.plotted===s.samples.length?'本轮描点完成':'描点 '+s.plotted+' / '+s.samples.length;
+  $('plotSamples').textContent=s.completed&&s.plotted===s.samples.length?'本轮描点完成':'描点 '+s.plotted+' / '+s.samples.length;
   visible('liveOscillatorGraph',byPhoto&&s.plotted>0);
   drawRig();
   if (s.plotted) graph('liveOscillatorGraph',[s.samples.slice(0,s.plotted)],s.plotted===s.samples.length);
@@ -1961,9 +2008,8 @@ launch({
   create,bind,render,record,analyze,chart,progress,
   row:r=>byPhoto?[signed(r.initial,1),r.samples.length+' 点 · 0.05 s',fixed(r.amplitude,1),fixed(r.period,2)]:
     [signed(r.initial,1),fixed(Math.abs(r.end.v),1),fixed(Math.abs(r.centre.v),1),signed(r.end.force,2),signed(r.centre.force,2)],
-  showRecord:()=>!lab.done&&(lab.free||lab.records.length<2)&&
-    (!byPhoto||(lab.state.completed&&lab.state.plotted===lab.state.samples.length)),
-  showAnalysis:()=>!lab.done&&(lab.free||lab.records.length>=2),
+  showRecord:()=>!lab.done&&!!shotActions(lab.state,lab.records,lab.free).save,
+  showAnalysis:()=>!lab.done&&(lab.free||missingSide(lab.records)===null),
   status:()=>lab.state.running?'观测中':lab.state.completed?'本轮观察已完成':lab.state.camera?'连拍准备完成':'准备释放',
   freeTitle:byPhoto?'探索不同初位移的曲线':'从任一侧或平衡位置释放',
   freeHint:byPhoto?'给两轮非零初位移独立连拍，描点后比较。':'改变初位移，观察回复力和速率。可在 O 处无速释放。',
@@ -2761,7 +2807,7 @@ launch({
       installDesktopPanels();
     })();
   </script>
-<script type="application/json" data-middle-task-config>{"liveHint": true, "recordLabel": "保存本轮描点", "analysisLabel": "比较两轮位移图", "steps": [{"title": "为连拍做好准备", "hint": "点击开启连拍。相机以 0.05 s 为间隔记录小球球心的坐标。"}, {"title": "从右侧释放并描点", "hint": "将小球拉到 O 的右侧，松手后等待一轮连拍。分批描点，然后保存。"}, {"title": "从左侧释放、重拍和描点", "hint": "准备下一轮，重新开启连拍。从左侧释放，描点后对照曲线起点。"}, {"title": "比较两轮位移–时间图", "hint": "横轴读时刻、纵轴读有符号位移。在同相位的两点间读取周期。"}]}</script>
+<script type="application/json" data-middle-task-config>{"liveHint": true, "recordLabel": "保存本轮描点", "analysisLabel": "比较两轮位移图", "steps": [{"title": "为连拍做好准备", "hint": "点击开启连拍。相机以 0.05 s 为间隔记录小球球心的坐标。"}, {"title": "从右侧释放并描点", "hint": "将小球拉到 O 的右侧，松手后等待一轮连拍。分批描点，然后保存。"}, {"title": "补拍另一侧并描点", "hint": "重新开启连拍，从缺少的一侧释放，描点后对照曲线起点。"}, {"title": "比较两轮位移–时间图", "hint": "横轴读时刻、纵轴读有符号位移。在同相位的两点间读取周期。"}]}</script>
 <style>
 #taskCard .lesson-actions,#taskCard .lesson-actions > :is(div,section,fieldset){
   display:flex;align-items:center;flex-wrap:wrap;gap:6px;min-width:0;max-width:100%;
