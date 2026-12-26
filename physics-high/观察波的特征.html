@@ -1312,6 +1312,7 @@ body #app #stage #playfield{position:relative;inset:auto}
 #labBench .fine{display:flex;align-items:center;justify-content:space-between;gap:4px;padding:1px 8px 3px;font-weight:650;font-size:14px}
 #app #stage #labBench .fine button{width:54px;height:44px;font-size:22px;margin:0;padding:2px;color:var(--ra-ink);border:1px solid var(--ra-line);background:var(--ra-deep);border-radius:8px;touch-action:manipulation}
 #labBench #waveResult .field-band{flex-wrap:wrap}
+#app #stage #waveResult #waveToggle{min-height:44px;margin:0;padding:4px 10px;font:inherit;font-size:15px;color:var(--ra-ink);border:1px solid var(--ra-line);background:var(--ra-deep);border-radius:8px}
 #labBench #speedReading{font-size:21px;font-variant-numeric:tabular-nums}
 #labBench #historyGraph{max-width:520px;margin:auto}
 #app #stage :is(#historyGraph,#recordChart) svg{display:block;width:100%;background:#102832}
@@ -2120,6 +2121,12 @@ function scene(){
   M.move(s,drag.kind,drag.index,drag.value);
   return s;
 }
+function waveAction(s,free,g){
+  if(free)return 'card';
+  if(!g||!M.aligned(s,g))return null;
+  if(s.phase==='held')return 'bench';
+  return s.phase==='running'&&!M.ready(s)?null:'card';
+}
 function render(){
   const s=scene(),g=goal(),editable=held()&&!stored();
   $('labBench').dataset.held=String(held());
@@ -2129,7 +2136,11 @@ function render(){
     select.disabled=!!drag||!lab.free&&(!g||g[key]===s[key]);
     select.dataset.next=String(!!g&&g[key]!==s[key]);
   }
-  visible('waveToggle',lab.free||!!g);
+  const place=waveAction(s,lab.free,g);
+  const toggle=$('waveToggle'),host=place==='bench'?$('speedReading').parentNode:$('lessonInputs');
+  if(toggle.parentNode!==host)host.append(toggle);
+  visible('waveToggle',!!place);
+  if(drag)$('recordBtn').disabled=$('analysisBtn').disabled=true;
   $('waveToggle').disabled=locked()||!!drag||!correct()||running()&&!M.ready(s);
   text('waveToggle',running()?'冻结测量':held()&&correct()?'继续观测':'开始起振');
   text('waveCondition',status());
@@ -2273,7 +2284,7 @@ launch({
   freeTitle:'改变频率和张力，测量波速',
   freeHint:'任选张力和频率。起振后等两图稳定再冻结，在每图选相邻的两个峰或两个谷。至少保存两组，比较最近两次读数。',
   analysisHint:'请先完成测量并记录。',
-  record:save,showRecord:()=>!!candidate(),showAnalysis:comparable,
+  record:save,showRecord:()=>drag?!$('recordBtn').hidden:!!candidate(),showAnalysis:()=>drag?!$('analysisBtn').hidden:!lab.done&&comparable(),
   columns:['张力 · 频率','位置 x₁ / x₂','窗内 t₁ / t₂','波长 λ','周期 T','实测波速 v'],
   row:r=>[label(r.speedSetting)+' · '+r.frequency+' Hz',fmt(r.x1)+' / '+fmt(r.x2)+' m',fmt(r.localT1)+' / '+fmt(r.localT2)+' s',fmt(r.lambda)+' m',fmt(r.period)+' s',fmt(r.speedMeasured)+' m/s'],
   async demo(d){

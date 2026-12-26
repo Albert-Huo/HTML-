@@ -1901,8 +1901,14 @@ function status(){
 function hint(s){
   if(drag)return '上下拖动夹具，松手后观察液面。';
   if(!lab.free&&!target())return '四次观察已记录。对照零线两侧的液面，分析记录。';
-  if(!allowed(s))return '换用'+M.materials[target().material].name+'，内径 '+fixed(target().diameter)+' mm。';
-  if(s.depth<=0)return '向下拖动或点按夹具，让下口浸入水中。';
+  if(!allowed(s)){
+    const goal=target(),missing=[];
+    if(s.material!==goal.material)missing.push(M.materials[goal.material].name);
+    if(s.diameter!==goal.diameter)missing.push('内径 '+fixed(goal.diameter)+' mm');
+    return '换用'+missing.join('，')+'。';
+  }
+  if(s.depth===0)return '下口刚好接触水面。向下拖动夹具浸入水中，或提管后重新插入。';
+  if(s.depth<0)return '向下拖动或点按夹具，让下口浸入水中。';
   if(stored())return '本次浸入已记录。换管或提离水面再插入。';
   if(M.status(s)==='shallow')return '浸入过浅，继续向下拖动夹具，直到能看清完整液面。';
   if(M.status(s)==='moving')return '观察右上角的液面特写，等弯月面稳定。';
@@ -2086,6 +2092,11 @@ function readouts(s){
   text('capPhase',{stable:'已稳定',moving:'变化中',dry:'未浸水',shallow:'浸入过浅'}[phase]||'超出量程');
   $('capMeter').firstElementChild.style.transform='scaleX('+Math.min(1,s.elapsed/1.8)+')';
 }
+function offerLift(s,free,goal){
+  if(free)return true;
+  if(!goal||!M.same(s,goal))return false;
+  return !['moving','stable'].includes(M.status(s));
+}
 function render(){
   const s=lab.state,goal=target(),disabled=locked()||!!drag;
   const canMove=allowed(s)||s.depth>=0;
@@ -2102,8 +2113,10 @@ function render(){
   $('capGrip').disabled=locked()||(!canMove&&!drag);
   $('capGrip').dataset.held=String(!!drag);
   $('capLift').disabled=disabled||!canMove;
-  visible('capLift',canMove&&(lab.free||!!goal));
-  text('capLift',s.depth>=0?'提管离水':'插入水中');
+  // Keep the card still while the grip is held.
+  if(!drag)visible('capLift',offerLift(s,lab.free,goal));
+  else $('recordBtn').disabled=$('analysisBtn').disabled=true;
+  if(!drag)text('capLift',s.depth>=0?'提管离水':'插入水中');
   visible('conclusionCopy',lab.done);
   text('conclusionCopy',lab.result?.text||'');
   readouts(s);draw();
@@ -2183,9 +2196,12 @@ function bind(){
     if(e.pointerId===drag?.id)interrupt();
   });
   action('capGrip',e=>{if(e.detail===0)lift();});
+  // Pointer capture does not guarantee keyboard focus on the grip.
+  document.addEventListener('keydown',e=>{
+    if(drag&&!locked()&&e.key==='Escape')interrupt();
+  });
   grip.addEventListener('keydown',e=>{
     if(locked())return;
-    if(e.key==='Escape')return interrupt();
     if(drag||!['ArrowUp','ArrowDown'].includes(e.key))return;
     e.preventDefault();
     movePipe(M.round(lab.state.depth+(e.key==='ArrowDown'?1:-1)));
@@ -2214,7 +2230,7 @@ launch({
   freeTitle:'在同一槽水中换管观察',
   freeHint:'自由换管或调节浸深。试试保持管材不变只换内径，再保持内径不变只换管材。',
   analysisHint:'先记录同种管的两个内径，或相同内径的两种管。',
-  record:save,showRecord:()=>!!candidate(),showAnalysis,
+  record:save,showRecord:()=>drag?!$('recordBtn').hidden:!!candidate(),showAnalysis:()=>drag?!$('analysisBtn').hidden:!lab.done&&showAnalysis(),
   columns:['管材','内径','浸深','液面','中央高差'],
   row:r=>[M.materials[r.material].name,fixed(r.diameter)+' mm',fixed(r.depth)+' mm',r.face,signed(r.hSigned)+' mm'],
   async demo(d){

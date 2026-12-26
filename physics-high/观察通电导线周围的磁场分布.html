@@ -2199,6 +2199,15 @@ function history(){
   });
   chart.innerHTML='<svg viewBox="0 0 '+rows.length*100+' 141" aria-label="各次磁针位置和红端指向对照">'+scenes.join('')+'</svg>';
 }
+function wireActions(s,step,free,live){
+  const retry=!free&&s.batch>0;
+  const idle=live&&!s.motion;
+  return {
+    retry,
+    scatter:free||idle&&step<3,
+    tap:free||idle&&s.batch>0&&[0,1,-1][step]===M.current(s)&&(!s.tapped||s.consumed.length>0)
+  };
+}
 function prompt(s){
   if(replay)return '记录回看 · 点“回到现场”继续实验。';
   if(pointer)return pointer.kind==='tap'?'将棒头拖到玻璃板空白处松手。':'松开磁针，等红色 N 极指向稳定。';
@@ -2211,6 +2220,7 @@ function prompt(s){
     if(s.polarity!==(progress()===1?1:-1))return s.on?'先断开刀闸，再点电池反接。':'点侧视图中的电池，调换正负极。';
     return '点侧视图中的刀闸合闸，再轻敲。';
   }
+  if(!lab.free&&s.consumed.length)return '重新轻敲玻璃板，观察后补存这一组。';
   if(!s.tapped)return '点轻敲棒，或把棒头拖到板上松开。';
   if(!lab.free&&progress()===1&&!s.seen.some(p=>M.apart(p,s.probe)))
     return '换个方位观察。拖动磁针或点另一标记。';
@@ -2230,6 +2240,13 @@ function render(){
   $text('tapCount','已轻敲 '+s.count+' 次');
   $text('patternText',!s.batch?'未撒铁屑':s.motion?.kind==='tap'?'轻敲中':!s.tapped&&s.pattern?'保留上次环纹':s.pattern?'铁屑呈环形':'铁屑无规则');
   const ref=anchor();
+  const next=wireActions(s,progress(),lab.free,!replay&&!pointer);
+  const scatter=$('wireScatter'),tap=$('wireTap');
+  const host=next.retry?$('wireReturn').parentNode:tap.parentNode;
+  if(scatter.parentNode!==host)host.prepend(scatter);
+  $text('wireScatter',next.retry?'重新撒匀':'撒匀铁屑');
+  visible('wireScatter',next.scatter);
+  visible('wireTap',next.tap);
   visible('wireReturn',!!ref&&!replay&&!M.same(s.probe,ref));
   visible('wireLive',!!replay);
   if(ref)$text('wireReturn','回到'+point(ref));
