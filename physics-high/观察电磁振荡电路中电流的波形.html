@@ -1373,7 +1373,7 @@ body #app #stage #playfield{position:relative;inset:auto}
   <div class="dock-header"><span>实验面板</span><button id="controlToggleBtn" type="button">展开</button></div>
   <div class="dock-body"><button class="sheet-close" id="controlSheetCloseBtn" type="button" aria-label="收起实验面板" title="收起">⌄</button>
 <div class="control-content">
-<div class="lesson-actions">
+<div class="lesson-actions" id="oscSettings">
 <button type="button" id="oscWeak" aria-pressed="true">弱阻尼 4 Ω</button>
 <button type="button" id="oscStrong" aria-pressed="false">较强 18 Ω</button>
 <button type="button" id="oscSmallC" aria-pressed="true">100 μF</button>
@@ -1822,6 +1822,8 @@ function demonstrator(token){
     async press(id,fn){
       const el=$(id);el.scrollIntoView({block:'center',behavior:'instant'});
       cursorAt(el);await sleep(AUTO_DEMO_TIMING.aim,token);
+      if(!el.getClientRects().length)throw new Error('DEMO_OPERATION_HIDDEN '+id);
+      el.scrollIntoView({block:'center',behavior:'instant'});cursorAt(el);
       $('autoCursor').classList.add('press');await sleep(AUTO_DEMO_TIMING.press,token);
       const ok=fn();$('autoCursor').classList.remove('press');$('autoCursor').hidden=true;
       if(ok===false)throw new Error('DEMO_OPERATION_REJECTED '+id);
@@ -2137,11 +2139,25 @@ function status(){
   if(!s.done)return '振荡采样中';
   return s.saved?'已保存':s.cursor==null?'波形保持':'逐点回看';
 }
+function oscChoices(s,goal,free){
+  const change=goal&&!M.busy(s);
+  const r=change&&goal.R!==s.params.R;
+  const c=change&&goal.C!==s.params.C;
+  return {
+    oscWeak:free||Boolean(r&&goal.R===4),oscStrong:free||Boolean(r&&goal.R===18),
+    oscSmallC:free||Boolean(c&&goal.C===.0001),oscLargeC:free||Boolean(c&&goal.C===.00022)
+  };
+}
 function guide(s){
   const t=target();
   if(!lab.free&&!t)return lab.done?'打开数据面板，查看三次实测波形。':'已集齐三组记录，点击比较三组数据。';
   if(M.busy(s))return '上方是电流，下方是电压。观察首个负峰和随后的正峰。';
-  if(!lab.free&&!M.same(s.params,t))return '下一组 '+setup(t)+'，请在上方选好挡位再充电。';
+  if(!lab.free&&!M.same(s.params,t)){
+    const change=[];
+    if(t.R!==s.params.R)change.push(t.R+' Ω');
+    if(t.C!==s.params.C)change.push(Math.round(t.C*1e6)+' μF');
+    return '换为 '+change.join(' 和 ')+'，再重新充电。';
+  }
   if(s.position==='open')return '点击左侧触点，或把红色刀柄拖到充电端。';
   if(s.position==='charge')return s.done?'已充满。扳至右侧，电源退出，线圈接入。':
     lab.free?'可提前掷向右侧，比较不同初压下的峰值。':'等电容充满后再扳向右侧。';
@@ -2196,11 +2212,10 @@ function pins(s){
 }
 function render(){
   const s=$s(),p=M.at(s),par=s.params;
-  const goal=target();
-  visible('oscWeak',lab.free||goal?.R===4);
-  visible('oscStrong',lab.free||goal?.R===18);
-  visible('oscSmallC',lab.free||goal?.C===.0001);
-  visible('oscLargeC',lab.free||goal?.C===.00022);
+  const choices=oscChoices(s,target(),lab.free);
+  visible('oscSettings',Object.values(choices).some(Boolean));
+  $('oscSettings').inert=locked();
+  for(const [id,on] of Object.entries(choices))visible(id,on);
   write('oscValue',signed(1e3*p.i,1)+' mA');
   write('voltValue',signed(p.voltage,2)+' V');
   write('oscElapsed',s.position==='osc'?millis(p.time):'— ms');

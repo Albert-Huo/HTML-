@@ -1252,6 +1252,8 @@ body #app #stage #playfield{position:relative;inset:auto}
   #taskCard .alpha-input{display:flex;align-items:center;gap:7px;margin:0;font-size:14px;white-space:nowrap}
   #taskCard .alpha-input select{min-width:0;max-width:100%;border-radius:8px;color:inherit;background:var(--alpha-select,#1c3b49)}
   :root[data-theme="light"] #taskCard{--alpha-select:#edf4f5}
+  #alphaFeedback{display:flex;align-items:center;justify-content:space-between;gap:6px}
+  #alphaFeedback #fireBeam{flex:none;min-height:44px;padding:5px 9px;font-size:14px}
   .alpha-status{background:#23443f;color:#dcf3e7;border:1px solid #648f84;border-radius:8px;padding:6px;font-size:15px}
   .alpha-evidence{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px}
   .alpha-evidence section{min-width:0;background:#193643;border:1px solid #567b81;
@@ -1289,7 +1291,7 @@ body #app #stage #playfield{position:relative;inset:auto}
         <div class="alpha-rig">
         <div class="alpha-figure">
           <canvas id="alphaCanvas" role="img" aria-label="虚拟准直束源 R、中央薄箔 F、荧光屏 S 和绕靶旋转的显微镜 M。"></canvas>
-          <button id="detectorGrip" type="button" role="slider" aria-label="荧光屏与显微镜，沿圆弧拖动或用方向键转动" aria-valuemin="-180" aria-valuemax="179"></button>
+          <button id="detectorGrip" type="button" role="slider" aria-label="荧光屏与显微镜，沿圆弧拖动或用方向键转动，按住 Alt 微调 1°" title="方向键 5°，Shift 加方向键 15°，Alt 加方向键 1°" aria-valuemin="-180" aria-valuemax="179"></button>
           <span class="alpha-label source-label">R</span><span class="alpha-label foil-label">F</span>
           <span id="screenLabel" class="alpha-label">S</span><span id="scopeLabel" class="alpha-label scope-label">M</span>
         </div>
@@ -1298,7 +1300,7 @@ body #app #stage #playfield{position:relative;inset:auto}
           <div><dt>发出／完成</dt><dd><output id="flightRead">0 / 0</output></dd></div>
           <div><dt>命中／完成</dt><dd><output id="hitRead">—</output></dd></div>
         </dl>
-        <div class="alpha-status" id="alphaStatus">拖动显微镜选择角度，再按发射。</div>
+        <div class="alpha-status" id="alphaFeedback"><span id="alphaStatus">拖动显微镜选择角度，再按发射。</span></div>
         </div>
         <div class="alpha-evidence">
           <section aria-labelledby="orbitHeading">
@@ -1555,7 +1557,7 @@ function note(message='',warning=false){
   return !warning;
 }
 function action(id,fn,event='click'){
-  $(id).addEventListener(event,e=>{if(!lab.auto)fn(e);});
+  $(id).addEventListener(event,e=>{if(!lab.auto&&!demoResult()&&!pointer)fn(e);});
 }
 function dataPanel(open){
   const panel=$('dataDock');
@@ -1587,11 +1589,12 @@ function renderRecords(){
     remove.className = 'remove-reading';
     remove.textContent = '删除';
     remove.setAttribute('aria-label', '删除第 ' + (index + 1) + ' 条记录');
-    const locked=lab.auto||lab.free&&lab.manual.records.some(saved=>saved.id===record.id);
+    const locked=lab.auto||demoResult()||lab.free&&lab.manual.records.some(saved=>saved.id===record.id);
     remove.disabled=locked;
     remove.onclick = () => {
-      if(locked)return;
+      if(locked||pointer)return;
       lab.records = lab.records.filter(saved => saved.id !== record.id);
+      if(lab.state.shot?.number===record.number)lab.state.shot=null;
       lab.unread.delete(record.id);
       invalidateResult();
       note();renderRecords();sync();
@@ -1637,18 +1640,19 @@ function sync(){
   $('taskHint').textContent=lab.free?specification.freeHint:steps[step][1];
   if($('benchFeedback').hidden)$('hintPop').textContent=$('taskHint').textContent;
   $('modeTag').textContent=lab.auto?(lab.pause?'演示模式 · 已暂停':'演示模式 · 自动运行'):
-    lab.free?'自由模式 · 自主探索':lab.done?'闯关模式 · 已通关':'闯关模式 · 关卡 '+(step+1)+'/'+n;
+    demoResult()?'演示模式 · 已完成':lab.free?'自由模式 · 自主探索':lab.done?'闯关模式 · 已通关':'闯关模式 · 关卡 '+(step+1)+'/'+n;
   $('statusTag').textContent='状态：'+(lab.auto&&lab.pause?'演示已暂停':lab.free&&lab.freeFresh?'自由探索':lab.done?'已完成':specification.status());
-  $('autoDemoBtn').textContent=lab.auto?'退出演示':'演示模式';
+  $('autoDemoBtn').textContent=lab.auto?'退出演示':demoResult()?'返回手测':'演示模式';
   $('autoDemoBtn').disabled=lab.free;
-  $('freeBtn').disabled=lab.auto;
+  $('freeBtn').disabled=lab.auto||demoResult();
+  $('resetBtn').disabled=demoResult();
   $('freeBtn').textContent=lab.free?'退出自由模式':'自由模式';
   $('resetBtn').textContent=lab.auto?(lab.pause?'继续演示':'暂停演示'):lab.free?'重置操作':'重置关卡';
   for(const [i,dot] of Array.from($('dots').children).entries()){
     dot.classList.toggle('done',i<step||lab.done);
     dot.classList.toggle('active',i===step&&!lab.done);
   }
-  $('labBench').inert=lab.auto;
+  $('labBench').inert=lab.auto||demoResult();
   $('recordBtn').disabled=lab.auto;$('analysisBtn').disabled=lab.auto;
   visible('recordBtn',specification.showRecord());
   const fields = $('lessonInputs');
@@ -1657,6 +1661,14 @@ function sync(){
   visible('analysisBtn',specification.showAnalysis());
   syncTaskChoices();
   specification.render();
+  syncCursor();
+}
+let savedDemo=null;
+const demoResult=()=>Boolean(savedDemo&&!lab.auto);
+function returnToManual(){
+  const saved=savedDemo;
+  savedDemo=null;
+  reset();restore(saved);
 }
 function snapshot(){
   return structuredClone({state:lab.state,records:lab.records,free:lab.free,unread:lab.unread,nextId:lab.nextId,result:lab.result,done:lab.done,panelOpen:!$('dataDock').classList.contains('collapsed')});
@@ -1679,7 +1691,7 @@ function resetExploration(){
   restore({...entry,free:true,freeFresh:true,done:false});
 }
 function toggleFree(){
-  if(lab.auto)return;
+  if(lab.auto||demoResult()||pointer)return;
   if(!lab.free){
     lab.manual=snapshot();
     lab.free=true;lab.freeFresh=true;lab.done=false;
@@ -1704,7 +1716,27 @@ async function sleep(ms,token){
     if(!lab.pause&&!document.hidden)elapsed+=30;
   }
 }
+let cursorAnchor=null;
+function syncCursor(){
+  const cursor=$('autoCursor');
+  if(!lab.auto){cursorAnchor=null;return;}
+  if(!cursorAnchor)return;
+  if(lab.pause&&!cursor.hidden){
+    cursorAnchor.paused=true;
+    cursor.hidden=true;
+  }else if(!lab.pause&&cursorAnchor.paused){
+    cursorAnchor.el.scrollIntoView({block:'center',behavior:'instant'});
+    cursorAt(cursorAnchor.el,cursorAnchor.fraction);
+  }
+}
+function followCursor(){
+  if(lab.auto&&!lab.pause&&cursorAnchor&&!$('autoCursor').hidden)
+    cursorAt(cursorAnchor.el,cursorAnchor.fraction);
+}
+document.addEventListener('scroll',followCursor,true);
+globalThis.addEventListener('resize',followCursor);
 function cursorAt(el,fraction=.5){
+  cursorAnchor={el,fraction};
   const target=el.getBoundingClientRect(),cursor=$('autoCursor');
   cursor.hidden=false;cursor.style.left=target.left+target.width*fraction+'px';
   cursor.style.top=target.top+target.height/2+'px';
@@ -1712,8 +1744,10 @@ function cursorAt(el,fraction=.5){
 function demonstrator(token){
   return {
     async press(id,fn){
-      const el=$(id);el.scrollIntoView({block:'nearest'});
+      const el=$(id);el.scrollIntoView({block:'center',behavior:'instant'});
       cursorAt(el);await sleep(AUTO_DEMO_TIMING.aim,token);
+      if(!el.getClientRects().length)throw new Error('DEMO_OPERATION_HIDDEN '+id);
+      el.scrollIntoView({block:'center',behavior:'instant'});cursorAt(el);
       $('autoCursor').classList.add('press');await sleep(AUTO_DEMO_TIMING.press,token);
       const ok=fn();$('autoCursor').classList.remove('press');$('autoCursor').hidden=true;
       if(ok===false)throw new Error('DEMO_OPERATION_REJECTED '+id);
@@ -1721,18 +1755,13 @@ function demonstrator(token){
     async moveDetector(end){
       const canvas=$('alphaCanvas'),cursor=$('autoCursor'),start=lab.state.angle;
       canvas.scrollIntoView({block:'center'});
-      function targetAt(angle){
-        const p=polar(rig.handle,angle),bounds=canvas.getBoundingClientRect();
-        cursor.hidden=false;
-        cursor.style.left=bounds.left+bounds.width*p.x/rig.width+'px';
-        cursor.style.top=bounds.top+bounds.height*p.y/rig.height+'px';
-      }
-      targetAt(start);await sleep(AUTO_DEMO_TIMING.aim,token);
+      const grip=$('detectorGrip');
+      cursorAt(grip);await sleep(AUTO_DEMO_TIMING.aim,token);
       cursor.classList.add('press');await sleep(AUTO_DEMO_TIMING.press,token);
       const delta=M.separation(end,start);
       for(let i=1;i<=12;i++){
         setAngle(start+delta*i/12,true);
-        targetAt(lab.state.angle);
+        cursorAt(grip);
         await sleep(AUTO_DEMO_TIMING.drag/12,token);
       }
       cursor.classList.remove('press');cursor.hidden=true;note();sync();
@@ -1750,15 +1779,16 @@ function demonstrator(token){
     async record(){
       const counts=lab.records.length;
       await this.press('recordBtn',specification.record);
-      if(lab.records.length!==counts+1)throw new Error('AUTO_RECORD_NOT_PERSISTED');
+      if(lab.records.length!==counts+1||$('recordBody').rows.length!==counts+1)throw new Error('AUTO_RECORD_NOT_PERSISTED');
       await sleep(AUTO_DEMO_TIMING.record,token);
     },
     async analyze(){await sleep(AUTO_DEMO_TIMING.analysis,token);await this.press('analysisBtn',analysis);}
   };
 }
 async function autoDemo(){
-  if(lab.auto){reset();return;}
-  if(lab.free)return;
+  if(savedDemo){returnToManual();return;}
+  if(lab.free||pointer)return;
+  savedDemo=snapshot();
   reset();lab.auto=true;sync();
   const token=lab.token;
   try{
@@ -1766,7 +1796,7 @@ async function autoDemo(){
     if(!lab.done)throw new Error('DEMO_COMPLETION_MISSING');
   }catch(error){
     if(error.message!=='DEMO_CANCELLED'&&token===lab.token){
-      console.error(error);reset();note('演示已停止并回到关卡 1。',true);
+      console.error(error);returnToManual();note('演示已停止，手测进度已恢复。',true);
     }
   }finally{
     if(token===lab.token){lab.auto=false;lab.pause=false;renderRecords();
@@ -1778,11 +1808,11 @@ function launch(spec){
   for(const _ of spec.steps){const dot=document.createElement('span');dot.className='dot';$('dots').append(dot);}
   action('recordBtn',spec.record);action('analysisBtn',analysis);
   $('freeBtn').onclick=toggleFree;$('autoDemoBtn').onclick=autoDemo;
-  $('resetBtn').onclick=()=>{if(lab.auto){lab.pause=!lab.pause;if(lab.pause)globalThis.labSoundBus?.hush?.();sync();}else if(lab.free)resetExploration();else reset();};
+  $('resetBtn').onclick=()=>{if(lab.auto){previous=null;lab.pause=!lab.pause;if(lab.pause)globalThis.labSoundBus?.hush?.();sync();}else if(lab.free)resetExploration();else reset();};
   $('okBtn').onclick=()=>{$('doneMask').style.display='none';};
   for(const id of ['dataTab','dataToggleBtn'])$(id).onclick=()=>dataPanel($('dataDock').classList.contains('collapsed'));
   $('dataSheetCloseBtn').onclick=()=>dataPanel(false);
-  document.addEventListener('visibilitychange',()=>{if(document.hidden&&lab.auto){lab.pause=true;sync();}});
+  document.addEventListener('visibilitychange',()=>{previous=null;if(document.hidden&&lab.auto){lab.pause=true;sync();}});
   globalThis.labSnapshot=()=>structuredClone({
     state:lab.state, records:lab.records, free:lab.free, auto:lab.auto, pause:lab.pause,
     step:spec.progress(), unread:lab.unread.size, dataOpen:!$('dataDock').classList.contains('collapsed'),
@@ -2020,9 +2050,41 @@ function reposition(change,renderOnly=false){
 function setAngle(value,renderOnly=false){return reposition(M.setAngle(lab.state,value),renderOnly);}
 function changeInput(value){return reposition(M.setInput(lab.state,value));}
 function changeTarget(value){return reposition(M.setTarget(lab.state,value));}
+function otherBeam(trial){
+  if(trial?.input!=='beam')return null;
+  const key=trial.key==='coreBeam'?'diffuseBeam':'coreBeam';
+  return guideRows().find(r=>r.key===key);
+}
+function validTrial(row,trial){
+  if(!trial||!row||row.exploratory||row.target!==trial.target||row.input!==trial.input||
+    !Number.isSafeInteger(row.number)||row.number<1||!Number.isInteger(row.angle)||row.angle!==M.normalize(row.angle)||
+    row.energy!==1||row.halfWidth!==M.halfWidth||!Number.isFinite(row.duration))return false;
+  const batch=trial.input==='beam',offsets=batch?M.sequence():[M.beams[trial.input]];
+  if(Math.abs(M.separation(row.angle,trial.angle))>(batch?1:4)||row.seed!==(batch?M.seed:null)||
+    row.launched!==offsets.length||row.finished!==offsets.length||row.events?.length!==offsets.length)return false;
+  let hits=0;
+  for(const [i,b] of offsets.entries()){
+    const e=row.events[i];
+    if(e?.b!==b||![e.theta,e.closest,e.start,e.arrival].every(Number.isFinite)||
+      e.start<0||e.arrival<=e.start||e.arrival>row.duration||e.hit!==M.inside(e.theta,row.angle))return false;
+    if(e.hit)hits++;
+  }
+  return hits===row.hits&&(hits>0||!['forward','coreBeam'].includes(trial.key));
+}
+function sameBeam(a,b){
+  return a.angle===b.angle&&a.seed===b.seed&&a.halfWidth===b.halfWidth&&a.energy===b.energy&&
+    a.finished===M.count&&b.finished===M.count&&a.events.every((e,i)=>e.b===b.events[i].b);
+}
+function choice(state,trial){
+  if(!trial)return 'complete';
+  if(state.target!==trial.target)return 'target';
+  if(state.input!==trial.input)return 'input';
+  return 'fire';
+}
 function fire(){
   const state=lab.state;
   if(M.stop(state))stopAnimation();
+  else if(!lab.free&&choice(state,cases[missing()])!=='fire')return false;
   else if(!M.emit(state,++sequence))return note('等待当前观测窗结束。',true);
   lab.freeFresh=false;note();sync();wake();
   return true;
@@ -2033,15 +2095,9 @@ function candidate(){
   const source=lab.free?'free':lab.auto?'demo':'guided';
   if(lab.free)return {...row,key:'free',source,exploratory:true};
   const trial=cases[missing()];
-  if(!trial||row.target!==trial.target||row.input!==trial.input)return null;
-  const exact=trial.input==='beam';
-  if(Math.abs(M.separation(row.angle,trial.angle))>(exact?1:4))return null;
-  if((trial.key==='forward'||trial.key==='coreBeam')&&!row.hits)return null;
-  // The two batch records must use the same actual detector angle.
-  if(trial.key==='diffuseBeam'){
-    const earlier=guideRows().find(r=>r.key==='coreBeam');
-    if(earlier.angle!==row.angle)return null;
-  }
+  if(!validTrial(row,trial))return null;
+  const other=otherBeam(trial);
+  if(other&&(!validTrial(other,cases.find(t=>t.key===other.key))||!sameBeam(row,other)))return null;
   return {...row,key:trial.key,source,exploratory:false};
 }
 function record(){
@@ -2056,6 +2112,18 @@ function status(){
 }
 function guidance(){
   const state=lab.state,{shot}=state;
+  const next=cases[missing()];
+  if(!lab.free){
+    if(!next)return lab.done?'打开数据面板回看四次观察。':'四次观察已保存，比较两批记录。';
+    if(!shot||shot.ended){
+      const aim=otherBeam(next)?.angle??next.angle;
+      const setting=choice(state,next);
+      if(setting==='target')return '换为'+targets[next.target]+'，观察角 '+deg(aim)+'。';
+      if(setting==='input')return '入射条件改为'+inputs[next.input]+'，观察角 '+deg(aim)+'。';
+      if(!shot||lab.records.some(r=>r.number===shot.number))
+        return state.angle===aim?'角窗 '+deg(aim)+'，发射后等待计数完成。':'把显微镜转到 '+deg(aim)+' 再发射。可按 Alt 加方向键微调 1°。';
+    }
+  }
   if(!shot)return '拖动显微镜选择角度，再按发射。';
   if(!shot.ended)return shot.finished?'本窗正在计数':'粒子尚在途中';
   if(lab.records.some(r=>r.number===shot.number))return '本窗记录已保存';
@@ -2064,17 +2132,20 @@ function guidance(){
   if(!trial)return '本窗观测结束';
   if(trial.key==='forward'&&state.target==='core'&&state.input==='wide'&&!shot.hits)
     return '此窗未命中 · 可把显微镜微调到 0° 再试。';
-  const actual=trial.key==='diffuseBeam'?guideRows().find(r=>r.key==='coreBeam')?.angle:trial.angle;
+  const actual=otherBeam(trial)?.angle;
+  if(actual!=null&&state.angle!==actual)return '请与另一批保持同一角窗，调至 '+deg(actual)+' 后重发。';
   return '本关需要 '+targets[trial.target]+'、'+inputs[trial.input]+'，角窗 '+deg(actual??trial.angle)+'。';
 }
 function locate(id,p){
   const el=$(id);
   el.style.left=100*p.x/rig.width+'%';el.style.top=100*p.y/rig.height+'%';
 }
+window.__labCurrentTaskHint=()=>lab.free||!$('benchFeedback').hidden?'':guidance();
 function syncTaskChoices(){
-  const state=lab.state,trial=cases[missing()];
-  const chooseTarget=lab.free||Boolean(trial&&(trial.key==='diffuseBeam'||state.target!==trial.target));
-  const chooseInput=lab.free||Boolean(trial&&(trial.key==='back'||trial.key==='coreBeam'||state.input!==trial.input));
+  const state=lab.state,trial=cases[missing()],step=choice(state,trial);
+  const running=state.shot&&!state.shot.ended;
+  const chooseTarget=lab.free||(!running&&step==='target');
+  const chooseInput=lab.free||(!running&&step==='input');
   visible('lessonInputs',chooseTarget||chooseInput);
   visible('targetChoices',chooseTarget);
   visible('offsetChoice',chooseInput);
@@ -2084,8 +2155,13 @@ function syncTaskChoices(){
     option.hidden=!available;
     option.disabled=!available;
   }
-  visible('fireBeam',lab.free||Boolean(trial));
-  $('fireBeam').disabled=lab.auto;
+  const retry=!lab.free&&!$('recordBtn').hidden;
+  const fire=$('fireBeam');
+  if(retry&&!lab.auto){
+    if(fire.parentNode!==$('alphaFeedback'))$('alphaFeedback').append(fire);
+  }else if(fire.parentNode===$('alphaFeedback'))$('lessonInputs').after(fire);
+  visible('fireBeam',lab.free||running||step==='fire'&&!(retry&&lab.auto));
+  fire.disabled=lab.auto||demoResult();
 }
 function render(){
   const state=lab.state,{angle,shot}=state;
@@ -2096,7 +2172,7 @@ function render(){
   grip.setAttribute('aria-valuetext',deg(angle));grip.setAttribute('aria-valuenow',angle);
   for(const [name,id] of Object.entries(buttons))$(id).setAttribute('aria-pressed',String(state.target===name));
   $('initialOffset').value=state.input;
-  $('fireBeam').textContent=shot&&!shot.ended?'停止观察':state.input==='beam'?'发射一批（24 枚）':'发射一枚';
+  $('fireBeam').textContent=shot&&!shot.ended?'停止观察':$('fireBeam').parentNode===$('alphaFeedback')?'重新发射':state.input==='beam'?'发射一批（24 枚）':'发射一枚';
   $('detectorRead').textContent=deg(angle);
   $('flightRead').textContent=(shot?.launched??0)+' / '+(shot?.finished??0);
   $('hitRead').textContent=shot?.finished?shot.hits+' / '+shot.finished:'—';
@@ -2113,6 +2189,10 @@ function analyze(){
   }
   if(missing()!==-1)return null;
   const [forward,back,core,diffuse]=cases.map(trial=>guideRows().find(r=>r.key===trial.key));
+  const rows=[forward,back,core,diffuse];
+  if(new Set(rows.map(r=>r.number)).size!==cases.length||
+    !rows.every((r,i)=>validTrial(r,cases[i])&&r.source===forward.source)||
+    !sameBeam(core,diffuse))return null;
   return '远离集中正核时，本次出射角为 '+measuredAngle(forward.events[0].theta)+'。掠近时，偏转增至 '+measuredAngle(back.events[0].theta)+'，落入后向观察窗。\n'+
     '同一固定束斑（种子 '+core.seed+'）、同一 '+deg(core.angle)+' 角窗：集中正核 '+core.hits+'/'+core.finished+'，弥散电荷 '+diffuse.hits+'/'+diffuse.finished+'。这些是虚拟束斑的本窗结果。';
 }
@@ -2150,7 +2230,7 @@ function bind(){
   grip.addEventListener('keydown',event=>{
     if(lab.auto||pointer||!['ArrowLeft','ArrowRight','ArrowUp','ArrowDown','Home','End'].includes(event.key))return;
     const direction=event.key==='ArrowRight'||event.key==='ArrowUp'?1:-1;
-    setAngle(event.key==='Home'?0:event.key==='End'?180:lab.state.angle+direction*(event.shiftKey?15:5));
+    setAngle(event.key==='Home'?0:event.key==='End'?180:lab.state.angle+direction*(event.altKey?1:event.shiftKey?15:5));
     event.preventDefault();
   });
 }

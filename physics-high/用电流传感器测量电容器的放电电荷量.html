@@ -1431,7 +1431,7 @@ body #app #taskCard .control-content{display:flex;align-items:center;gap:6px;fle
   <div class="dock-header"><span>实验面板</span><button id="controlToggleBtn" type="button">展开</button></div>
   <div class="dock-body"><button class="sheet-close" id="controlSheetCloseBtn" type="button" aria-label="收起实验面板" title="收起">⌄</button>
 <div class="control-content">
-<div class="lesson-actions">
+<div class="lesson-actions" id="rcSettings">
 <button id="rcR1" type="button" aria-pressed="true">1.00 kΩ</button>
 <button id="rcR2" type="button" aria-pressed="false">2.00 kΩ</button>
 </div>
@@ -1800,12 +1800,12 @@ function sync(){
   $('labBench').inert=lab.auto||demoResult();
   $('rcAll').disabled=lab.auto;
   $('recordBtn').disabled=lab.auto||demoResult();$('analysisBtn').disabled=lab.auto||demoResult();
-  visible('recordBtn',specification.showRecord());
   const fields = $('lessonInputs');
   if (fields) fields.inert = lab.auto||demoResult();
   if (lab.auto) for (const button of $('recordBody').querySelectorAll('button')) button.disabled = true;
   visible('analysisBtn',specification.showAnalysis());
   specification.render();
+  syncCursor();
 }
 function snapshot(){
   return structuredClone({zoomSide:zoomFrom,state:lab.state,records:lab.records,free:lab.free,freeFresh:lab.freeFresh,unread:lab.unread,nextId:lab.nextId,result:lab.result,done:lab.done,panelOpen:!$('dataDock').classList.contains('collapsed')});
@@ -1851,7 +1851,27 @@ async function sleep(ms,token){
     if(!lab.pause&&!document.hidden)elapsed+=30;
   }
 }
+let cursorAnchor=null;
+function syncCursor(){
+  const cursor=$('autoCursor');
+  if(!lab.auto){cursorAnchor=null;return;}
+  if(!cursorAnchor)return;
+  if(lab.pause&&!cursor.hidden){
+    cursorAnchor.paused=true;
+    cursor.hidden=true;
+  }else if(!lab.pause&&cursorAnchor.paused){
+    cursorAnchor.el.scrollIntoView({block:'center',behavior:'instant'});
+    cursorAt(cursorAnchor.el,cursorAnchor.fraction);
+  }
+}
+function followCursor(){
+  if(lab.auto&&!lab.pause&&cursorAnchor&&!$('autoCursor').hidden)
+    cursorAt(cursorAnchor.el,cursorAnchor.fraction);
+}
+document.addEventListener('scroll',followCursor,true);
+globalThis.addEventListener('resize',followCursor);
 function cursorAt(el,fraction=.5){
+  cursorAnchor={el,fraction};
   const target=el.getBoundingClientRect(),cursor=$('autoCursor');
   cursor.hidden=false;cursor.style.left=target.left+target.width*fraction+'px';
   cursor.style.top=target.top+target.height/2+'px';
@@ -1864,8 +1884,10 @@ function demonstrator(token){
       if(boardAction){
         const frame=$('rcBoard').closest('.rc-frame');
         frame.scrollIntoView({block:frame.offsetHeight>innerHeight?'center':'nearest',behavior:'instant'});
-      }else el.scrollIntoView({block:'nearest'});
+      }else el.scrollIntoView({block:'center',behavior:'instant'});
       cursorAt(el);await sleep(AUTO_DEMO_TIMING.aim,token);
+      if(!el.getClientRects().length)throw new Error('DEMO_OPERATION_HIDDEN '+id);
+      el.scrollIntoView({block:'center',behavior:'instant'});cursorAt(el);
       $('autoCursor').classList.add('press');await sleep(AUTO_DEMO_TIMING.press,token);
       const ok=fn();$('autoCursor').classList.remove('press');$('autoCursor').hidden=true;
       if(ok===false)throw new Error('DEMO_OPERATION_REJECTED '+id);
@@ -1886,7 +1908,7 @@ function demonstrator(token){
     },
     async slide(id,start,end,setter){
       const el=$(id);
-      el.scrollIntoView({block:'nearest'});
+      el.scrollIntoView({block:'center',behavior:'instant'});
       cursorAt(el);await sleep(AUTO_DEMO_TIMING.aim,token);
       const cursor=$('autoCursor');
       cursor.classList.add('press');await sleep(AUTO_DEMO_TIMING.press,token);
@@ -2217,7 +2239,10 @@ function wake(){
     if(state!==lab.state||!M.active(state)){raf=0;lastTime=null;return;}
     if(lab.pause||document.hidden||pointer)lastTime=null;
     else{
-      if(lastTime!==null)M.advance(state,Math.max(0,(now-lastTime)/1000));
+      if(lastTime!==null){
+        now=Math.max(lastTime,now);
+        M.advance(state,(now-lastTime)/1000);
+      }
       lastTime=now;render();
     }
     if(!M.active(state)){raf=0;lastTime=null;sync();return;}
@@ -2300,8 +2325,17 @@ function status(){
 }
 const check=(id,on)=>$(id).setAttribute('aria-pressed',String(Boolean(on)));
 function write(id,text){const node=$(id);if(node.textContent!==text)node.textContent=text;}
+function rcChoices(s,free,step,desired){
+  const change=s.where==='open'&&step<4&&s.resistor!==desired;
+  return {rcR1:free||change&&desired===1,rcR2:free||change&&desired===2};
+}
+window.__labCurrentTaskHint=()=>lab.free||!$('benchFeedback').hidden?'':$('rcGoal').textContent;
 function render(){
   const s=lab.state,d=M.section(s),t=s.trial,word=status();
+  const choices=rcChoices(s,lab.free,progress(),lowEvidence(rowsForMode())?2:1);
+  visible('rcSettings',choices.rcR1||choices.rcR2);
+  $('rcSettings').inert=lab.auto||demoResult();
+  for(const [id,on] of Object.entries(choices))visible(id,on);
   write('rcVoltage',s.voltage.toFixed(2)+' V');write('rcCurrent',currentText(pointer?.knife&&pointer.moved?0:M.current(s)));
   write('rcStatus',pointer?.knife&&pointer.moved?'拖动中 · 计时暂停':word);write('rcResistorFace',resistanceText(s.resistor));
   write('rcAcquisition',!t?'待采集':t.interrupted?'提前中断':t.complete?'实采 '+t.samples.length+' 格':'已采 '+t.samples.length+' 格');
@@ -2313,7 +2347,7 @@ function render(){
   const valid=canSelect&&s.window.touched&&(lab.free||range&&s.window.left===range[0]&&s.window.right===range[1]);
   const dup=valid&&rowsForMode().some(row=>row.trialId===t.id&&fits(row,s.window.left,s.window.right));
   $('recordBtn').disabled=Boolean(blocked()||!valid||dup);
-  visible('recordBtn',lab.free||progress()<4&&valid&&!dup);
+  if(!pointer)visible('recordBtn',lab.free||progress()<4&&valid&&!dup);
   $('analysisBtn').disabled=blocked()||(lab.free&&!rowsForMode().length);
   visible('rcAll',lab.free||Boolean(range&&range[1]===M.steps(s.resistor)));
   visible('rcFit',Boolean(range&&range[1]<M.steps(s.resistor)));
@@ -2380,7 +2414,7 @@ launch({
   columns:['采样试次','时间量窗','实测面积'],
   row(r){return ['试次 '+r.trialId+' · '+resistanceText(r.resistor)+' · '+r.voltage.toFixed(2)+' V',
     sec(r.t1)+' 至 '+sec(r.t2)+' · '+(r.end-r.start)+' 格',chargeText(r.area)+(r.complete?' · 6τ 全窗':'')];},
-  showRecord:()=>progress()<4||lab.free,showAnalysis:()=>Boolean(M.compare(rowsForMode()))||lab.free&&rowsForMode().length>0,
+  showAnalysis:()=>Boolean(M.compare(rowsForMode()))||lab.free&&rowsForMode().length>0,
   async demo(d){
     async function acquire(){
       await d.press('rcCharge',()=>switchTo('charge'));
