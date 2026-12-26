@@ -1876,7 +1876,17 @@ const M=Interference;
 const steps=[["把实验台调暗","点击“关闭室灯”，让白屏上的条纹更容易看清。"],["观察双缝条纹","开启激光。将遮片放在最左端，让两缝开放。保持屏距 0.60 m，观察白屏并保存。"],["只遮住左缝","保持 0.60 m，向右拖动金色遮片一挡，松手后只遮住左缝。观察亮区并保存。"],["移开遮片再观察","保持 0.60 m，把金色遮片拖回最左端。两缝重新开放后观察并保存。"],["把白屏移到 0.80 m 或更远","保持两缝开放，向右拖动绿色滑座，屏距达到 0.80 m 或更远后保存，再分析记录。"]];
 const source=()=>lab.free?'free':lab.auto||reviewing()?'demo':'guided';
 const step=()=>lab.free||!lab.state.started?0:Math.min(4,1+lab.records.length);
-let drag=null;
+let drag=null,sliding=false;
+function canSave(){
+  return lab.free||(!lab.done&&!sliding&&!M.rejection(lab.state,lab.records,false));
+}
+// Keep the card height steady while the pointer owns the apparatus.
+function holdActions(){
+  for(const id of ['recordBtn','analysisBtn']){
+    $(id).style.visibility=drag?'hidden':'';
+    $(id).disabled=!!drag||locked();
+  }
+}
 function status(){
   const s=lab.state,count=M.pattern(s).count;
   return !s.dark?'室灯亮':!s.laser?'激光关闭':!count?'两缝全遮':!M.locked(s)?'遮片移动中':count===2?'双缝条纹':'单缝亮区';
@@ -2030,6 +2040,7 @@ function draw(s,optics){
 }
 function render(){
   const s=lab.state,optics=M.pattern(s),settled=M.locked(s);
+  holdActions();
   $('lessonInputs').inert=locked()||lab.done;
   $('labBench').inert=locked()||lab.done;
   visible('conclusionCopy',lab.done);
@@ -2077,6 +2088,7 @@ function attach(id,track){
     if(locked()||lab.done||drag||!e.isPrimary||e.button!==0)return;
     drag={el,id:e.pointerId,x:e.clientX,start:track.get(),unit:track.span/$(track.parent).getBoundingClientRect().width,
       saved:{state:structuredClone(lab.state),freeFresh:lab.freeFresh,result:lab.result}};
+    holdActions();
     el.setPointerCapture(e.pointerId);e.preventDefault();
   });
   const move=(e,end=false)=>{
@@ -2086,7 +2098,7 @@ function attach(id,track){
       drag.moved=true;
       track.apply(drag.start+dx*drag.unit,end);
     }
-    if(end){cancel(false);render();}
+    if(end){cancel(false);sync();}
   };
   el.addEventListener('pointermove',e=>move(e));
   el.addEventListener('pointerup',e=>move(e,true));
@@ -2124,19 +2136,21 @@ async function slide(d,id,target){
   const el=$(id),track=tracks[id],from=track.get(),cursor=$('autoCursor');
   el.scrollIntoView({block:'center',behavior:'instant'});
   cursorAt(el);await d.wait(310);cursor.classList.add('press');await d.wait(180);
+  sliding=true;
   for(let i=1;i<=28;i++){
     track.apply(from+(target-from)*(.5-.5*Math.cos(i*Math.PI/28)),i===28);
     cursorAt(el);await d.wait(35);
   }
+  sliding=false;sync();
   cursor.classList.remove('press');cursor.hidden=true;
 }
 launch({
   steps,create:()=>({...M.create(),started:false}),bind,render,status,progress:step,renderHistory:history,
   columns:['编号','遮片位置','屏距 L','间距估算','白屏图样'],
   row:r=>[r.id,M.names[r.cover],M.lengthText(r.length),M.pitch(r.spacing),r.count===2?'明暗条纹':'单缝亮区'],
-  record:save,remove,analyze,reset(){cancel(false);},
-  showRecord:()=>lab.free||step()>0&&lab.records.length<4,
-  showAnalysis:()=>lab.free?lab.records.length>=2:lab.records.length===4,
+  record:save,remove,analyze,reset(){sliding=false;cancel(false);},
+  showRecord:()=>drag?!$('recordBtn').hidden:canSave(),
+  showAnalysis:()=>lab.free?lab.records.length>=2:!lab.done&&lab.records.length===4,
   analysisHint:'请在同一屏距保存双缝和单缝对照，或在两个不同屏距保存双缝观察。',
   freeTitle:'改变遮片和屏距',freeHint:'关闭室灯并开激光。试着遮住右缝或两缝，再把遮片移开。改变屏距时留意相邻亮纹之间的距离。',
   async demo(d){

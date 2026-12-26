@@ -2036,6 +2036,7 @@ html[data-middle-compact-header] #taskCard [data-task-tools] > #themeToggle {
 
   function currentHint() {
     if (!session().power && (free || step() < 4)) return '点击任务卡的“打开光源”。在空气一侧拖动光源，光束一直对准界面上的 O 点。';
+    if (!free && guided.completed) return '打开数据面板，比较三组斜入射的角度比和正弦比。';
     if (!free && step() === 4) return '点击“比较比值”，在数据面板检查哪一列比值更接近恒定。';
     const goal = free ? '拖动光源改变入射方向' : `沿圆弧拖动光源至 ${tasks[step()].target}° 附近`;
     return `${goal}。虚线是法线，两边沿法线从 0° 量起。观察下方放大刻度箭头所在位置，估读到半格，填入两个角并记录。`;
@@ -2074,6 +2075,25 @@ html[data-middle-compact-header] #taskCard [data-task-tools] > #themeToggle {
     return false;
   }
 
+  function atTarget(angle, desired) {
+    return desired !== undefined && Math.abs(angle - desired) <= (desired === 0 ? 0 : M.targetTolerance);
+  }
+
+  function bothEntered() {
+    return [incidentInput, refractedInput].every(field =>
+      field.value !== '' && field.dataset.observation === String(observationId));
+  }
+
+  function syncReadings(now, task) {
+    const form = $('angleForm');
+    // A layout shift during a drag invalidates the canvas coordinates.
+    form.inert = !!drag;
+    form.style.visibility = drag ? 'hidden' : '';
+    if (drag) return;
+    form.hidden = !now.power || (!free && !atTarget(now.angle, tasks[task].target));
+    recordBtn.hidden = !free && (form.hidden || !bothEntered());
+  }
+
   function syncControls() {
     const now = session();
     const task = step();
@@ -2092,13 +2112,13 @@ html[data-middle-compact-header] #taskCard [data-task-tools] > #themeToggle {
       : !now.power ? '光源关闭' : drag ? '正在转动' : now.angle === 0 ? '沿法线直行' : '空气射向玻璃';
     $('statusTag').textContent = '状态：' + condition;
     lightBtn.hidden = !free && (now.power || task === 4);
-    $('angleForm').hidden = !now.power || (!free && task === 4);
+    syncReadings(now, task);
     lightBtn.textContent = now.power ? '关闭光源' : '打开光源';
     lightBtn.setAttribute('aria-pressed', String(now.power));
     canvas.setAttribute('aria-valuenow', String(now.angle));
     canvas.setAttribute('aria-disabled', String(!!run));
     canvas.classList.toggle('is-dragging', !!drag);
-    analyzeBtn.hidden = !free && task !== 4;
+    analyzeBtn.hidden = !free && (task !== 4 || guided.completed);
     incidentInput.readOnly = refractedInput.readOnly = !!run;
     lightBtn.setAttribute('aria-disabled', String(!!run));
     recordBtn.setAttribute('aria-disabled', String(!!run));
@@ -2200,6 +2220,7 @@ html[data-middle-compact-header] #taskCard [data-task-tools] > #themeToggle {
 
   function markReading(event) {
     event.currentTarget.dataset.observation = String(observationId);
+    syncReadings(session(), step());
   }
 
   function record() {
@@ -2208,10 +2229,10 @@ html[data-middle-compact-header] #taskCard [data-task-tools] > #themeToggle {
     if (!now.power) return warn('先打开光源，再从两侧刻度读取当前两个角。');
     if (drag) return warn('请先松开光源，确认光路稳定后重新读角。');
     if (now.records.some(row => row.condition === now.angle)) return warn('该入射方向已记录。转动光源测量新的方向，或撤销末条再测。');
-    if (!free && (desired === undefined || Math.abs(now.angle - desired) > (desired === 0 ? 0 : M.targetTolerance))) {
+    if (!free && !atTarget(now.angle, desired)) {
       return warn(`先把光源转到 ${formatAngle(desired ?? 80)} 附近，再读取这一次的两个角。`);
     }
-    if ([incidentInput, refractedInput].some(field => !field.value || field.dataset.observation !== String(observationId))) {
+    if (!bothEntered()) {
       return warn('请从当前光路读取两侧刻度，把两个角都填入。');
     }
     const i = incidentInput.valueAsNumber;

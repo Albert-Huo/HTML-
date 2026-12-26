@@ -1243,6 +1243,9 @@ body #app #stage #playfield{position:relative;inset:auto}
   .gate-tag{color:#f3eace;font-weight:700;font-size:15px;line-height:1;background:#3b5457;padding:1px 3px;border-radius:3px}
   .energy-status-pair{display:flex;justify-content:space-between;align-items:center;gap:5px;
     color:#cbe0d9;font-size:15px}
+  #labBench > .energy-status-pair{flex-wrap:wrap}
+  #labBench #returnCart{min-height:44px;min-width:44px;padding:4px 7px;font-size:15px}
+  #labBench #returnCart[hidden]{display:none!important}
   .energy-status-pair b{color:#e4efdf}
   .energy-triple,.energy-values{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px}
   .energy-pair,.measure-controls{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px}
@@ -1301,7 +1304,9 @@ body #app #stage #playfield{position:relative;inset:auto}
           <span id="timerTag1" class="gate-tag">G₁</span><span id="timerTag2" class="gate-tag">G₂</span>
           <button id="cartRelease" class="energy-grip" type="button" aria-label="释放滑块"><span>释放</span></button>
         </div>
-        <div class="energy-status-pair"><span>G₁ <b id="gateState1">待测</b></span><span>G₂ <b id="gateState2">待测</b></span><output id="slopeRead">未调平</output></div>
+        <div class="energy-status-pair"><span>G₁ <b id="gateState1">待测</b></span><span>G₂ <b id="gateState2">待测</b></span><output id="slopeRead">未调平</output>
+          <button id="returnCart" type="button" disabled>复位滑块</button>
+        </div>
         <section class="energy-measure" aria-label="测量滑块和导轨">
           <div class="measure-controls">
             <label class="measure-select">测量
@@ -1347,7 +1352,6 @@ body #app #stage #playfield{position:relative;inset:auto}
   <button id="liftBtn" type="button">垫高左端</button>
   <button id="airBtn" type="button" aria-pressed="false">开启气源</button>
   <button id="flagBtn" type="button">安装挡片</button>
-  <button id="returnCart" type="button" disabled>复位滑块</button>
   <button id="normalDrag" type="button" aria-pressed="true">低阻 0 N</button>
   <button id="addedDrag" type="button" aria-pressed="false">附加 0.060 N</button>
 </div>
@@ -1775,9 +1779,18 @@ function demonstrator(token){
     async analyze(){await sleep(AUTO_DEMO_TIMING.analysis,token);await this.press('analysisBtn',analysis);}
   };
 }
+let beforeDemo=null;
+function interruptDemo(){
+  const saved=beforeDemo;
+  beforeDemo=null;
+  reset();
+  if(saved){sequence=saved.sequence;restore(saved.scene);}
+}
 async function autoDemo(){
-  if(lab.auto){reset();return;}
+  if(lab.auto)return interruptDemo();
   if(lab.free)return;
+  beforeDemo={scene:snapshot(),sequence};
+  sequence=0;
   reset();lab.auto=true;sync();
   const token=lab.token;
   try{
@@ -1785,10 +1798,10 @@ async function autoDemo(){
     if(!lab.done)throw new Error('DEMO_COMPLETION_MISSING');
   }catch(error){
     if(error.message!=='DEMO_CANCELLED'&&token===lab.token){
-      console.error(error);reset();note('演示已停止并回到关卡 1。',true);
+      console.error(error);interruptDemo();note('演示已停止，已恢复手测。',true);
     }
   }finally{
-    if(token===lab.token){lab.auto=false;lab.pause=false;renderRecords();
+    if(token===lab.token){beforeDemo=null;lab.auto=false;lab.pause=false;renderRecords();
       $('autoCursor').hidden=true;$('autoCursor').classList.remove('press');sync();}
   }
 }
@@ -2043,6 +2056,16 @@ let rAF=0,previous=null,drawn=0,rulerDrag=null,cartPress=null,suppressClick=fals
 const guideRows=()=>lab.records.filter(row=>!row.exploratory);
 const normalRow=()=>guideRows().find(r=>r.key==='normal');
 const slowRow=()=>guideRows().find(r=>r.key==='resisted');
+function comparable(){
+  const a=normalRow(),b=slowRow();
+  return !!a&&!!b&&M.sameGeometry(a,b);
+}
+function forceChange(){
+  if(lab.free||comparable())return null;
+  if(!normalRow()&&lab.state.force!==0)return 'normalDrag';
+  if(normalRow()&&lab.state.force===0)return 'addedDrag';
+  return null;
+}
 const hasMeasurements=state=>M.keys.every(key=>Number.isFinite(state.measures[key]));
 function progress(){
   if(normalRow())return 3;
@@ -2122,7 +2145,8 @@ function candidate(){
   const source=lab.free?'free':lab.auto?'demo':'guided';
   if(lab.free)return {...row,key:'free',source,exploratory:true};
   const prior=normalRow();
-  if(!prior&&row.force===0)return {...row,key:'normal',source,exploratory:false};
+  if(!prior&&row.force===0&&(!slowRow()||M.sameGeometry(row,slowRow())))
+    return {...row,key:'normal',source,exploratory:false};
   if(prior&&!slowRow()&&row.force===.06&&M.sameGeometry(prior,row))return {...row,key:'resisted',source,exploratory:false};
   return null;
 }
@@ -2146,6 +2170,9 @@ function benchStatus(){
     if(one.phase==='blocked')return 'G₁ 正在遮光，G₂ 待测';
     return one.phase==='locked'?'G₁ 已锁存，G₂ 待测':'滑块从上游静止释放';
   }
+  const next=forceChange();
+  if(next==='normalDrag')return '选择低阻，重新释放滑块补测';
+  if(next==='addedDrag')return '选择附加阻力，滑块会回到起点';
   if(candidate())return '两门已锁存 · 可以保存';
   if(s.shot)return lab.records.some(r=>r.number===s.shot.number)?'本次记录已保存':'两门已锁存 · 核对本关条件';
   if(!s.levelled)return '调平使轨面与桌面平行';
@@ -2160,15 +2187,15 @@ function locate(id,p,dims){
 function renderControls(step){
   const s=lab.state;
   const prepare=step===0;
-  const comparing=Boolean(slowRow());
+  const comparing=comparable(),next=forceChange();
   const motion=Boolean(s.shot&&!s.shot.ended);
   visible('levelBtn',lab.free || (prepare&&!s.levelled));
   visible('liftBtn',lab.free || (prepare&&s.levelled));
   visible('flagBtn',lab.free || (!prepare&&!comparing&&!s.flag));
   visible('airBtn',lab.free || (!prepare&&!comparing&&!s.air));
-  visible('returnCart',lab.free || (Boolean(s.shot?.ended)&&!comparing&&!candidate()));
-  visible('normalDrag',lab.free || (!prepare&&!comparing&&s.force!==0));
-  visible('addedDrag',lab.free || (step===3&&!comparing&&!motion&&s.force===0));
+  visible('returnCart',lab.free || (Boolean(s.shot?.ended)&&!comparing&&!next));
+  visible('normalDrag',lab.free || (!motion&&next==='normalDrag'));
+  visible('addedDrag',lab.free || (!motion&&next==='addedDrag'));
   for(const id of ['levelBtn','liftBtn','flagBtn','airBtn','normalDrag','addedDrag'])
     $(id).disabled=motion;
 }
@@ -2217,7 +2244,7 @@ function analyze(){
     return last?'本次势能减少 '+joule(last.potential)+'，动能增加 '+joule(last.kinetic)+'，差 '+joule(last.loss)+'。':null;
   }
   const a=normalRow(),b=slowRow();
-  if(!a||!b)return null;
+  if(!comparable())return null;
   const within=a.potential>=a.lower&&a.potential<=a.upper;
   return '同一段下滑 '+fmt(a.deltaH,'m')+'，两次的势能均减少 '+joule(a.potential)+'。低阻时动能增量 '+joule(a.kinetic)+
     '，仅计毫秒舍入的范围为 '+joule(a.lower)+' 至 '+joule(a.upper)+'，与势能读数'+(within?'相容。':'不相容。')+'\n'+
@@ -2297,7 +2324,7 @@ async function demo(d){
 }
 launch({
   steps,create:M.create,progress,status,bind,render,renderControls,record,analyze,demo,reset:resetMotion,resume:wake,
-  showRecord:()=>Boolean(candidate()),showAnalysis:()=>lab.free?lab.records.some(r=>r.exploratory)&&!lab.result:!lab.done&&Boolean(slowRow()),
+  showRecord:()=>Boolean(candidate()),showAnalysis:()=>lab.free?lab.records.some(r=>r.exploratory)&&!lab.result:!lab.done&&comparable(),
   freeTitle:'自由改变垫高与阻力',freeHint:'两门使用同一滑块和同一段轨道。改垫高后需要重读 H。',
   columns:['条件','质量 m','片宽 d','L / H / s','竖直落差','挡光 t₁ / t₂','速度 v₁ / v₂','势能减少','动能增加','差值','记录来源'],
   row:r=>[r.force?'附加阻力 0.060 N':'气垫低阻',fmt(r.m,'kg'),fmt(r.d,'m'),
