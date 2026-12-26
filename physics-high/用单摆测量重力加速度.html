@@ -498,6 +498,9 @@ body #app #stage #playfield{position:relative;inset:auto}
 #pendulumLab .pend-card{display:grid;gap:8px;padding:9px 11px;margin-top:8px;border:1px solid #506b83;border-radius:12px;background:#132639}
 #pendulumLab p{margin:0;font-size:13px;line-height:1.44}
 #pendulumLab .muted{color:#aabfd3}
+#watchTools{display:flex;gap:8px;flex-wrap:wrap}
+#watchTools button{min-height:44px;padding:6px 12px;border:1px solid #69859e;background:transparent;color:inherit;border-radius:9px;font:inherit;font-size:14px;cursor:pointer}
+#watchTools button:focus-visible{outline:2px solid #8be3ce;outline-offset:2px}
 #pendulumLab .meter{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
 #pendulumLab .meter strong{font:700 22px ui-monospace,monospace;letter-spacing:.04em;color:#adf1cd}
 #pendulumLab input:focus-visible{outline:2px solid #83ede3;outline-offset:2px}
@@ -506,7 +509,7 @@ body #app #stage #playfield{position:relative;inset:auto}
 #pendulumLab .ruler-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
 #pendulumLab .ruler-grid canvas{height:62px;border-radius:6px}
 #pendulumLab label{font-size:13px;color:#cfe1f4}
-#pendulumLab input:not([type="range"]){min-height:42px;width:100%;min-width:0;max-width:100%;border:1px solid #59758d;border-radius:7px;background:#101d2c;color:#f1f7fc;padding:5px 8px;font-size:16px}
+#pendulumLab input:not([type="range"]){min-height:44px;width:100%;min-width:0;max-width:100%;border:1px solid #59758d;border-radius:7px;background:#101d2c;color:#f1f7fc;padding:5px 8px;font-size:16px}
 #pendulumLab #cycleInput{max-width:84px}
 #pendulumLab input[type="range"]{width:min(94%,240px)}
 #pendulumLab #timingGuide[data-match="true"]{color:#ffe2a5}
@@ -1194,6 +1197,10 @@ body #app #stage #playfield{position:relative;inset:auto}
         <section class="pend-card" id="watchCard" aria-label="摆球与停表">
           <div class="meter"><strong id="stopwatchReadout">0.00 s</strong><span id="swingReadout">摆球静止</span></div>
           <p id="timingGuide" data-match="false">先读尺，再小角度拨动摆球。</p>
+          <div id="watchTools" hidden>
+            <button id="fastClock" type="button" hidden>加快中段</button>
+            <button id="retryTrial" type="button">停摆重测</button>
+          </div>
           <label id="cyclesLabel" hidden>记下全振动次数 N <input id="cycleInput" type="number" inputmode="numeric" min="30" max="50" step="1" aria-label="全振动次数"></label>
         </section>
         <p id="liveFeedback" role="status" hidden></p>
@@ -1220,8 +1227,6 @@ body #app #stage #playfield{position:relative;inset:auto}
 <div class="lesson-actions" id="watchControls" hidden>
   <button id="startWatch" type="button">按表开始</button>
   <button id="stopWatch" type="button" hidden>按表停止</button>
-  <button id="fastClock" type="button" hidden>加快中段</button>
-  <button id="retryTrial" type="button">停摆重测</button>
 </div>
   <button id="confirmLength" type="button" hidden>确认摆长</button>
   <button id="nextLength" type="button" hidden>换下一组摆长</button>
@@ -1329,7 +1334,7 @@ body #app #stage #playfield{position:relative;inset:auto}
   const lengths=[600,750,900], labels=['第一组','第二组','第三组'];
   const canvas=$('pendulumScene'), ctx=canvas.getContext('2d'), data=$('dataDock');
   const S={free:false,demo:false,paused:false,fast:false,token:0,index:0,run:M.create(lengths[0]),
-    aligned:false,records:[],unread:0,saved:null,finished:false,groupSaved:false,drag:null,drive:null,last:0,frame:0};
+    aligned:false,records:[],unread:0,finished:false,groupSaved:false,drag:null,drive:null,last:0,frame:0};
   const direction=dir=>dir===1?'向右':'向左';
   const round=(n,k=2)=>Number(n).toFixed(k);
   const box={x:0,y:0,scale:1};
@@ -1442,6 +1447,25 @@ body #app #stage #playfield{position:relative;inset:auto}
     drawZoom('topRuler',S.run.length-M.radius);
     drawZoom('bottomRuler',S.run.length+M.radius);
   }
+  function actionState(state,values){
+    const {run,free,aligned,groupSaved}=state;
+    return {
+      confirm:free||(aligned&&!run.reading&&values.topInput!==''&&values.bottomInput!==''),
+      save:!groupSaved&&Boolean(run.stopped)&&(free||values.cycleInput!==''),
+      tools:Boolean(run.reading&&run.angle0&&!groupSaved&&!state.demo),
+      compare:Boolean(values.relationChoice&&values.ratioInput)
+    };
+  }
+  const inputIds=['topInput','bottomInput','cycleInput'];
+  const readInputs=()=>Object.fromEntries(inputIds.map(id=>[id,$(id).value]));
+  function reflectInputs(){
+    const actions=actionState(S,readInputs());
+    show('confirmLength',actions.confirm);
+    show('recordBtn',actions.save);
+    show('watchTools',actions.tools);
+
+  }
+  for(const id of inputIds)$(id).addEventListener('input',reflectInputs);
   function renderWatch(){
     const run=S.run, near=M.mark(run);
     const stopping=run.watch&&!run.stopped;
@@ -1452,17 +1476,23 @@ body #app #stage #playfield{position:relative;inset:auto}
     $('swingReadout').textContent=run.stopped?'已停表':run.angle0?(stopping?M.completed(run)+' 次同向过点':'摆幅 '+round(Math.abs(run.angle0),1)+'°'):'摆球静止';
     const guide=$('timingGuide');
     guide.dataset.match=String(Boolean((near&&!run.watch)||available));
+    const expired=stopping&&M.completed(run)>=50&&!available;
+    if($('stopWatch').hidden===Boolean(stopping&&!expired))show('stopWatch',stopping&&!expired);
     guide.textContent=run.stopped?'读取停表总时间，填写你记录的全振动次数。':
       !run.angle0?'在正面小角度拨球；在平衡位置按下秒表。':
       !run.watch?(near?direction(near.direction)+'经过平衡位置 · 可以按表':'在一次经过中央虚线时按表，该次记 0。'):
+      expired?'已错过第 50 次同向过点，点停摆重测，保留摆长。':
       available?direction(near.direction)+'经过平衡位置 · 可以停表':
       S.demo&&S.drive?.speed>1?'演示快进中段。停表仍按模拟时间计时，最后几次恢复实速。':
       S.fast?'仿真钟加速，接近第 30 次会恢复实速。':
       '起始方向 '+direction(run.watch.start.direction)+' · 同向过点计一次，满 30 次后停表。';
     $('startWatch').classList.toggle('ready',Boolean(near&&!run.watch));
     $('stopWatch').classList.toggle('ready',Boolean(available));
-    $('fastClock').textContent=S.fast?'恢复实速':'加快中段';
-    $('fastClock').disabled=S.demo||M.completed(run)>=27;
+    const speedLabel=S.fast?'恢复实速':'加快中段';
+    if($('fastClock').textContent!==speedLabel)$('fastClock').textContent=speedLabel;
+    const canSpeed=Boolean(stopping&&M.completed(run)<27&&!S.demo);
+    if($('fastClock').hidden===canSpeed)show('fastClock',canSpeed);
+    $('fastClock').disabled=!canSpeed;
   }
   function panel(open){
     data.classList.toggle('collapsed',!open);
@@ -1504,8 +1534,8 @@ body #app #stage #playfield{position:relative;inset:auto}
       !run.angle0?'从左或右拨开，然后同向过平衡位置计时。':run.stopped?'输入全振动次数，保存当前读数。':'经过平衡位置时按表，起始过点记为 0。';
     $('hintPop').textContent=$('taskHint').textContent;
     $('modeTag').textContent=S.demo?(S.paused?'演示模式 · 已暂停':'演示模式 · 自动运行'):
-      S.free?'自由模式 · 自主探索':S.finished?'闯关模式 · 已通关':'闯关模式 · 关卡 '+(S.index+1)+'/4';
-    $('statusTag').textContent='状态：'+(ready?'摆长已读 '+round(run.reading.lengthMm,1)+' mm':'等待读尺');
+      review()?'演示模式 · 已完成':S.free?'自由模式 · 自主探索':S.finished?'闯关模式 · 已通关':'闯关模式 · 关卡 '+(S.index+1)+'/4';
+    $('statusTag').textContent='状态：'+(S.finished?'已完成':ready?'摆长已读 '+round(run.reading.lengthMm,1)+' mm':'等待读尺');
     $('fixtureName').textContent=S.free?'自选摆线':(labels[Math.min(S.index,2)]+'摆线');
     const dots=$('dots');
     if(!dots.children.length)for(let i=0;i<4;i++){const dot=document.createElement('span');dot.className='dot';dots.append(dot);}
@@ -1515,26 +1545,26 @@ body #app #stage #playfield{position:relative;inset:auto}
     });
     canvas.classList.toggle('swing-ready',ready&&!run.angle0&&!S.groupSaved);
     show('measureCard',!ready&&!S.groupSaved);
-    show('rulerZooms',S.aligned&&!ready);show('confirmLength',S.free||(S.aligned&&!ready));
+    show('rulerZooms',S.aligned&&!ready);reflectInputs();
     show('freeLengthLabel',S.free&&!ready);
     if(S.free)$('freeLength').value=run.length;
     show('watchCard',ready&&!S.groupSaved);
     show('releaseControls',ready&&!S.groupSaved&&!run.angle0);
     show('watchControls',ready&&!S.groupSaved&&Boolean(run.angle0)&&!run.stopped);
     show('startWatch',!run.watch);show('stopWatch',Boolean(run.watch));
-    show('fastClock',Boolean(run.watch));show('cyclesLabel',Boolean(run.stopped));
+    show('cyclesLabel',Boolean(run.stopped));
     show('nextLength',S.free||(S.groupSaved&&S.index<2));
-    show('recordBtn',!S.groupSaved&&Boolean(run.stopped));show('analysisBtn',S.index===3&&!S.free&&!S.finished);
+    show('analysisBtn',S.index===3&&!S.free&&!S.finished);
     $('nextLength').textContent=S.free?'开始新一组':'换下一组摆长';
     show('alignRuler',S.free||(!ready&&!S.aligned));
     $('alignRuler').disabled=S.aligned||S.demo;$('alignRuler').textContent=S.aligned?'尺零已对准':'尺零对准悬点';
     for(const id of ['confirmLength','topInput','bottomInput','startWatch','stopWatch','retryTrial','releaseLeft','releaseRight','cycleInput','nextLength','recordBtn','analysisBtn'])$(id).disabled=S.demo;
     $('confirmLength').disabled=S.demo||!S.aligned||ready;
     $('nextLength').disabled=S.demo||!S.groupSaved;
-    $('autoDemoBtn').textContent=S.demo?'退出演示':'演示模式';$('autoDemoBtn').disabled=S.free;
-    $('freeBtn').textContent=S.free?'退出自由模式':'自由模式';$('freeBtn').disabled=S.demo;
+    $('autoDemoBtn').textContent=S.demo?'退出演示':review()?'返回手测':'演示模式';$('autoDemoBtn').disabled=S.free;
+    $('freeBtn').textContent=S.free?'退出自由模式':'自由模式';$('freeBtn').disabled=S.demo||review();$('resetBtn').disabled=review();
     $('resetBtn').textContent=S.demo?(S.paused?'继续演示':'暂停演示'):S.free?'重置自由实验':'重置关卡';
-    renderWatch();refreshZoom();draw();
+    renderWatch();refreshZoom();draw();syncCursor();
   }
   function align(){S.aligned=true;feedback('');sync();return true;}
   function measure(){
@@ -1543,6 +1573,7 @@ body #app #stage #playfield{position:relative;inset:auto}
     feedback('');sync();return true;
   }
   function release(angle){
+    if(S.drag)return false;
     if(!S.run.reading){feedback('先完成摆长读数。','error');return false;}
     if(!M.release(S.run,angle)){feedback('轻拨摆球，摆角保持在 1° 到 5° 之间。','error');return false;}
     S.last=0;feedback('');window.labSoundBus?.play?.('click');sync();return true;
@@ -1583,7 +1614,7 @@ body #app #stage #playfield{position:relative;inset:auto}
   }
   function resetAll(){
     S.token++;S.demo=false;S.paused=false;S.drive=null;S.index=0;S.records=[];S.finished=false;S.unread=0;
-    $('doneMask').style.display='none';$('autoCursor').hidden=true;
+    $('doneMask').style.display='none';$('autoCursor').hidden=true;$('autoCursor').classList.remove('press');aim=null;
     setTrial(lengths[0]);panel(false);renderRecords();
   }
   function resetCurrent(){
@@ -1594,26 +1625,35 @@ body #app #stage #playfield{position:relative;inset:auto}
     }
     setTrial(S.run.length);renderRecords();
   }
+  // Preserve the trial, not the animation frame, pointer capture or demo clock.
+  let manual=null;
+  const review=()=>Boolean(manual&&!S.free&&!S.demo);
+  function remember(){
+    const {token,frame,last,drive,drag,...trial}=S;
+    manual=structuredClone({trial,fields:readInputs(),open:!data.classList.contains('collapsed')});
+  }
+  function resumeTrial(){
+    const {trial,fields,open}=manual;
+    manual=null;
+    S.free=false;resetAll();
+    Object.assign(S,trial);
+    for(const [id,value] of Object.entries(fields))$(id).value=value;
+    panel(open);renderRecords();sync();
+  }
   function changeMode(){
-    if(S.demo)return;
-    if(!S.free){
-      S.saved={records:S.records.slice(),index:S.index,length:S.run.length,closed:S.finished,groupSaved:S.groupSaved};
-      S.free=true;resetAll();return;
-    }
-    const prev=S.saved;
-    S.free=false;resetAll();S.saved=null;
-    S.records=prev.records;S.index=prev.index;S.finished=prev.closed;setTrial(prev.length);
-    S.groupSaved=prev.groupSaved;renderRecords();sync();
+    if(S.demo||review()||S.drag)return;
+    if(S.free){resumeTrial();return;}
+    remember();S.free=true;resetAll();
   }
   function frame(now){
     const dt=S.last?Math.min(.08,(now-S.last)/1000):0;S.last=now;
-    if(S.fast&&M.completed(S.run)>=27)S.fast=false;
     if(!S.paused&&!document.hidden){
       if(S.demo&&S.drive){
         const {target,speed}=S.drive;
         M.advance(S.run,Math.max(0,Math.min(dt*speed,target-S.run.time)));
       }else if(!S.demo)M.advance(S.run,dt*(S.fast?6:1));
     }
+    if(S.fast&&M.completed(S.run)>=27)S.fast=false;
     if(S.run.angle0){renderWatch();draw();}
     S.frame=requestAnimationFrame(frame);
   }
@@ -1628,13 +1668,25 @@ body #app #stage #playfield{position:relative;inset:auto}
       if(!S.paused&&!document.hidden)left-=25;
     }
   }
+  let aim=null;
+  function syncCursor(center=false){
+    const cursor=$('autoCursor');
+    if(!aim||!S.demo||S.paused){cursor.hidden=true;return;}
+    if(center||cursor.hidden)aim.scrollIntoView({block:'center',behavior:'instant'});
+    const r=aim.getBoundingClientRect();
+    cursor.hidden=false;
+    cursor.style.left=(r.left+r.width/2)+'px';cursor.style.top=(r.top+r.height/2)+'px';
+  }
+  document.addEventListener('scroll',()=>syncCursor(),true);
+  window.addEventListener('resize',()=>syncCursor());
   async function press(id,action,token){
     const el=$(id),cursor=$('autoCursor');
-    el.scrollIntoView({block:'nearest'});
-    const r=el.getBoundingClientRect();cursor.hidden=false;
-    cursor.style.left=(r.left+r.width/2)+'px';cursor.style.top=(r.top+r.height/2)+'px';
+    aim=el;syncCursor(true);
     await wait(AUTO_DEMO_TIMING.aim,token);
+    if(!el.getClientRects().length)throw Error('DEMO_OPERATION_HIDDEN '+id);
+    syncCursor(true);
     cursor.classList.add('press');await wait(AUTO_DEMO_TIMING.press,token);
+    aim=null;
     const ok=action();cursor.classList.remove('press');cursor.hidden=true;
     if(!ok)throw Error(id+' rejected');
   }
@@ -1644,8 +1696,9 @@ body #app #stage #playfield{position:relative;inset:auto}
     S.drive=null;
   }
   async function demo(){
-    if(S.demo){resetAll();return;}
-    if(S.free)return;
+    if(S.free||S.drag)return;
+    if(manual){resumeTrial();return;}
+    remember();
     resetAll();S.demo=true;const token=S.token;sync();
     try{
       for(let i=0;i<3;i++){
@@ -1653,7 +1706,7 @@ body #app #stage #playfield{position:relative;inset:auto}
         await press('alignRuler',align,token);
         $('rulerZooms').scrollIntoView({block:'center'});
         await wait(AUTO_DEMO_TIMING.read,token);
-        $('topInput').value=length-M.radius;$('bottomInput').value=length+M.radius;
+        $('topInput').value=length-M.radius;$('bottomInput').value=length+M.radius;reflectInputs();
         await press('confirmLength',measure,token);
         await press('releaseRight',()=>release(4),token);
         await wait(AUTO_DEMO_TIMING.observe,token);
@@ -1665,8 +1718,8 @@ body #app #stage #playfield{position:relative;inset:auto}
         $('stopwatchReadout').scrollIntoView({block:'center'});
         await wait(AUTO_DEMO_TIMING.read,token);
         const before=S.records.length;
-        $('cycleInput').value=30;await press('recordBtn',record,token);
-        if(S.records.length!==before+1)throw Error('AUTO_RECORD_NOT_PERSISTED');
+        $('cycleInput').value=30;reflectInputs();await press('recordBtn',record,token);
+        if(S.records.length!==before+1||$('recordBody').rows.length!==before+1)throw Error('AUTO_RECORD_NOT_PERSISTED');
         await wait(AUTO_DEMO_TIMING.record,token);
         if(i<2){
           await press('nextLength',nextTrial,token);
@@ -1675,7 +1728,7 @@ body #app #stage #playfield{position:relative;inset:auto}
       }
       await wait(AUTO_DEMO_TIMING.analysis,token);await press('analysisBtn',finish,token);
     }catch(error){
-      if(error.message!=='cancel'){console.error(error);feedback('演示中断，可退出后重试。','error');}
+      if(error.message!=='cancel'){console.error(error);resumeTrial();feedback('演示已停止，手测进度已恢复。','error');}
     }finally{
       if(token===S.token){S.demo=false;S.drive=null;S.paused=false;$('autoCursor').hidden=true;sync();}
     }
@@ -1706,7 +1759,7 @@ body #app #stage #playfield{position:relative;inset:auto}
   for(const [id,action] of Object.entries({alignRuler:align,confirmLength:measure,releaseLeft:()=>release(-4),releaseRight:()=>release(4),
     startWatch,stopWatch,retryTrial:()=>setTrial(S.run.length,true),recordBtn:record,analysisBtn:finish,nextLength:nextTrial,
     freeBtn:changeMode,autoDemoBtn:demo,fastClock:()=>{S.fast=!S.fast;renderWatch();},
-    resetBtn:()=>{if(S.demo){S.paused=!S.paused;S.last=0;sync();}else resetCurrent();},
+    resetBtn:()=>{if(review()||S.drag)return;if(S.demo){S.paused=!S.paused;S.last=0;sync();}else resetCurrent();},
     okBtn:()=>$('doneMask').style.display='none'}))$(id).onclick=action;
   $('freeLength').oninput=event=>setTrial(Number(event.target.value));
   for(const id of ['dataToggleBtn','dataTab'])$(id).onclick=()=>panel(data.classList.contains('collapsed'));
@@ -1714,7 +1767,7 @@ body #app #stage #playfield{position:relative;inset:auto}
   const observer=new ResizeObserver(()=>{draw();refreshZoom();});observer.observe(canvas);
   document.addEventListener('visibilitychange',()=>{S.last=0;if(document.hidden&&S.demo){S.paused=true;sync();}});
   addEventListener('pagehide',()=>{S.token++;cancelAnimationFrame(S.frame);observer.disconnect();});
-  window.pendulumLab=Object.freeze({snapshot:()=>JSON.parse(JSON.stringify({...S,drag:undefined})),
+  window.pendulumLab=Object.freeze({snapshot:()=>JSON.parse(JSON.stringify({...S,review:review(),drag:undefined})),
     geometry:()=>({pivot,scale:box.scale,origin:{x:box.x,y:box.y},ball:scenePoint()})});
   panel(false);sync();renderRecords();S.frame=requestAnimationFrame(frame);
 })();

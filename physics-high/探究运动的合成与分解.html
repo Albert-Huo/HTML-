@@ -982,6 +982,9 @@ body #app #stage #playfield{position:relative;inset:auto}
 #stage #labBench .apparatus-readings b{font-size:12px;font-weight:600}
 #stage #labBench .apparatus-readings output{font-size:16px;font-weight:650;font-variant-numeric:tabular-nums}
 #stage #labBench .apparatus-readings span{white-space:normal}
+#stage #labBench .apparatus-readings button{min-height:44px;max-width:100%;padding:6px 9px;border-radius:9px;border:1px solid #6686a1;background:transparent;color:inherit;font:inherit;cursor:pointer}
+#stage #labBench .apparatus-readings button[hidden]{display:none!important}
+#taskCard #waxSpeed{min-height:44px}
 #taskCard #waxSpeedField{display:flex;flex-wrap:wrap;align-items:center;gap:5px;font-size:13px}
 #taskCard #waxSpeed{border:1px solid #62849f;border-radius:8px;background:#1d394f;color:#eff7ff;padding:5px 8px;font:inherit}
 :root[data-theme="light"] #taskCard #waxSpeed{background:#eff8fb;color:#17354d;border-color:#7fa4b6}
@@ -1249,6 +1252,8 @@ body #app #stage #playfield{position:relative;inset:auto}
   <span><b>时钟</b> <output id="waxTime">—</output></span>
   <span><b>水平位移</b> <output id="waxDx">—</output></span>
   <span><b>竖直位移</b> <output id="waxDy">—</output></span>
+  <button id="waxReference" type="button" aria-pressed="false" hidden>切换到管内视角</button>
+  <button id="waxReselect" type="button" hidden>改选速度</button>
 </div>
 <p id="benchFeedback" class="readiness" role="status" hidden></p>
 </div>
@@ -1265,6 +1270,7 @@ body #app #stage #playfield{position:relative;inset:auto}
 <div id="lessonInputs" class="control-content control-row">
   <label id="waxSpeedField" hidden>水管横移
     <select id="waxSpeed">
+      <option value="" disabled hidden>请选择</option>
       <option value="0">保持静止</option><option value="4">向右 4 cm/s</option>
       <option value="8">向右 8 cm/s</option><option value="-4">向左 4 cm/s</option><option value="-8">向左 8 cm/s</option>
     </select>
@@ -1272,7 +1278,6 @@ body #app #stage #playfield{position:relative;inset:auto}
   <button id="waxStart" type="button">倒转水管</button>
   <button id="recordBtn" class="primary" type="button" hidden>记录四个同步点</button>
   <button id="analysisBtn" class="primary" type="button" hidden>比较三段轨迹</button>
-  <button id="waxReference" type="button" aria-pressed="false" hidden>切换到管内视角</button>
 </div></div></section>
 
     <section class="dock drawer data collapsed" id="dataDock" aria-label="数据面板">
@@ -1410,7 +1415,7 @@ function note(message='',warning=false){
   return !warning;
 }
 function action(id,fn,event='click'){
-  $(id).addEventListener(event,e=>{if(!lab.auto)fn(e);});
+  $(id).addEventListener(event,e=>{if(!lab.auto&&!review())fn(e);});
 }
 function dataPanel(open){
   const panel=$('dataDock');
@@ -1442,9 +1447,9 @@ function renderRecords(){
     remove.className = 'remove-reading';
     remove.textContent = '删除';
     remove.setAttribute('aria-label', '删除第 ' + (index + 1) + ' 条记录');
-    remove.disabled = lab.auto;
+    remove.disabled = lab.auto || review() || moving();
     remove.onclick = () => {
-      if (lab.auto) return;
+      if (lab.auto || review() || moving()) return;
       lab.records = lab.records.filter(saved => saved.id !== record.id);
       lab.unread.delete(record.id);
       invalidateResult();
@@ -1491,11 +1496,12 @@ function sync(){
   $('taskHint').textContent=lab.free?specification.freeHint:steps[step][1];
   if($('benchFeedback').hidden)$('hintPop').textContent=$('taskHint').textContent;
   $('modeTag').textContent=lab.auto?(lab.pause?'演示模式 · 已暂停':'演示模式 · 自动运行'):
-    lab.free?'自由模式 · 自主探索':lab.done?'闯关模式 · 已通关':'闯关模式 · 关卡 '+(step+1)+'/'+n;
+    review()?'演示模式 · 已完成':lab.free?'自由模式 · 自主探索':lab.done?'闯关模式 · 已通关':'闯关模式 · 关卡 '+(step+1)+'/'+n;
   $('statusTag').textContent='状态：'+(lab.done?'已完成':specification.status());
-  $('autoDemoBtn').textContent=lab.auto?'退出演示':'演示模式';
-  $('autoDemoBtn').disabled=lab.free;
-  $('freeBtn').disabled=lab.auto;
+  $('autoDemoBtn').textContent=lab.auto?'退出演示':review()?'返回手测':'演示模式';
+  $('autoDemoBtn').disabled=lab.free||(!lab.auto&&moving());
+  $('freeBtn').disabled=lab.auto||review()||moving();
+  $('resetBtn').disabled=review();
   $('freeBtn').textContent=lab.free?'退出自由模式':'自由模式';
   $('resetBtn').textContent=lab.auto?(lab.pause?'继续演示':'暂停演示'):lab.free?'重置自由实验':'重置关卡';
   for(const [i,dot] of Array.from($('dots').children).entries()){
@@ -1506,16 +1512,26 @@ function sync(){
   $('recordBtn').disabled=lab.auto;$('analysisBtn').disabled=lab.auto;
   const fields = $('lessonInputs');
   if (fields) fields.inert = lab.auto;
-  if (lab.auto) for (const button of $('recordBody').querySelectorAll('button')) button.disabled = true;
+  for(const button of $('recordBody').querySelectorAll('button')) button.disabled=lab.auto||review()||moving();
   visible('analysisBtn',specification.showAnalysis());
   specification.renderControls(step);
   specification.render();
+  syncCursor();
+}
+function moving(){
+  return !['initial','ready','complete'].includes(lab.state.phase);
+}
+const review=()=>Boolean(lab.demoSnapshot&&!lab.auto);
+function returnToManual(){
+  const saved=lab.demoSnapshot;
+  lab.demoSnapshot=null;reset();restore(saved);
 }
 function snapshot(){
-  return structuredClone({state:lab.state,records:lab.records,free:lab.free,unread:lab.unread,nextId:lab.nextId,result:lab.result,done:lab.done});
+  return structuredClone({dataOpen:!$('dataDock').classList.contains('collapsed'),state:lab.state,records:lab.records,free:lab.free,unread:lab.unread,nextId:lab.nextId,result:lab.result,done:lab.done});
 }
 function restore(saved){
-  Object.assign(lab,saved);note();renderRecords();dataPanel(false);sync();
+  const {dataOpen,...trial}=saved;
+  Object.assign(lab,trial);note();renderRecords();dataPanel(dataOpen);sync();
 }
 function reset(){
   lab.token++;lab.auto=false;lab.pause=false;lab.state=specification.create();
@@ -1525,7 +1541,7 @@ function reset(){
   specification.reset?.();note();renderRecords();dataPanel(false);sync();
 }
 function toggleFree(){
-  if(lab.auto)return;
+  if(lab.auto||review()||moving())return;
   if(lab.free){const previous=lab.manual;lab.manual=null;reset();restore(previous);}
   else{lab.manual=snapshot();lab.free=true;reset();}
 }
@@ -1538,7 +1554,27 @@ async function sleep(ms,token){
     if(!lab.pause&&!document.hidden)elapsed+=30;
   }
 }
+let cursorAnchor=null;
+function syncCursor(){
+  const cursor=$('autoCursor');
+  if(!lab.auto){cursorAnchor=null;return;}
+  if(!cursorAnchor)return;
+  if(lab.pause&&!cursor.hidden){
+    cursorAnchor.paused=true;
+    cursor.hidden=true;
+  }else if(!lab.pause&&cursorAnchor.paused){
+    cursorAnchor.el.scrollIntoView({block:'center',behavior:'instant'});
+    cursorAt(cursorAnchor.el,cursorAnchor.fraction);
+  }
+}
+function followCursor(){
+  if(lab.auto&&!lab.pause&&cursorAnchor&&!$('autoCursor').hidden)
+    cursorAt(cursorAnchor.el,cursorAnchor.fraction);
+}
+document.addEventListener('scroll',followCursor,true);
+globalThis.addEventListener('resize',followCursor);
 function cursorAt(el,fraction=.5){
+  cursorAnchor={el,fraction};
   const target=el.getBoundingClientRect(),cursor=$('autoCursor');
   cursor.hidden=false;cursor.style.left=target.left+target.width*fraction+'px';
   cursor.style.top=target.top+target.height/2+'px';
@@ -1546,9 +1582,11 @@ function cursorAt(el,fraction=.5){
 function demonstrator(token){
   return {
     async press(id,fn){
-      const el=$(id);el.scrollIntoView({block:'nearest'});
+      const el=$(id);el.scrollIntoView({block:'center',behavior:'instant'});
       cursorAt(el);await sleep(AUTO_DEMO_TIMING.aim,token);
-      $('autoCursor').classList.add('press');await sleep(AUTO_DEMO_TIMING.press,token);
+      if(!el.getClientRects().length)throw new Error('DEMO_OPERATION_HIDDEN '+id);
+      el.scrollIntoView({block:'center',behavior:'instant'});cursorAt(el);
+        $('autoCursor').classList.add('press');await sleep(AUTO_DEMO_TIMING.press,token);
       const ok=fn();$('autoCursor').classList.remove('press');$('autoCursor').hidden=true;
       if(ok===false)throw new Error('DEMO_OPERATION_REJECTED '+id);
     },
@@ -1579,17 +1617,15 @@ function demonstrator(token){
     async record(){
       const counts=lab.records.length;
       await this.press('recordBtn',specification.record);
-      if(lab.records.length!==counts+1)throw new Error('AUTO_RECORD_NOT_PERSISTED');
+      if(lab.records.length!==counts+1||$('recordBody').rows.length!==counts+1)throw new Error('AUTO_RECORD_NOT_PERSISTED');
       await sleep(AUTO_DEMO_TIMING.record,token);
     },
     async analyze(){await sleep(AUTO_DEMO_TIMING.analysis,token);await this.press('analysisBtn',analysis);}
   };
 }
 async function autoDemo(){
-  if(lab.auto){
-    const saved=lab.demoSnapshot;lab.demoSnapshot=null;reset();restore(saved);return;
-  }
-  if(lab.free)return;
+  if(lab.demoSnapshot){returnToManual();return;}
+  if(lab.free||moving())return;
   lab.demoSnapshot=snapshot();reset();lab.auto=true;sync();
   const token=lab.token;
   try{
@@ -1598,11 +1634,11 @@ async function autoDemo(){
   }catch(error){
     if(error.message!=='DEMO_CANCELLED'){
       console.error(error);
-      const saved=lab.demoSnapshot;reset();restore(saved);
+      returnToManual();
       note('演示已停止，原操作已恢复。',true);
     }
   }finally{
-    if(token===lab.token){lab.auto=false;lab.pause=false;lab.demoSnapshot=null;renderRecords();
+    if(token===lab.token){lab.auto=false;lab.pause=false;renderRecords();
       $('autoCursor').hidden=true;$('autoCursor').classList.remove('press');sync();}
   }
 }
@@ -1617,7 +1653,7 @@ function launch(spec){
   $('dataSheetCloseBtn').onclick=()=>dataPanel(false);
   document.addEventListener('visibilitychange',()=>{if(document.hidden&&lab.auto){lab.pause=true;sync();}});
   globalThis.labSnapshot=()=>structuredClone({
-    state:lab.state, records:lab.records, free:lab.free, auto:lab.auto, pause:lab.pause,
+    state:lab.state, records:lab.records, free:lab.free, auto:lab.auto, pause:lab.pause,review:review(),
     step:spec.progress(), unread:lab.unread.size, dataOpen:!$('dataDock').classList.contains('collapsed'),
     result:lab.result, done:lab.done
   });
@@ -1640,7 +1676,7 @@ const steps = [
   ['记录静止水管中的上升','倒转水管，等红蜡块接近匀速。保持水管静止，开始同步取点，等四点齐全再记录。'],
   ['记录向右横移的轨迹','开始新一轮，倒转水管，选择向右横移。等近似匀速后开始同步取点并记录。'],
   ['记录向左横移的轨迹','再操作一次，选择向左横移，比较左右换向对同步点的影响。'],
-  ['比较各轮轨迹','打开轨迹图，比较同一时段的水平和竖直位移。可用关卡卡片的视角按钮比较黑板与管内所见。']
+  ['比较各轮轨迹','打开轨迹图，比较同一时段的水平和竖直位移。可用读数旁的视角按钮比较黑板与管内所见。']
 ];
 const hues = {'-1':'#f2ba86','0':'#d4e4ef','1':'#80e6c9'};
 const directionNames = {'-1':'向左','0':'静止','1':'向右'};
@@ -1660,9 +1696,22 @@ function progress() {
   return missing < 0 ? 3 : missing;
 }
 
+function waxActions(s,step,saved) {
+  const matched = Math.sign(s.speed) === [0,1,-1][step];
+  const ready = s.phase === 'ready', complete = s.phase === 'complete';
+  const record = complete && matched && !saved && s.points.length === model.times.length;
+  return {
+    start:step < 3 && (s.phase === 'initial' || (ready && matched && !s.reselect) || (complete && !record)),
+    choose:ready && (!matched || s.reselect),
+    revise:ready && matched && step > 0 && !s.reselect,
+    record
+  };
+}
+
 function chooseSpeed(speed) {
   if (!['initial','ready'].includes(lab.state.phase) || ![0,4,8,-4,-8].includes(speed)) return false;
   lab.state.speed = speed;
+  lab.state.reselect = false;
   note();
   sync();
   return true;
@@ -1675,6 +1724,7 @@ function moveFor(duration, draw, stop) {
   let last = performance.now();
   function animate(now) {
     if (lab.token !== token || lab.state !== s) return;
+    now = Math.max(now,last);
     const dt = Math.min((now - last) / 1000, 0.05);
     last = now;
     if (!lab.pause && !document.hidden) {
@@ -1781,23 +1831,33 @@ function renderControls(step) {
   const compare = step === 3;
   const canChoose = initial || ready;
   const targetDirection = [0, 1, -1][step];
-  const needsRecord = complete && s.points.length === model.times.length &&
-    Math.sign(s.speed) === targetDirection && !lab.records.some(r => r.run === s.run);
-
-  visible('waxStart', lab.free || (!compare && !needsRecord));
+  const actions = waxActions(s,step,lab.records.some(r => r.run === s.run));
+  if(!lab.free&&!compare&&$('benchFeedback').hidden){
+    const hint=actions.choose?(targetDirection?'选择'+directionNames[targetDirection]+'的横移速度。':'选择保持静止，再开始同步取点。'):
+      actions.record?'四个同步点已齐，保存这一轮。':
+      initial?'倒转水管，等红蜡块上升速度稳定。':
+      ready?'开始同步取点，观察同一时刻的水平和竖直位移。':
+      complete?'开始新一轮，再倒转水管。':statusNames[s.phase]+'，请观察水管和蜡块。';
+    $('taskHint').textContent=$('hintPop').textContent=hint;
+  }
+  visible('waxStart', lab.free || actions.start);
   $('waxStart').disabled = !(canChoose || complete) || (!lab.free && compare);
   $('waxStart').textContent = initial ? '倒转水管' : ready ? '开始同步取点' : complete ? '开始新一轮' : statusNames[s.phase];
-  visible('waxSpeedField', lab.free || (!compare && canChoose && (step > 0 || s.speed !== 0)));
+  visible('waxSpeedField', lab.free || (!compare && actions.choose));
   const speed = $('waxSpeed');
   speed.disabled = !canChoose;
   for (const option of speed.options) {
+    if (!option.value) continue;
     const allowed = lab.free || Math.sign(Number(option.value)) === targetDirection;
     option.disabled = !allowed;
-    option.hidden = !allowed && Number(option.value) !== s.speed;
+    option.hidden = !allowed;
   }
-  speed.value = String(s.speed);
-  visible('recordBtn', !lab.done && (lab.free || needsRecord));
-  visible('waxReference', lab.free || compare);
+  speed.value = !lab.free && actions.choose ? '' : String(s.speed);
+  const revise = $('waxReselect');
+  visible('waxReselect', !lab.auto && !lab.free && actions.revise);
+  revise.textContent = directionNames[Math.sign(s.speed)]+' '+Math.abs(s.speed)+' cm/s · 改选';
+  visible('recordBtn', !lab.done && (lab.free || actions.record));
+  visible('waxReference', lab.free || compare || s.tubeView);
   $('waxReference').textContent = s.tubeView ? '切换到黑板视角' : '切换到管内视角';
   $('waxReference').setAttribute('aria-pressed', String(s.tubeView));
 }
@@ -1924,7 +1984,8 @@ launch({
   bind(){
     action('waxStart', operate);
     action('waxSpeed', e => chooseSpeed(Number(e.currentTarget.value)), 'change');
-    action('waxReference', () => { lab.state.tubeView = !lab.state.tubeView; sync(); });
+    $('waxReference').onclick=()=>{if(!lab.auto){lab.state.tubeView=!lab.state.tubeView;sync();}};
+    action('waxReselect',()=>{lab.state.reselect=true;sync();$('waxSpeed').focus();});
     window.addEventListener('pagehide', () => cancelAnimationFrame(motionFrame));
   },
   reset(){cancelAnimationFrame(motionFrame);},
