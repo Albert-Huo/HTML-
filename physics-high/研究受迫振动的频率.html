@@ -1236,7 +1236,7 @@ body #app #stage #playfield{position:relative;inset:auto}
     <div class="lab-area" id="labArea"><div class="playfield" id="playfield">
       <div id="labBench">
 <canvas class="instrument" id="vibrationScene" aria-label="变速电机、偏心轮、共用横杆与两套质量不同的弹簧钩码" style="--ratio:1.85"></canvas>
-<div class="bench-card bench-live apparatus-readings"><span><b>模拟计时</b> <output id="vibrationTime">—</output></span><span><b>观察窗</b> <output id="observationWindow">—</output></span><span><b>A</b> <output id="vibration-a">—</output></span><span><b>B</b> <output id="vibration-b">—</output></span></div>
+<div class="bench-card bench-live apparatus-readings" id="vibrationReadings"><span><b>模拟计时</b> <output id="vibrationTime">—</output></span><span><b>观察窗</b> <output id="observationWindow">—</output></span><span><b>A</b> <output id="vibration-a">—</output></span><span><b>B</b> <output id="vibration-b">—</output></span></div>
 
 <p id="benchFeedback" class="readiness" role="status" hidden></p>
 </div>
@@ -1251,7 +1251,7 @@ body #app #stage #playfield{position:relative;inset:auto}
   <div class="dock-header"><span>实验面板</span><button id="controlToggleBtn" type="button">展开</button></div>
   <div class="dock-body"><button class="sheet-close" id="controlSheetCloseBtn" type="button" aria-label="收起实验面板" title="收起">⌄</button>
 <div class="control-content">
-<div class="lesson-actions"><div id="lessonInputs" class="bench-row"><label>电机设定 <select id="vibrationSetting"><option value="0">关电机 · 自由振动</option><option value="0.75">0.75 Hz</option><option value="1.45">1.45 Hz</option></select></label><button type="button" id="vibrationRun">拉开两组钩码</button></div></div>
+<div class="lesson-actions"><div id="lessonInputs" class="bench-row"><label id="settingField">电机设定 <select id="vibrationSetting"><option value="0">关电机 · 自由振动</option><option value="0.75">0.75 Hz</option><option value="1.45">1.45 Hz</option></select></label><button type="button" id="vibrationRun">拉开两组钩码</button></div></div>
 
   <button id="recordBtn" class="primary" type="button">保存本轮测量</button>
   <button id="analysisBtn" class="primary" type="button" hidden>比较各轮结果</button>
@@ -1480,6 +1480,7 @@ function renderRecords(){
     remove.onclick = () => {
       if (lab.auto) return;
       lab.records = lab.records.filter(saved => saved.id !== record.id);
+      discardObservation(record);
       lab.unread.delete(record.id);
       invalidateResult();
       note();renderRecords();sync();
@@ -1545,6 +1546,7 @@ function sync(){
   if (lab.auto) for (const button of $('recordBody').querySelectorAll('button')) button.disabled = true;
   visible('analysisBtn',specification.showAnalysis());
   specification.render();
+  syncCursor();
 }
 function snapshot(){
   return structuredClone({state:lab.state,records:lab.records,free:lab.free,unread:lab.unread,nextId:lab.nextId,result:lab.result,done:lab.done});
@@ -1573,7 +1575,27 @@ async function sleep(ms,token){
     if(!lab.pause&&!document.hidden)elapsed+=30;
   }
 }
+let cursorAnchor=null;
+function syncCursor(){
+  const cursor=$('autoCursor');
+  if(!lab.auto){cursorAnchor=null;return;}
+  if(!cursorAnchor)return;
+  if(lab.pause&&!cursor.hidden){
+    cursorAnchor.paused=true;
+    cursor.hidden=true;
+  }else if(!lab.pause&&cursorAnchor.paused){
+    cursorAnchor.el.scrollIntoView({block:'center',behavior:'instant'});
+    cursorAt(cursorAnchor.el,cursorAnchor.fraction);
+  }
+}
+function followCursor(){
+  if(lab.auto&&!lab.pause&&cursorAnchor&&!$('autoCursor').hidden)
+    cursorAt(cursorAnchor.el,cursorAnchor.fraction);
+}
+document.addEventListener('scroll',followCursor,true);
+globalThis.addEventListener('resize',followCursor);
 function cursorAt(el,fraction=.5){
+  cursorAnchor={el,fraction};
   const target=el.getBoundingClientRect(),cursor=$('autoCursor');
   cursor.hidden=false;cursor.style.left=target.left+target.width*fraction+'px';
   cursor.style.top=target.top+target.height/2+'px';
@@ -1581,8 +1603,11 @@ function cursorAt(el,fraction=.5){
 function demonstrator(token){
   return {
     async press(id,fn){
-      const el=$(id);el.scrollIntoView({block:'nearest'});
+      const el=$(id);
+      if(!el.getClientRects().length)throw new Error('DEMO_OPERATION_HIDDEN '+id);
+      el.scrollIntoView({block:'center',behavior:'instant'});
       cursorAt(el);await sleep(AUTO_DEMO_TIMING.aim,token);
+      el.scrollIntoView({block:'center',behavior:'instant'});cursorAt(el);
       $('autoCursor').classList.add('press');await sleep(AUTO_DEMO_TIMING.press,token);
       const ok=fn();$('autoCursor').classList.remove('press');$('autoCursor').hidden=true;
       if(ok===false)throw new Error('DEMO_OPERATION_REJECTED '+id);
@@ -1686,7 +1711,7 @@ const series = {driver:'#ecc681', a:'#95dbba', b:'#93c8f2'};
 let animation;
 
 function create() {
-  return {setting:values[0], phase:'idle', trace:null, sample:0, elapsed:0};
+  return {setting:values[0], phase:'idle', used:false, trace:null, sample:0, elapsed:0};
 }
 
 function progress(){
@@ -1694,7 +1719,51 @@ function progress(){
   return first < 0 ? steps.length-1 : first;
 }
 
+function discardObservation(row){
+  const s=lab.state;
+  // Deleting a saved trial cannot resurrect its trace. Keep a different trial stoppable.
+  if(s.phase==='measured'&&s.setting===row.setting)Object.assign(s,create(),{setting:s.setting});
+}
+
+function vibrationActions(s,goal,free,auto){
+  const running=s.phase==='running', select=!running&&goal!==undefined&&s.setting!==goal;
+  const m=s.trace?.measure;
+  const ready=!s.used&&s.phase==='measured'&&[m?.a?.frequency,m?.b?.frequency].every(f=>Number.isFinite(f)&&f>0);
+  const record=ready&&s.setting===goal;
+  return {
+    select:free||select,
+    run:free||running||s.setting===goal&&!ready,
+    record:free||record,
+    retry:!free&&!auto&&record
+  };
+}
+function currentActions(){
+  return vibrationActions(lab.state,values[progress()],lab.free,lab.auto);
+}
+function frequencyLabel(value){
+  return value?fixed(value,2)+' Hz':'关电机';
+}
+function vibrationStatus(){
+  const s=lab.state, goal=values[progress()];
+  if(!lab.free&&goal===undefined)return '待比较';
+  if(!lab.free&&currentActions().select)return '请选择 '+frequencyLabel(goal);
+  const saved=lab.records.some(row=>row.setting===s.setting);
+  const action={idle:'待开始',armed:'待释放',running:'采集中',measured:saved?'已记录':'可记录',stopped:'已停止'};
+  return frequencyLabel(s.setting)+' · '+action[s.phase];
+}
+globalThis.__labCurrentTaskHint=()=>{
+  if(lab.free||lab.done)return '';
+  const s=lab.state, goal=values[progress()], a=currentActions();
+  if(goal===undefined)return '三轮已齐。比较同一观察窗内横杆和两组钩码的频率。';
+  if(a.select)return '请将电机设为“'+frequencyLabel(goal)+'”，再做这一轮测量。';
+  if(a.record)return '观察窗已结束。核对 A、B 的频率，再保存本轮测量。';
+  if(s.phase==='running')return '观察两组钩码，等到观察窗结束。停止本轮会清除本次测量。';
+  if(s.phase==='armed')return '释放两组钩码，观察它们的自由振动。';
+  return goal?'启动电机，等初始瞬态衰减后测量。':'保持电机关闭，拉开两组钩码。';
+};
+
 function choose(value){
+  if(lab.state.phase==='running'||!values.includes(value)||!currentActions().select)return false;
   cancelAnimationFrame(animation);
   Object.assign(lab.state,create(),{setting:value});
   note();sync();return true;
@@ -1708,6 +1777,8 @@ function operate(){
     note('本轮已停止。重新启动，完成观察窗再记录。');
     sync();return true;
   }
+  if(!lab.free&&s.setting!==values[progress()])return false;
+  s.used=false;
   const needsRelease=pendulums || s.setting===0;
   if (needsRelease && s.phase!=='armed') {
     s.phase='armed';s.trace=null;s.elapsed=0;s.sample=0;
@@ -1719,6 +1790,7 @@ function operate(){
   let previous=performance.now();
   function animate(now){
     if (lab.state!==s || s.phase!=='running') return;
+    now=Math.max(previous,now);
     if (!lab.pause && !document.hidden) s.elapsed=Math.min(s.trace.end,s.elapsed+Math.min(50,now-previous)*.00155);
     previous=now;
     s.sample=Math.min(s.trace.rows.length-1,Math.floor(s.elapsed/.015));
@@ -1735,8 +1807,10 @@ function record(){
   if(s.phase!=='measured')return note('先等同一观察窗采集完成，再记录。',true);
   if(lab.records.some(row=>row.setting===s.setting))return note('相同条件已经记录。请改变设置。',true);
   if(!lab.free && s.setting!==values[progress()])return note('请使用本关的指定设置做对照。',true);
+  if(s.used)return note('本轮已记录，请重新测量。',true);
   const {measure,rows,start,end}=s.trace;
-  if(!pendulums && (!measure.a.frequency||!measure.b.frequency))return note('缺少足够的同向连续波峰。',true);
+  if(!pendulums && ![measure.a.frequency,measure.b.frequency].every(f=>Number.isFinite(f)&&f>0))return note('缺少足够的同向连续波峰。',true);
+  s.used=true;
   return storeRecord({setting:s.setting,measure,rows:rows.filter((_,i)=>i%3===0),start,end});
 }
 
@@ -1850,13 +1924,19 @@ function swing(c,s,row){
 
 function render(){
   const s=lab.state, row=s.trace?.rows[s.sample];
-  $('vibrationSetting').value=String(s.setting);
+  const a=currentActions(), run=$('vibrationRun'), fields=$('lessonInputs');
+  const target=a.retry?$('vibrationReadings'):fields;
+  const restoreFocus=run.parentElement!==target&&document.activeElement===run;
+  if(run.parentElement!==target)target.append(run);
+  if($('vibrationSetting').value!==String(s.setting))$('vibrationSetting').value=String(s.setting);
   $('vibrationSetting').disabled=s.phase==='running';
-  const needsRelease=pendulums||s.setting===0;
-  visible('recordBtn',lab.free||!lab.done&&s.phase==='measured'&&s.setting===values[progress()]&&
-    !lab.records.some(row=>row.setting===s.setting));
-  $('vibrationRun').textContent=s.phase==='running'?'停止本轮':s.phase==='armed'?'释放':
-    needsRelease?(pendulums?'拉开主动摆':'拉开两组钩码'):'启动电机';
+  if($('settingField').hidden===a.select)visible('settingField',a.select);
+  if(fields.parentElement.hidden===(a.select||a.run))fields.parentElement.hidden=!(a.select||a.run);
+  if(run.hidden===(a.run||a.retry))run.hidden=!(a.run||a.retry);
+  const label=s.phase==='running'?'停止本轮':s.phase==='armed'?'释放':
+    a.retry?(s.setting?'重新启动':'重新拉开'):s.setting?'启动电机':'拉开两组钩码';
+  if(run.textContent!==label)run.textContent=label;
+  if(restoreFocus&&!run.hidden)run.focus({preventScroll:true});
   $('vibrationTime').textContent=s.trace?fixed(s.elapsed,2)+' s':'—';
   $('observationWindow').textContent=s.trace?fixed(s.trace.start,2)+'–'+fixed(s.trace.end,2)+' s':'—';
   for(const id of ['a','b']){
@@ -1920,9 +2000,9 @@ launch({
     return [r.setting?'电机驱动':'自由振动',interval,r.measure.driver?fixed(r.measure.driver.frequency,2):'–',
       fixed(r.measure.a.frequency,2),fixed(r.measure.b.frequency,2)];
   },
-  showRecord:()=>!lab.done&&(lab.free||lab.records.length<values.length),
+  showRecord:()=>!lab.done&&currentActions().record,
   showAnalysis:()=>!lab.done&&(lab.free||lab.records.length===values.length),
-  status:()=>({idle:'待开始',armed:'待释放',running:'观察采集中',measured:'可记录',stopped:'观察已中断'})[lab.state.phase],
+  status:vibrationStatus,
   freeTitle:pendulums?'比较不同摆长下的振幅':'观察两组钩码的振动',
   freeHint:'改变设置，在同一观察窗内采集并比较至少两轮。观察未结束时，可以停止并重新开始。',
   bind(){

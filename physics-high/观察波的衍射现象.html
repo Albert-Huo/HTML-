@@ -1229,6 +1229,8 @@ body #app #stage #playfield{position:relative;inset:auto}
 
 #labBench .field-card{min-width:0;border:1px solid var(--ra-line);border-radius:13px;overflow:hidden;background:var(--ra-panel);color:var(--ra-ink)}
 #labBench .field-band{display:flex;align-items:center;justify-content:space-between;padding:8px 10px;gap:4px;line-height:1.3;font-size:14px}
+#app #stage #labBench .field-band:has(button){flex-wrap:wrap;row-gap:4px}
+#app #stage #labBench .field-band button{min-width:44px;min-height:44px;padding:4px 7px;white-space:nowrap;cursor:pointer}
 #labBench .field-band output,#labBench .field-band span{font-weight:700;color:var(--ra-mint)}
 #app #stage #labBench [hidden]{display:none!important}
 #labBench .field-note{line-height:1.45;color:var(--ra-dim);font-size:14px;margin:0;padding:7px 10px}
@@ -1694,13 +1696,13 @@ function sync(){
     dot.classList.toggle('active',i===step&&!challengeDone);
   }
   $('labBench').inert=locked();
-  $('recordBtn').disabled=locked();$('analysisBtn').disabled=locked();
-  visible('recordBtn',specification.showRecord());
+  $('recordBtn').disabled=$('analysisBtn').disabled=locked()||!!drag;
+  if(!drag)visible('recordBtn',specification.showRecord());
   const fields = $('lessonInputs');
   if (fields) fields.inert = locked();
   if (lab.auto) for (const button of $('recordBody').querySelectorAll('button')) button.disabled = true;
   $('analysisBtn').textContent=lab.free?'分析自由记录':'分析记录';
-  visible('analysisBtn',specification.showAnalysis());
+  if(!drag)visible('analysisBtn',specification.showAnalysis());
   specification.render();
   syncCursor();
 }
@@ -1788,7 +1790,9 @@ function demonstrator(token){
   return {
     async press(id,fn){
       const el=$(id);el.scrollIntoView({block:'center',behavior:'instant'});
+      if(!el.getClientRects().length)throw new Error('DEMO_OPERATION_HIDDEN '+id);
       cursorAt(el);await sleep(AUTO_DEMO_TIMING.aim,token);
+      el.scrollIntoView({block:'center',behavior:'instant'});cursorAt(el);
       $('autoCursor').classList.add('press');await sleep(AUTO_DEMO_TIMING.press,token);
       const ok=fn();$('autoCursor').classList.remove('press');$('autoCursor').hidden=true;
       if(ok===false)throw new Error('DEMO_OPERATION_REJECTED '+id);
@@ -2196,6 +2200,35 @@ function locate(id,x,y,value){
   el.setAttribute('aria-valuetext',unit(value));
   el.disabled=!canMove();
 }
+function waveActions(phase,free,auto,finished,canSample,valid){
+  const active=!finished&&!free;
+  return {
+    water:free||active&&!valid&&phase!=='running',
+    sample:free||active&&canSample&&!valid,
+    freeze:active&&!auto&&(phase==='running'||phase==='paused'&&valid),
+    retry:active&&!auto&&canSample&&valid
+  };
+}
+function placeActions(canSample){
+  if(drag)return;
+  // sync() has checked the whole observation, including sample identity and the active trial.
+  const a=waveActions(lab.state.phase,lab.free,lab.auto,finished(),canSample,!$('recordBtn').hidden);
+  const fields=$('lessonInputs'),water=$('startWater'),sample=$('sampleProbe');
+  const header=$('scaleRatio').parentElement,chart=$('sampleExtent').parentElement;
+  const focus=document.activeElement;
+  if(a.freeze){
+    if(water.parentElement!==header)header.append(water);
+  }else if(water.parentElement!==fields)fields.prepend(water);
+  const target=a.retry?chart:fields;
+  if(sample.parentElement!==target)target.append(sample);
+  visible('startWater',a.water||a.freeze);
+  visible('sampleProbe',a.sample||a.retry);
+  visible('lessonInputs',a.water||a.sample);
+  if((focus===water||focus===sample)&&focus!==document.activeElement&&!focus.hidden)
+    focus.focus({preventScroll:true});
+}
+globalThis.__labCurrentTaskHint=()=>lab.free||lab.done?'':$('fieldHint').textContent;
+
 function render(){
   const s=drag?.preview||lab.state,r=s.sample?.ended?M.observation(s):null;
   const y=s.probeY;
@@ -2220,8 +2253,7 @@ function render(){
   text('sampleProbe',busy()?'采样中':r?'重新采样':'开始采样');
   $('startWater').disabled=locked()||!!drag||finished();
   const canSample=M.canSample(s,lab.records,lab.free,getRays(s));
-  visible('startWater',!finished());
-  visible('sampleProbe',lab.free||!finished()&&canSample);
+  placeActions(canSample);
   $('sampleProbe').disabled=locked()||!!drag||!canSample;
   $('lineToggle').setAttribute('aria-pressed',s.guides);
   visible('guideKey',s.guides);
