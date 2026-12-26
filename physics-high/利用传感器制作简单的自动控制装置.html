@@ -2032,7 +2032,7 @@ function drawResistance(ctx) {
 }
 
 // Keep the saved reading and revision intact until pointerup. A cancel is a rollback.
-let motion=null;
+let motion=null, adjusting=false;
 const busy=()=>Boolean(pointer||motion);
 const locked=()=>lab.auto||demoResult()||stopContact()||busy();
 function release(handle) {
@@ -2082,6 +2082,7 @@ function adjustBoard(id,key,apply,locate) {
     motion={id:e.pointerId,element,key,apply,original:S()[key],revision:S().revision,
       x:e.clientX,y:e.clientY,moved:false};
     element.setPointerCapture(e.pointerId);
+    render();
     preview(e);
   });
   element.addEventListener('pointermove',preview);
@@ -2097,8 +2098,17 @@ function adjustBoard(id,key,apply,locate) {
   }
   const toggle=()=>apply(key==='light'?(S().light>50?0:100):(S().r1===10?20:10));
   if (isRange) {
+    // Pointer capture owns this drag. Native touch input may survive a lost capture.
+    let touching=false;
+    element.addEventListener('touchstart',e=>{
+      touching=true;
+      if (e.cancelable) e.preventDefault();
+    },{passive:false});
+    for (const type of ['touchend','touchcancel']) {
+      element.addEventListener(type,e=>{ touching=e.targetTouches.length>0; });
+    }
     element.addEventListener('input',()=>{
-      if (locked()) render();
+      if (touching || locked()) render();
       else apply(Number(element.value));
     });
   } else {
@@ -2282,6 +2292,17 @@ function render() {
       : expected && !lab.free
         ? '接线 ' + value.connected + '/7。拖线或点接 ' + pins[expected.a].title + ' 与 ' + pins[expected.b].title + '。'
         : (value.complete?'7 根导线已接好。核对后接通总电源。':'拖动导线接到目标柱，也可先后点两端。');
+  // Hold the slot while the student drags a control, so the target stays under the pointer.
+  const moving = !!motion || adjusting;
+  for (const id of ['recordBtn','analysisBtn']) {
+    $(id).style.visibility = moving ? 'hidden' : '';
+    $(id).disabled = lab.auto || moving;
+  }
+  const target = compare[lab.records.length];
+  if (!lab.free && target && s.powered && value.complete) {
+    $('wiringGuide').textContent = moving ? target.help :
+      recordIssue(M.record(s),target) || '已达到“'+target.name+'”条件，可以保存读数。';
+  }
   visible('removeWire',Boolean(chosenConnected) && !s.powered);
   visible('clearSelection',Boolean(selected) && !s.powered);
   ['wireFrom','wireTo','connectWire'].forEach(id => { $(id).disabled = s.powered || stopContact(); });
@@ -2405,6 +2426,7 @@ function bind() {
   const slideWidth=LIGHT_END-LIGHT_START;
   cover.style.left=(100*(LIGHT_START-tolerance)/WIDTH)+'%';
   cover.style.width=(100*(slideWidth+2*tolerance)/WIDTH)+'%';
+  window.addEventListener('blur',()=>{ if (busy()) { cancelInput();render(); } });
   bindSliders();
   installBoard();
   action('wireForm',event=>{event.preventDefault();attach($('wireFrom').value,$('wireTo').value);},'submit');
@@ -2416,21 +2438,21 @@ function resetBoard() {
   selected = null;
   pointer = null;
   motion = null;
+  adjusting = false;
   $('wiringHelp').open = false;
 }
+function recordIssue(reading,target) {
+  if (!reading) return '先接好全部支路并通电，再保存实测。';
+  if (lab.records.at(-1)?.revision===reading.revision) return '请改变光照或阻值，再保存新的读数。';
+  if (lab.free) return '';
+  if (!target) return '对照记录已齐，请比较这些记录。';
+  return reading.r1/1000===target.r1 && target.can(reading.light) && reading.lamp===target.lamp ? '' : target.help;
+}
 function recordReading() {
-  if (stopContact()) return false;
-  const reading = M.record(S());
-  if (!reading) return note('先接好全部支路并通电，再保存实测。',true);
-  const previous = lab.records.at(-1);
-  if (previous?.revision===reading.revision) return note('请改变光照或阻值，再保存新的读数。',true);
-  const target = compare[lab.records.length];
-  if (!lab.free) {
-    if (!target) return note('对照记录已齐，请比较这些记录。',true);
-    if (reading.r1/1000!==target.r1 || !target.can(reading.light) || reading.lamp!==target.lamp) {
-      return note(target.help,true);
-    }
-  }
+  if (stopContact() || motion || adjusting) return false;
+  const reading = M.record(S()), target = compare[lab.records.length];
+  const issue = recordIssue(reading,target);
+  if (issue) return note(issue,true);
   return storeRecord({...reading, mode:lab.auto?'demo':lab.free?'free':'guided', name:lab.free?'自由记录':target.name});
 }
 function progress() {
@@ -2500,6 +2522,8 @@ async function demo(d) {
   await d.press('supplyToggle',changePower);
   await d.observe('sensorReading',AUTO_DEMO_TIMING.transition);
   for (const [light,r] of [[100,10],[0,10],[100,10],[68,10],[68,20]]) {
+    adjusting=light!==S().light || r!==S().r1;
+    if (adjusting) render();
     if (light!==S().light) {
       const a=LIGHT_START+(LIGHT_END-LIGHT_START)*S().light/100;
       const b=LIGHT_START+(LIGHT_END-LIGHT_START)*light/100;
@@ -2508,6 +2532,7 @@ async function demo(d) {
     }
     if (r!==S().r1) await d.drag('sensorCanvas',WIDTH,HEIGHT,[134,rY(S().r1)],[134,rY(r)],
       ({y})=>setR(clamp(5+(171-y)/2.6,5,25)));
+    adjusting=false;sync();
     await d.observe('sensorReading',AUTO_DEMO_TIMING.read);
     await d.record();
     await d.observe('sensorReading',AUTO_DEMO_TIMING.transition);
@@ -2519,7 +2544,12 @@ launch({
   record:recordReading, analyze, demo,
   row:r=>[(r.mode==='demo'?'演示 · ':'')+r.name,pct(r.light),fixed(r.r1/1000,0),fixed(r.rg/1000,2),fixed(r.vs,0),fixed(r.baseV,2),
     mm(r.amps),r.relay?'吸合':'释放',r.contact?'闭合':'断开',r.lamp?'点亮':'熄灭',thresholdText(r.threshold)],
-  showRecord:()=>{const v=M.read(S());return !!(v.complete && v.vs && (lab.free || lab.records.length<5));},
+  showRecord:()=> {
+    if (adjusting || motion) return !$('recordBtn').hidden;
+    if (!lab.free) return !lab.done && !recordIssue(M.record(S()),compare[lab.records.length]);
+    const v=M.read(S());
+    return !!(v.complete && v.vs);
+  },
   showAnalysis:()=>lab.free?lab.records.length>=2:(progress()===3 && !lab.done),
   status:()=>S().powered?(M.read(S()).lamp?'小灯已亮':'总电源接通'):'总电源断开',
   analysisHint:'请先在改变光照或阻值后保存足够的有效记录。',

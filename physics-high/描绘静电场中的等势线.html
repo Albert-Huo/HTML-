@@ -2003,7 +2003,7 @@ function adjust(dx,dy){
   if(p&&!drag&&!lab.state.placement)setB({x:clamp(p.x+dx/200,0,1),y:clamp(p.y+dy/100,0,1)});
 }
 function mark(){
-  if(drag)return note('先松开表笔，再保存测点。',true);
+  if(drag||moving)return note('先松开表笔，再保存测点。',true);
   const record=M.take(lab.state,lab.records);
   return record?storeRecord(record):note(M.rejection(lab.state,lab.records),true);
 }
@@ -2023,6 +2023,13 @@ function showRecord(){
   const s=lab.state;
   return !!((s.group||s.placement)&&!lab.done);
 }
+function syncRecordAction(){
+  const s=lab.state;
+  const hidden=!lab.free && !!(drag || moving || M.rejection(s,lab.records));
+  // Keep the task card height stable as B touches or leaves the sheet.
+  $('recordBtn').style.visibility=hidden?'hidden':'';
+  $('recordBtn').disabled=hidden||locked()||s.placement||!reading().valid;
+}
 function guidance(s,v){
   if(!s.powered)return '接通 6 V 电源。';
   if(!s.circuit)return '接通数字电压表，测量 B 相对 A 的电势差。';
@@ -2034,6 +2041,7 @@ function guidance(s,v){
   if(!s.probe)return '点纸面落下 B，再拖动红笔或用箭头微移。';
   if(s.probe.x<.30||s.probe.x>.70)return '读数可观察。描线请将 B 放在横坐标 6～14 cm 内。';
   if(!v.zero)return v.delta>0?'B 电势较高。在两极之间向右微移 B。':'B 电势较低。在两极之间向左微移 B。';
+  if(drag||moving)return '读数已接近零，松开表笔后检查测点间距。';
   if(M.spread(marks()))return '测点已分散。可连线，也可继续取点。';
   const why=M.rejection(s,lab.records);
   if(why&&marks().length)return '上下间隔至少 1.1 cm，共跨 4.2 cm。移动 B 再找零。';
@@ -2104,8 +2112,7 @@ function draw(s,v){
 }
 function render(){
   const s=lab.state,v=reading(),n=marks().length;
-  // Keep the task card height stable as B touches or leaves the sheet.
-  $('recordBtn').disabled=locked()||s.placement||!v.valid;
+  syncRecordAction();
   const pressed=(id,on,label)=>{$(id).setAttribute('aria-pressed',String(on));$(id).textContent=label;};
   pressed('boardPower',s.powered,s.powered?'断开电源':'接通电源');
   pressed('meterCircuit',s.circuit,s.circuit?'断开电压表':'接通电压表');
@@ -2127,7 +2134,7 @@ function render(){
   for(const el of $('fineKeys').children)el.disabled=!s.probe||s.placement;
   draw(s,v);
 }
-let drag=null;
+let drag=null,moving=false;
 function interrupt(){
   const d=drag;drag=null;
   if(d?.frame)cancelAnimationFrame(d.frame);
@@ -2173,7 +2180,7 @@ function bind(){
     e.preventDefault();board.focus({preventScroll:true});
     drag={start:p,origin:held?b.p:p,before:s.probe,id:e.pointerId,matrix,held};
     board.setPointerCapture(e.pointerId);
-    if(!held)setB(fromXY(p.x,p.y));
+    if(!held)setB(fromXY(p.x,p.y));else syncRecordAction();
   },'pointerdown');
   const move=e=>{
     const d=drag;
@@ -2188,7 +2195,7 @@ function bind(){
     d.latest=e;
     if(!d.frame)d.frame=requestAnimationFrame(()=>{d.frame=0;if(d===drag)move(d.latest);});
   },'pointermove');
-  action('paperBoard',e=>{if(drag?.id===e.pointerId){if(drag.frame)cancelAnimationFrame(drag.frame);move(e);drag=null;}},'pointerup');
+  action('paperBoard',e=>{if(drag?.id===e.pointerId){if(drag.frame)cancelAnimationFrame(drag.frame);move(e);drag=null;render();}},'pointerup');
   for(const type of ['pointercancel','lostpointercapture'])board.addEventListener(type,e=>{
     if(drag?.id===e.pointerId)interrupt();
   });
@@ -2244,16 +2251,18 @@ async function demonstrate(d,p,reference=false){
   if(reference){
     if(!setReference(p))throw Error('PAPER_REFERENCE_REJECTED');
   }else{
+    moving=true;
     for(let i=1;i<=12;i++){
       const q=M.gridPoint({x:start.x+(p.x-start.x)*i/12,y:start.y+(p.y-start.y)*i/12});
       setB(q);aimAt(q);await d.wait(50);
     }
   }
   await d.wait(300);cursor.classList.remove('press');cursor.hidden=true;
+  moving=false;render();
 }
 launch({
   steps,columns:['组 · 极距 / cm','A 坐标 / cm','B 坐标 / cm','ΔV / V'],
-  create:M.create,bind,reset(){if(drag?.frame)cancelAnimationFrame(drag.frame);drag=null;},render,renderHistory,progress,status,record:mark,remove,
+  create:M.create,bind,reset(){if(drag?.frame)cancelAnimationFrame(drag.frame);drag=null;moving=false;},render,renderHistory,progress,status,record:mark,remove,
   row:r=>[r.group+' · '+(r.setting==='wide'?'12.8':'10.0'),coordinate(r.reference),coordinate(r.point),value(r.delta)],
   showRecord,showAnalysis:()=>!lab.done&&active().length>=(lab.free?1:2),analyze:result,
   freeTitle:'改变参考点与极距',

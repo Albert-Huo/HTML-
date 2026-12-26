@@ -1198,6 +1198,7 @@ body #app #stage #opticsLab #insertNear.aligned{color:#132638!important;backgrou
             <label id="pinLabel">移动待插针<input id="pinRange" type="range" min="24" max="500" step=".5" value="260" aria-label="移动待插针"></label>
             <button type="button" id="pinMore" aria-label="针位向右微调">+</button>
           </div>
+          <button id="undoNear" type="button" hidden>拔回最近一针</button>
         </section>
         <section class="card" id="drawTools" hidden>
           <p class="note">针孔仍在纸上。先延长 AB、CD 到界面，再连两个交点。</p>
@@ -1227,7 +1228,6 @@ body #app #stage #opticsLab #insertNear.aligned{color:#132638!important;backgrou
   <button class="main" id="pinB" type="button">插 B 针</button>
   <button class="main" id="selectNear" type="button">准备 C 针</button>
   <button class="main" id="insertNear" type="button" hidden>插 C 针</button>
-  <button id="undoNear" type="button" hidden>拔回最近一针</button>
   <button class="main" id="removeBlock" type="button" hidden>移开砖和针</button>
 </div>
 <div class="control-content">
@@ -1391,7 +1391,7 @@ const paper=$('paperBoard'), scope=$('eyeWindow'), data=$('dataDock');
 const groupAngles=[30,45,55], pinColors={A:'#2b70a2',B:'#7045a7',C:'#c25b3a',D:'#a84052'};
 const S={optics:M.create(30),records:[],group:0,free:false,auto:false,pause:false,unread:0,
   saved:false,done:false,token:0,draft:null,pointer:null};
-let guided=null;
+let guided=null, beforeDemo=null, sliding=null;
 const show=(id,visible)=>{$(id).hidden=!visible;};
 const fixed=(value,digits=1)=>Number(value).toFixed(digits);
 const limit=(value,min,max)=>Math.min(max,Math.max(min,value));
@@ -1574,8 +1574,17 @@ function observation(){
     S.draft?'移动待插的 '+S.draft.id+' 针，把视窗里的针像同时盖住。':
     o.pins.C?'A、B 已对准。准备 D 针，将 C 和两枚远针的像一起遮住。':'A、B 的像已对准，可以准备 C 针。';
   const okay=S.draft&&M.nearReady(o,S.draft.id,S.draft.x);
+  for(const [id,ready] of [['selectNear',aligned],['insertNear',okay]]){
+    const hidden=!S.free&&!!(S.pointer||sliding||!ready);
+    $(id).style.visibility=hidden?'hidden':'';
+    $(id).disabled=S.auto||hidden;
+  }
   $('insertNear').classList.toggle('aligned',Boolean(okay));
   $('insertNear').textContent=S.draft?'插 '+S.draft.id+' 针':'插近针';
+}
+function syncReading(){
+  const filled=$('incInput').value!==''&&$('refInput').value!=='';
+  show('recordBtn',Boolean(S.optics.aligned)&&!S.saved&&(S.free||filled));
 }
 function sync(){
   const o=S.optics,level=step();
@@ -1606,7 +1615,7 @@ function sync(){
   const canDraw=!S.saved&&level===3&&!o.path;
   show('drawTools',canDraw);show('drawRays',canDraw);
   show('measureTools',!S.saved&&Boolean(o.path));
-  show('recordBtn',Boolean(o.aligned)&&!S.saved);
+  syncReading();
   show('nextTrial',S.saved&&(S.free||S.group<2));
   show('analysisBtn',!S.free&&S.records.length===3&&!S.done);
   for(const id of ['traceEntry','traceExit','pinA','pinB','eyeLess','eyeMore','eyeRange','pinLess','pinMore','pinRange',
@@ -1672,6 +1681,7 @@ function save(){
   feedback('');window.labSoundBus?.play?.('success');renderRecords();sync();return true;
 }
 function prepare(i){
+  sliding=null;
   S.optics=M.create(i);S.draft=null;S.pointer=null;S.saved=false;
   $('incInput').value='';$('refInput').value='';feedback('');sync();
 }
@@ -1695,14 +1705,26 @@ function resetCurrent(){
   if(S.saved){S.records.pop();S.unread=Math.max(0,S.unread-1);}
   prepare(groupAngles[S.group]);renderRecords();
 }
+function captureTrial(){
+  const {records,group,saved,done,optics,draft,unread}=S;
+  return structuredClone({records,group,saved,done,optics,draft,unread,
+    open:!data.classList.contains('collapsed'),inc:$('incInput').value,ref:$('refInput').value});
+}
+function restoreTrial({open,inc,ref,...trial}){
+  S.free=false;
+  resetAll();
+  Object.assign(S,trial);
+  $('incInput').value=inc;
+  $('refInput').value=ref;
+  dataPanel(open);renderRecords();sync();
+}
 function toggleMode(){
   if(S.auto)return;
   if(!S.free){
-    guided={records:S.records.slice(),group:S.group,saved:S.saved,done:S.done,
-      optics:S.saved?structuredClone(S.optics):M.create(groupAngles[S.group])};
+    guided=captureTrial();
     S.free=true;resetAll();return;
   }
-  S.free=false;resetAll();Object.assign(S,guided);guided=null;renderRecords();sync();
+  restoreTrial(guided);guided=null;
 }
 const AUTO_DEMO_TIMING={aim:360,press:220,drag:820,observe:1000,reading:1400,record:650,transition:650,analysis:950};
 async function wait(ms,token){
@@ -1715,9 +1737,12 @@ async function wait(ms,token){
 }
 async function press(id,action,token){
   const element=$(id),cursor=$('autoCursor');
+  // Let the shell collapse empty action groups before measuring the target.
+  await Promise.resolve();
   element.scrollIntoView({block:'nearest'});
   positionDemoCursor(element,.5);
   await wait(AUTO_DEMO_TIMING.aim,token);
+  positionDemoCursor(element,.5);
   cursor.classList.add('press');await wait(AUTO_DEMO_TIMING.press,token);
   const ok=action();cursor.classList.remove('press');cursor.hidden=true;
   if(!ok)throw Error('required action: '+id);
@@ -1733,18 +1758,21 @@ async function moveAlong(id,setter,start,end,token){
   scope.scrollIntoView({block:'center'});range.scrollIntoView({block:'nearest'});
   point(start);await wait(AUTO_DEMO_TIMING.aim,token);
   cursor.classList.add('press');await wait(AUTO_DEMO_TIMING.press,token);
+  sliding='demo';observation();
   for(let j=1;j<=10;j++){
     const value=start+(end-start)*j/10;
     if(!setter(value))throw Error('required gesture: '+id);
     point(value);await wait(AUTO_DEMO_TIMING.drag/10,token);
   }
+  sliding=null;observation();
   cursor.classList.remove('press');cursor.hidden=true;
   scope.scrollIntoView({block:'center'});
   await wait(AUTO_DEMO_TIMING.observe,token);
 }
 async function demo(){
-  if(S.auto){resetAll();return;}
+  if(S.auto){restoreTrial(beforeDemo);beforeDemo=null;return;}
   if(S.free)return;
+  beforeDemo=captureTrial();
   resetAll();S.auto=true;const token=S.token;sync();
   try{
     for(let j=0;j<3;j++){
@@ -1770,6 +1798,8 @@ async function demo(){
       await wait(AUTO_DEMO_TIMING.reading,token);
       $('incInput').value=Math.round(S.optics.path.i*2)/2;
       $('refInput').value=Math.round(S.optics.path.r*2)/2;
+      syncReading();
+      await wait(50,token);
       const before=S.records.length;
       await press('recordBtn',save,token);
       if(S.records.length!==before+1)throw Error('AUTO_RECORD_NOT_PERSISTED');
@@ -1781,9 +1811,13 @@ async function demo(){
     await wait(AUTO_DEMO_TIMING.analysis,token);
     await press('analysisBtn',finish,token);
   }catch(error){
-    if(error.message!=='cancel'){console.error(error);feedback('演示中断，请重置后重试。',true);}
+    if(error.message!=='cancel'&&S.token===token){
+      console.error(error);
+      restoreTrial(beforeDemo);beforeDemo=null;
+      feedback('演示中断，已恢复手测。',true);
+    }
   }finally{
-    if(S.token===token){S.auto=false;S.pause=false;$('autoCursor').hidden=true;$('autoCursor').classList.remove('press');sync();}
+    if(S.token===token){beforeDemo=null;S.auto=false;S.pause=false;$('autoCursor').hidden=true;$('autoCursor').classList.remove('press');sync();}
   }
 }
 function world(e){
@@ -1816,7 +1850,22 @@ paper.addEventListener('pointermove',e=>{
   if(S.pointer.tool==='eye')eyeAt(x);else draftAt(x);
 });
 for(const name of ['pointerup','pointercancel','lostpointercapture'])paper.addEventListener(name,e=>{
-  if(e.pointerId===S.pointer?.id)S.pointer=null;
+  if(e.pointerId!==S.pointer?.id)return;
+  S.pointer=null;observation();
+});
+window.addEventListener('blur',()=>{
+  if(S.auto||(!sliding&&!S.pointer))return;
+  sliding=null;S.pointer=null;observation();
+});
+for(const id of ['incInput','refInput'])$(id).addEventListener('input',syncReading);
+for(const id of ['eyeRange','pinRange']){
+  $(id).addEventListener('pointerdown',e=>{
+    if(sliding||e.button!==0||S.auto)return;
+    sliding=e.pointerId;observation();
+  });
+}
+for(const type of ['pointerup','pointercancel','lostpointercapture'])window.addEventListener(type,e=>{
+  if(sliding===e.pointerId){sliding=null;observation();}
 });
 $('eyeRange').oninput=e=>eyeAt(Number(e.target.value));
 $('pinRange').oninput=e=>draftAt(Number(e.target.value));
