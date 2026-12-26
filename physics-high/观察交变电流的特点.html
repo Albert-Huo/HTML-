@@ -970,6 +970,11 @@
     }
   </style>
 <style id="alternator-apparatus-style">
+#doneMask #okBtn{min-width:100px;min-height:50px;font-size:15px}
+#app #taskCard:not([data-task-free]) .control-content:has(#acDriveControls){display:flex;flex-wrap:wrap;width:min(100%,278px)}
+#app #taskCard:not([data-task-free]) .control-content:has(#acDriveControls) #recordBtn{margin-inline-start:auto!important}
+#app #taskCard:not([data-task-free]) .control-content:has(#acDriveControls) #acDriveControls:has(#steadyDrive:not([hidden])) label{display:none!important}
+#app #taskCard:not([data-task-free]) .control-content:has(#acDriveControls) #resistorMode{margin-inline-start:81px;padding-inline:4px}
 #autoCursor{position:fixed;z-index:1000;width:20px;height:20px;pointer-events:none;transform:translate(-50%,-50%);border:2px solid #fff3ba;border-radius:50%;box-shadow:0 0 12px #ffd37a}
 #autoCursor.press{background:#ffd37a88}
 #autoCursor{outline:1px solid #48350a;outline-offset:0}
@@ -2314,10 +2319,14 @@ function render(){
   const s=lab.state,reading=currentPoint(s),isLed=s.load==='led';
   $('ledMode').setAttribute('aria-pressed',String(isLed));
   $('resistorMode').setAttribute('aria-pressed',String(!isLed));
-  visible('resistorMode',lab.free||isLed&&progress()>0);
-  visible('ledMode',lab.free||!isLed&&progress()===0);
-  visible('sampleCurrent',lab.free||s.driving&&(!s.sample||s.sample.ended&&!candidate()));
-  for(const id of ['acDriveControls','acResistorState','acGraphPanel'])$(id).hidden=isLed;
+  const goal=keys[missing()],correctRate=goal===s.rate;
+  visible('resistorMode',lab.free||isLed&&Boolean(goal)&&goal!=='led');
+  visible('ledMode',lab.free||!isLed&&goal==='led'&&!s.driving);
+  const driveStep=goal&&goal!=='led'&&$('recordBtn').hidden;
+  visible('acDriveControls',!isLed&&(lab.free||s.driving||driveStep));
+  visible('steadyDrive',lab.free||s.driving||correctRate);
+  visible('sampleCurrent',lab.free||s.driving&&correctRate&&(!s.sample||s.sample.ended&&!candidate()));
+  for(const id of ['acResistorState','acGraphPanel'])$(id).hidden=isLed;
   $('acLedState').hidden=!isLed;
   $('acDriveControls').inert=locked();
   $('resistorLabel').hidden=isLed;
@@ -2347,7 +2356,9 @@ function render(){
     $('acResistorState').textContent=picked?'回看 '+phases[s.cursor]+' · '+fixed(s.cursor*90,0)+'° · '+signed(picked.linkage,'Wb'):
       r?'采样完成 · 圆点为相邻同向过零点':s.sample?
       (s.sample.samples.length?'正在采样 '+unit(s.sample.samples.at(-1).t,'s'):'等待 0° 中性面'):
-      s.driving?'匀速转动 · 可开始采样':s.omega?'手摇电流随速度改变':'选择匀速档后转动，再采样';
+      s.driving?'匀速转动 · 可开始采样':s.omega?'手摇电流随速度改变':
+      lab.free?'选择匀速档后转动，再采样':goal==='led'?'切换至双色 LED，手摇一圈':!goal?'观察已齐，比较两档读数':
+      correctRate?(s.rate==='slow'?'慢档':'快档')+' · 匀速转动后开始采样':'选择'+(goal==='slow'?'慢档':'快档');
     $('acTimeAxis').textContent=unit(scopeSpan(),'s');
     $('periodRead').textContent=r?unit(r.period,'s'):'—';
     $('frequencyRead').textContent=r?unit(r.frequency,'Hz'):'—';
