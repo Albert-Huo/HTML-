@@ -1330,7 +1330,7 @@ body #app #stage #playfield{position:relative;inset:auto}
     <section class="dock drawer control collapsed" id="controlDock" aria-label="实验面板">
   <div class="dock-header"><span>实验面板</span><button id="controlToggleBtn" type="button">展开</button></div>
   <div class="dock-body"><button class="sheet-close" id="controlSheetCloseBtn" type="button" aria-label="收起实验面板" title="收起">⌄</button>
-<div class="controls">
+<div class="controls" id="wdgBeams">
   <button id="wdgBeamPair" type="button" aria-pressed="true">看两束反射</button>
   <button id="wdgBeamOne" type="button" aria-pressed="false">只看上内面</button>
 </div>
@@ -1530,7 +1530,7 @@ function note(message='',warning=false){
   return !warning;
 }
 function action(id,fn,event='click'){
-  $(id).addEventListener(event,e=>{if(!lab.auto)fn(e);});
+  $(id).addEventListener(event,e=>{if(!lab.auto&&!demoResult()&&!pointer)fn(e);});
 }
 function dataPanel(open){
   const panel=$('dataDock');
@@ -1562,10 +1562,10 @@ function renderRecords(){
     remove.className = 'remove-reading';
     remove.textContent = '删除';
     remove.setAttribute('aria-label', '删除第 ' + (index + 1) + ' 条记录');
-    const locked=lab.auto||lab.free&&lab.manual.records.some(saved=>saved.id===record.id);
+    const locked=lab.auto||demoResult()||lab.free&&lab.manual.records.some(saved=>saved.id===record.id);
     remove.disabled=locked;
     remove.onclick = () => {
-      if(locked)return;
+      if(locked||pointer)return;
       lab.records = lab.records.filter(saved => saved.id !== record.id);
       lab.unread.delete(record.id);
       invalidateResult();
@@ -1612,18 +1612,19 @@ function sync(){
   $('taskHint').textContent=lab.free?specification.freeHint:steps[step][1];
   if($('benchFeedback').hidden)$('hintPop').textContent=$('taskHint').textContent;
   $('modeTag').textContent=lab.auto?(lab.pause?'演示模式 · 已暂停':'演示模式 · 自动运行'):
-    lab.free?'自由模式 · 自主探索':lab.done?'闯关模式 · 已通关':'闯关模式 · 关卡 '+(step+1)+'/'+n;
+    demoResult()?'演示模式 · 已完成':lab.free?'自由模式 · 自主探索':lab.done?'闯关模式 · 已通关':'闯关模式 · 关卡 '+(step+1)+'/'+n;
   $('statusTag').textContent='状态：'+(lab.auto&&lab.pause?'演示已暂停':lab.free&&lab.freeFresh?'自由探索':lab.done?'已完成':specification.status());
-  $('autoDemoBtn').textContent=lab.auto?'退出演示':'演示模式';
+  $('autoDemoBtn').textContent=lab.auto?'退出演示':demoResult()?'返回手测':'演示模式';
   $('autoDemoBtn').disabled=lab.free;
-  $('freeBtn').disabled=lab.auto;
+  $('freeBtn').disabled=lab.auto||demoResult();
+  $('resetBtn').disabled=demoResult();
   $('freeBtn').textContent=lab.free?'退出自由模式':'自由模式';
   $('resetBtn').textContent=lab.auto?(lab.pause?'继续演示':'暂停演示'):lab.free?'重置操作':'重置关卡';
   for(const [i,dot] of Array.from($('dots').children).entries()){
     dot.classList.toggle('done',i<step||lab.done);
     dot.classList.toggle('active',i===step&&!lab.done);
   }
-  $('labBench').inert=lab.auto;
+  $('labBench').inert=lab.auto||demoResult();
   $('recordBtn').disabled=lab.auto;$('analysisBtn').disabled=lab.auto;
   visible('recordBtn',specification.showRecord());
   const fields = $('lessonInputs');
@@ -1631,6 +1632,14 @@ function sync(){
   if (lab.auto) for (const button of $('recordBody').querySelectorAll('button')) button.disabled = true;
   visible('analysisBtn',specification.showAnalysis());
   specification.render();
+  syncCursor();
+}
+let savedDemo=null;
+const demoResult=()=>Boolean(savedDemo&&!lab.auto);
+function returnToManual(){
+  const saved=savedDemo;
+  savedDemo=null;
+  reset();restore(saved);
 }
 function snapshot(){
   return structuredClone({state:lab.state,records:lab.records,free:lab.free,unread:lab.unread,nextId:lab.nextId,result:lab.result,done:lab.done,panelOpen:!$('dataDock').classList.contains('collapsed')});
@@ -1653,7 +1662,7 @@ function resetExploration(){
   restore({...entry,free:true,freeFresh:true,done:false});
 }
 function toggleFree(){
-  if(lab.auto)return;
+  if(lab.auto||demoResult()||pointer)return;
   if(!lab.free){
     lab.manual=snapshot();
     lab.free=true;lab.freeFresh=true;lab.done=false;
@@ -1678,7 +1687,27 @@ async function sleep(ms,token){
     if(!lab.pause&&!document.hidden)elapsed+=30;
   }
 }
+let cursorAnchor=null;
+function syncCursor(){
+  const cursor=$('autoCursor');
+  if(!lab.auto){cursorAnchor=null;return;}
+  if(!cursorAnchor)return;
+  if(lab.pause&&!cursor.hidden){
+    cursorAnchor.paused=true;
+    cursor.hidden=true;
+  }else if(!lab.pause&&cursorAnchor.paused){
+    cursorAnchor.el.scrollIntoView({block:'center',behavior:'instant'});
+    cursorAt(cursorAnchor.el,cursorAnchor.fraction);
+  }
+}
+function followCursor(){
+  if(lab.auto&&!lab.pause&&cursorAnchor&&!$('autoCursor').hidden)
+    cursorAt(cursorAnchor.el,cursorAnchor.fraction);
+}
+document.addEventListener('scroll',followCursor,true);
+globalThis.addEventListener('resize',followCursor);
 function cursorAt(el,fraction=.5){
+  cursorAnchor={el,fraction};
   const target=el.getBoundingClientRect(),cursor=$('autoCursor');
   cursor.hidden=false;cursor.style.left=target.left+target.width*fraction+'px';
   cursor.style.top=target.top+target.height/2+'px';
@@ -1686,8 +1715,10 @@ function cursorAt(el,fraction=.5){
 function demonstrator(token){
   return {
     async press(id,fn){
-      const el=$(id);el.scrollIntoView({block:'nearest'});
+      const el=$(id);el.scrollIntoView({block:'center',behavior:'instant'});
       cursorAt(el);await sleep(AUTO_DEMO_TIMING.aim,token);
+      if(!el.getClientRects().length)throw new Error('DEMO_OPERATION_HIDDEN '+id);
+      el.scrollIntoView({block:'center',behavior:'instant'});cursorAt(el);
       $('autoCursor').classList.add('press');await sleep(AUTO_DEMO_TIMING.press,token);
       const ok=fn();$('autoCursor').classList.remove('press');$('autoCursor').hidden=true;
       if(ok===false)throw new Error('DEMO_OPERATION_REJECTED '+id);
@@ -1708,15 +1739,17 @@ function demonstrator(token){
     },
     async slide(id,start,end,setter){
       const el=$(id);
-      el.scrollIntoView({block:'nearest'});
+      el.scrollIntoView({block:'center',behavior:'instant'});
       cursorAt(el);await sleep(AUTO_DEMO_TIMING.aim,token);
+      if(!el.getClientRects().length)throw new Error('DEMO_OPERATION_HIDDEN '+id);
+      el.scrollIntoView({block:'center',behavior:'instant'});cursorAt(el);
       const cursor=$('autoCursor');
       cursor.classList.add('press');await sleep(AUTO_DEMO_TIMING.press,token);
       for(let i=1;i<=12;i++){
         if(setter(start+(end-start)*i/12)===false)throw new Error('DEMO_SLIDE_REJECTED');
         cursorAt(el);await sleep(AUTO_DEMO_TIMING.drag/12,token);
       }
-      cursor.classList.remove('press');cursor.hidden=true;
+      cursor.classList.remove('press');cursor.hidden=true;sync();
     },
     async wait(ms){await sleep(ms,token);},
     async fill(id, value) {
@@ -1731,15 +1764,16 @@ function demonstrator(token){
     async record(){
       const counts=lab.records.length;
       await this.press('recordBtn',specification.record);
-      if(lab.records.length!==counts+1)throw new Error('AUTO_RECORD_NOT_PERSISTED');
+      if(lab.records.length!==counts+1||$('recordBody').rows.length!==counts+1)throw new Error('AUTO_RECORD_NOT_PERSISTED');
       await sleep(AUTO_DEMO_TIMING.record,token);
     },
     async analyze(){await sleep(AUTO_DEMO_TIMING.analysis,token);await this.press('analysisBtn',analysis);}
   };
 }
 async function autoDemo(){
-  if(lab.auto){reset();return;}
-  if(lab.free)return;
+  if(savedDemo){returnToManual();return;}
+  if(lab.free||pointer)return;
+  savedDemo=snapshot();
   reset();lab.auto=true;sync();
   const token=lab.token;
   try{
@@ -1747,7 +1781,7 @@ async function autoDemo(){
     if(!lab.done)throw new Error('DEMO_COMPLETION_MISSING');
   }catch(error){
     if(error.message!=='DEMO_CANCELLED'&&token===lab.token){
-      console.error(error);reset();note('演示已停止并回到关卡 1。',true);
+      console.error(error);returnToManual();note('演示已停止，手测进度已恢复。',true);
     }
   }finally{
     if(token===lab.token){lab.auto=false;lab.pause=false;renderRecords();
@@ -1758,14 +1792,14 @@ function launch(spec){
   specification=spec;
   for(const _ of spec.steps){const dot=document.createElement('span');dot.className='dot';$('dots').append(dot);}
   action('recordBtn',spec.record);action('analysisBtn',analysis);
-  $('freeBtn').onclick=()=>{if(!lab.auto){stopDrag();toggleFree();}};$('autoDemoBtn').onclick=autoDemo;
-  $('resetBtn').onclick=()=>{if(lab.auto){lab.pause=!lab.pause;if(lab.pause)globalThis.labSoundBus?.hush?.();sync();}else if(lab.free)resetExploration();else reset();};
+  $('freeBtn').onclick=toggleFree;$('autoDemoBtn').onclick=autoDemo;
+  $('resetBtn').onclick=()=>{if(pointer||demoResult())return;if(lab.auto){lab.pause=!lab.pause;if(lab.pause)globalThis.labSoundBus?.hush?.();sync();}else if(lab.free)resetExploration();else reset();};
   $('okBtn').onclick=()=>{$('doneMask').style.display='none';};
   for(const id of ['dataTab','dataToggleBtn'])$(id).onclick=()=>dataPanel($('dataDock').classList.contains('collapsed'));
   $('dataSheetCloseBtn').onclick=()=>dataPanel(false);
   document.addEventListener('visibilitychange',()=>{if(document.hidden&&lab.auto){lab.pause=true;sync();}});
   globalThis.labSnapshot=()=>structuredClone({
-    state:lab.state, records:lab.records, free:lab.free, auto:lab.auto, pause:lab.pause,
+    state:lab.state, records:lab.records, free:lab.free, auto:lab.auto, pause:lab.pause,review:demoResult(),
     step:spec.progress(), unread:lab.unread.size, dataOpen:!$('dataDock').classList.contains('collapsed'),
     result:lab.result, done:lab.done
   });
@@ -1971,6 +2005,26 @@ function progress(){
   if(rowFor(rows,2))return 2;
   return W.count(lab.state)===2&&W.available(lab.state)?1:0;
 }
+function wedgeChoices(s,n,free){
+  const available=W.available(s);
+  const measured=s.zero===0&&s.cursor.a.moved&&s.cursor.b.moved;
+  return {
+    pair:free||s.beams==='single',
+    one:free||n===1&&available&&!s.cursor.a.moved&&!s.cursor.b.moved,
+    record:free||available&&measured&&(n===1&&W.count(s)===2||n===2&&W.count(s)===1)
+  };
+}
+function wedgeHint(s,n){
+  if(n===3)return lab.done?'打开数据面板查看两组读数':'比较两组间距，复算空气层厚度。';
+  if(s.beams==='single')return '单束没有干涉条纹，切回两束反射。';
+  if(W.count(s)!==(n===2?1:2))return n===2?'保留一片垫纸，再测一次。':'在同一端垫入两片纸。';
+  if(!s.light)return '打开上方单色光。';
+  if(!s.focus)return '对准上方反射观察口。';
+  if(s.zero!==0)return '移动标尺，让零线对准接触端。';
+  if(!s.cursor.a.moved||!s.cursor.b.moved)return '移动 A 和 B，选取相隔四个间隔的同类纹心。';
+  return '核对两个游标的位置，保存读数。';
+}
+window.__labCurrentTaskHint=()=>lab.free||!$('benchFeedback').hidden?'':wedgeHint(lab.state,progress());
 function stopDrag(){
   const last=pointer;pointer=null;paperPreview=null;
   if(last&&last.node.hasPointerCapture(last.id))last.node.releasePointerCapture(last.id);
@@ -1985,7 +2039,7 @@ const setFocus=on=>condition('focus',on);
 const setBeams=kind=>condition('beams',kind);
 function editor(fn){
   const ok=fn();
-  if(ok){lab.freeFresh=false;render();}
+  if(ok){lab.freeFresh=false;if(!lab.auto&&!pointer)note();render();}
   return ok;
 }
 const ruler=x=>editor(()=>W.ruler(lab.state,x));
@@ -2024,11 +2078,13 @@ function status(){
 const check=(id,value)=>$(id).setAttribute('aria-pressed',String(Boolean(value)));
 function render(){
   const s=lab.state,state=status(),span=W.rawSpan(s);
-  const compareBeams=lab.free||s.light&&s.focus&&W.count(s)>0&&progress()<2;
-  for(const id of ['wdgBeamPair','wdgBeamOne']){
-    visible(id,compareBeams);
-    $(id).disabled=lab.auto;
+  if(!pointer){
+    const controls=wedgeChoices(s,progress(),lab.free);
+    visible('wdgBeams',controls.pair||controls.one);
+    visible('wdgBeamPair',controls.pair);
+    visible('wdgBeamOne',controls.one);
   }
+  for(const id of ['wdgBeamPair','wdgBeamOne'])$(id).disabled=lab.auto||demoResult();
   $('wdgCount').textContent=W.count(s)+' 片';$('wdgViewStatus').textContent=state;
   $('wdgZeroText').textContent=s.zero===0?'尺零对接触端':'尺零待对齐';
   for(const [which,id] of [['a','wdgA'],['b','wdgB']]){
@@ -2060,14 +2116,16 @@ function bind(){
   function prepare(id,canvas,width,details,step,keyboard){
     const node=$(id);
     node.addEventListener('pointerdown',event=>{
-      if(lab.auto||pointer||!event.isPrimary||event.button!==0)return;
+      if(lab.auto||demoResult()||pointer||!event.isPrimary||event.button!==0)return;
       const bounds=$(canvas).getBoundingClientRect();if(!bounds.width)return;
-      pointer={id:event.pointerId,node,client:event.clientX,ratio:width/bounds.width,moved:false,delta:0,...details()};
+      pointer={id:event.pointerId,node,client:event.clientX,ratio:width/bounds.width,moved:false,delta:0,...details(),
+        original:{revision:lab.state.revision,zero:lab.state.zero,cursor:structuredClone(lab.state.cursor),active:lab.state.active},
+        fresh:lab.freeFresh};
       node.setPointerCapture(event.pointerId);event.preventDefault();
     });
     node.addEventListener('lostpointercapture',finish);
     node.addEventListener('keydown',event=>{
-      if(lab.auto||!['ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(event.key))return;
+      if(lab.auto||demoResult()||pointer||!['ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(event.key))return;
       event.preventDefault();keyboard((['ArrowLeft','ArrowDown'].includes(event.key)?-1:1)*step);sync();
     });
   }
@@ -2089,16 +2147,27 @@ function bind(){
     else if(d.which)marker(d.which,d.start+d.delta/viewScale);
     else ruler(d.start+d.delta/viewScale);
   }
+  function cancelDrag(){
+    if(!pointer)return;
+    const {original,fresh}=pointer;
+    stopDrag();
+    if(original.revision===lab.state.revision){
+      Object.assign(lab.state,original);lab.freeFresh=fresh;
+    }
+    sync();
+  }
+  window.addEventListener('blur',cancelDrag);
+  document.addEventListener('visibilitychange',()=>{if(document.hidden)cancelDrag();});
   function finish(event){
     if(pointer?.id!==event.pointerId)return;
-    if(event.type==='pointerup')apply(event);
+    if(event.type!=='pointerup')return cancelDrag();
+    apply(event);
+    if(pointer.moved)note();
     const d=pointer;pointer=null;paperPreview=null;
-    if(event.type==='pointerup'){
-      if(d.slot!==undefined){
-        if(!d.moved||d.loaded&&d.delta>11||!d.loaded&&d.delta< -11)setPaper(d.slot,!d.loaded);
-        else note(d.loaded?'请向纸片端外侧拉出。':'请向玻璃板内推入。',true);
-      }else if(d.which&&!d.moved)choose(d.which);
-    }
+    if(d.slot!==undefined){
+      if(!d.moved||d.loaded&&d.delta>11||!d.loaded&&d.delta< -11)setPaper(d.slot,!d.loaded);
+      else note(d.loaded?'请向纸片端外侧拉出。':'请向玻璃板内推入。',true);
+    }else if(d.which&&!d.moved)choose(d.which);
     sync();
   }
   window.addEventListener('pointermove',event=>{if(pointer?.id===event.pointerId)apply(event);},true);
@@ -2114,7 +2183,7 @@ launch({
   row(r){return [r.papers+' 片 · λ '+r.wavelength+' nm · L '+mm(r.length,1),
     names[r.a.kind]+' '+mm(r.a.x)+' → '+mm(r.b.x)+' · 跨 '+r.orders+' 阶',
     'p '+mm(r.pitch,3)+' · H '+um(r.height)];},
-  showRecord:()=>lab.free||[1,2].includes(progress()),showAnalysis:()=>lab.free?Boolean(rowsForMode().length):progress()===3,
+  showRecord:()=>wedgeChoices(lab.state,progress(),lab.free).record,showAnalysis:()=>lab.free?Boolean(rowsForMode().length):!lab.done&&progress()===3,
   async demo(d){
     await d.press('wdgPaper1',()=>setPaper(0,true));await d.press('wdgPaper2',()=>setPaper(1,true));
     await d.press('wdgLamp',()=>setLight(true));await d.press('wdgFocus',()=>setFocus(true));

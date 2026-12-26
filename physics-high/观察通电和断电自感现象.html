@@ -1727,6 +1727,7 @@ function sync(){
   if (lab.auto) for (const button of $('recordBody').querySelectorAll('button')) button.disabled = true;
   visible('analysisBtn',specification.showAnalysis());
   specification.render();
+  syncCursor();
 }
 function snapshot(){
   return structuredClone({state:lab.state,records:lab.records,free:lab.free,
@@ -1781,7 +1782,27 @@ async function sleep(ms,token){
     if(!lab.pause&&!document.hidden)elapsed+=30;
   }
 }
+let cursorAnchor=null;
+function syncCursor(){
+  const cursor=$('autoCursor');
+  if(!lab.auto){cursorAnchor=null;return;}
+  if(!cursorAnchor)return;
+  if(lab.pause&&!cursor.hidden){
+    cursorAnchor.paused=true;
+    cursor.hidden=true;
+  }else if(!lab.pause&&cursorAnchor.paused){
+    cursorAnchor.el.scrollIntoView({block:'center',behavior:'instant'});
+    cursorAt(cursorAnchor.el,cursorAnchor.fraction);
+  }
+}
+function followCursor(){
+  if(lab.auto&&!lab.pause&&cursorAnchor&&!$('autoCursor').hidden)
+    cursorAt(cursorAnchor.el,cursorAnchor.fraction);
+}
+document.addEventListener('scroll',followCursor,true);
+globalThis.addEventListener('resize',followCursor);
 function cursorAt(el,fraction=.5){
+  cursorAnchor={el,fraction};
   const target=el.getBoundingClientRect(),cursor=$('autoCursor');
   cursor.hidden=false;cursor.style.left=target.left+target.width*fraction+'px';
   cursor.style.top=target.top+target.height/2+'px';
@@ -1789,15 +1810,17 @@ function cursorAt(el,fraction=.5){
 function demonstrator(token){
   return {
     async press(id,fn){
-      const el=$(id);el.scrollIntoView({block:'nearest'});
+      const el=$(id);el.scrollIntoView({block:'center',behavior:'instant'});
       cursorAt(el);await sleep(AUTO_DEMO_TIMING.aim,token);
+      if(!el.getClientRects().length)throw new Error('DEMO_OPERATION_HIDDEN '+id);
+      el.scrollIntoView({block:'center',behavior:'instant'});cursorAt(el);
       $('autoCursor').classList.add('press');await sleep(AUTO_DEMO_TIMING.press,token);
       const ok=fn();$('autoCursor').classList.remove('press');$('autoCursor').hidden=true;
       if(ok===false)throw new Error('DEMO_OPERATION_REJECTED '+id);
     },
     async slide(field,end){
       const t=tracks[field],el=$(t.id),from=positionOf(field,currentBoard()[field]),to=positionOf(field,end);
-      $('selfRig').scrollIntoView({block:'nearest'});
+      $('selfRig').scrollIntoView({block:'center',behavior:'instant'});
       cursorAt(el);await sleep(AUTO_DEMO_TIMING.aim,token);
       $('autoCursor').classList.add('press');
       for(let i=1;i<=14;i++){
@@ -1822,7 +1845,7 @@ function demonstrator(token){
     async record(){
       const counts=lab.records.length;
       await this.press('recordBtn',specification.record);
-      if(lab.records.length!==counts+1)throw new Error('AUTO_RECORD_NOT_PERSISTED');
+      if(lab.records.length!==counts+1||$('recordBody').rows.length!==counts+1)throw new Error('AUTO_RECORD_NOT_PERSISTED');
       await sleep(AUTO_DEMO_TIMING.record,token);
     },
     async analyze(){await sleep(AUTO_DEMO_TIMING.analysis,token);await this.press('analysisBtn',analysis);}
@@ -2184,6 +2207,7 @@ function cue(b){
     if(!b.closed)return '点击刀闸 S 合闸';
     if(progress()===1)return '拉开 S，待电流衰减后再合闸';
     if(!b.cal?.balanced)return b.R===2?'先移动 R，再调回等亮位置':'调 R，使两灯稳态等亮';
+    if(b.R1===4&&!b.cal.adjusted)return '先移开 R₁，再调回两灯正常发光的位置';
     return '两灯等亮，再调 R₁ 至 0.30 A';
   }
   if(progress()<2)return b.closed?'先拉开 S，再返回通电电路':'返回通电电路补测';
@@ -2263,11 +2287,19 @@ function wake(){
   }
   motion=requestAnimationFrame(tick);
 }
+window.__labCurrentTaskHint=()=>lab.free||!$('benchFeedback').hidden?'':currentBoard().cursor!=null?'点“实时”返回当前电路':cue(currentBoard());
+function neededCircuit(board,step,free){
+  if(free)return 'both';
+  const target=step<2?'on':'off';
+  if(step>=4||board.kind===target||board.closed||!M.settled(board))return null;
+  return target;
+}
 function scene(kind){
   if(kind==='off'&&!lab.free&&progress()<2)return note('先用通电电路完成等亮和重新合闸。',true);
   const prev=currentBoard();
   if(kind===prev.kind)return true;
   if(prev.closed||!M.settled(prev))return note('换电路前，先拉开刀闸并等待电流衰减。',true);
+  if(!lab.free&&neededCircuit(prev,progress(),false)!==kind)return note(cue(prev),true);
   prev.cursor=null;
   lab.state.active=kind;lab.freeFresh=false;
   note();sync();return true;
@@ -2333,8 +2365,10 @@ function render(){
   const board=currentBoard(),on=board.kind==='on',s=cursorPoint(board),inProgress=!M.settled(board);
   $('labBench').dataset.circuit=board.kind;
   $('selfOnTab').setAttribute('aria-pressed',String(on));
-  visible('selfOnTab',lab.free||!on);
-  visible('selfOffTab',lab.free||(on&&progress()>=2));
+  const next=neededCircuit(board,progress(),lab.free);
+  visible('lessonInputs',Boolean(next));
+  visible('selfOnTab',next==='both'||next==='on');
+  visible('selfOffTab',next==='both'||next==='off');
   $('selfOffTab').setAttribute('aria-pressed',String(!on));
   const view=board.cursor!=null;
   $('selfSwitch').disabled=reviewing()||view;

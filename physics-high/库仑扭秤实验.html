@@ -1691,7 +1691,7 @@ function sync(){
   }
   $('labBench').inert=locked();
   $('recordBtn').disabled=locked();$('analysisBtn').disabled=locked();
-  visible('recordBtn',specification.showRecord());
+  if(!drag)visible('recordBtn',specification.showRecord());
   const fields = $('lessonInputs');
   if (fields) fields.inert = locked();
   if (lab.auto) for (const button of $('recordBody').querySelectorAll('button')) button.disabled = true;
@@ -1785,6 +1785,8 @@ function demonstrator(token){
     async press(id,fn){
       const el=$(id);el.scrollIntoView({block:'center',behavior:'instant'});
       cursorAt(el);await sleep(AUTO_DEMO_TIMING.aim,token);
+      if(!el.getClientRects().length)throw new Error('DEMO_OPERATION_HIDDEN '+id);
+      el.scrollIntoView({block:'center',behavior:'instant'});cursorAt(el);
       $('autoCursor').classList.add('press');await sleep(AUTO_DEMO_TIMING.press,token);
       const ok=fn();$('autoCursor').classList.remove('press');$('autoCursor').hidden=true;
       if(ok===false)throw new Error('DEMO_OPERATION_REJECTED '+id);
@@ -1806,7 +1808,7 @@ function demonstrator(token){
     async record(){
       const counts=lab.records.length;
       await this.press('recordBtn',specification.record);
-      if(lab.records.length!==counts+1)throw new Error('AUTO_RECORD_NOT_PERSISTED');
+      if(lab.records.length!==counts+1||$('recordBody').rows.length!==counts+1)throw new Error('AUTO_RECORD_NOT_PERSISTED');
       await sleep(AUTO_DEMO_TIMING.record,token);
     },
     async analyze(){await sleep(AUTO_DEMO_TIMING.analysis,token);await this.press('analysisBtn',analysis);}
@@ -1957,6 +1959,22 @@ function status(){
   if(M.ready(s))return '已稳定';
   return Math.abs(M.deg(s.omega))>.05?'横棒转动中':'待回零';
 }
+function balanceChoices(s,rows,n,free,held){
+  const g=M.groups(rows),mm=M.mm(s);
+  const missing=d=>!g.distance.some(r=>M.mm(r)===d);
+  const charge=c=>!g.charge.some(r=>r.qA===1&&r.qC===c);
+  const here=c=>s.qA===1&&s.qC===c;
+  const pending=n===2?s.qA===2&&s.qC===2&&M.distances.includes(mm)&&missing(mm):
+    n===3&&mm===100&&(here(1)||here(2))&&charge(s.qC);
+  return {
+    load:n===1&&!s.loaded,
+    distances:free?M.distances:n===2?M.distances.filter(d=>d!==mm&&missing(d)):[],
+    halfA:n===3&&charge(2)&&!here(2),halfBoth:n===3&&charge(1)&&!here(1),
+    pending,record:free||!held&&(n===0?M.calibrated(s):pending&&M.ready(s)&&s.draft.trim()!=='')
+  };
+}
+const choices=()=>balanceChoices(lab.state,lab.records,current(),lab.free,Boolean(drag));
+window.__labCurrentTaskHint=()=>lab.free||!$('benchFeedback').hidden?'':$('fieldHint').textContent;
 function display(){
   const s=lab.state;
   $('moving').innerHTML=scene(s,false);
@@ -1966,7 +1984,12 @@ function display(){
   const state=status();
   $('balance').textContent=state;
   if(!lab.pause&&!lab.done)$('statusTag').textContent='状态：'+state;
-  const hint=!M.reachable(s)?'顶盘量程不足，请增大距离或减小电荷量。':
+  const options=choices();
+  if(!drag&&$('recordBtn').hidden===options.record)visible('recordBtn',options.record);
+  const hint=options.load?'给 A、C 各带 +2 nC，观察横棒偏转。':
+    !lab.free&&current()===2&&!options.pending?'在导轨上选一个待测距离，再调回零位。':
+    current()===3&&!options.pending?'选一组未测的电荷量，保持球心距为 100 mm。':
+    !M.reachable(s)?'顶盘量程不足，请增大距离或减小电荷量。':
     M.stop(s)?'已触及机械限位，反向转动顶钮。':
     M.geometry(s).r<.06?'球心距小于 60 mm，反向调节或拉远 C。':
     current()===1?'保持顶钮不动，观察 A 向远离 C 的方向转动。':
@@ -1980,11 +2003,21 @@ function display(){
 }
 function render(){
   const s=lab.state,n=current(),g=M.groups(lab.records);
-  visible('lessonInputs',(n===1&&!s.loaded)||n===3);
-  visible('applyRow',n===1&&!s.loaded);
-  visible('distanceRow',canSlide());
+  const options=choices(),charge=options.halfA||options.halfBoth;
+  // Keep the other unmeasured pair available at the bench while reading this one.
+  const keys=$('chargeKeys'),atBench=charge&&options.pending;
+  if(atBench&&keys.parentNode===$('lessonInputs'))$('freeCharges').after(keys);
+  if(!atBench&&keys.parentNode!==$('lessonInputs'))$('lessonInputs').append(keys);
+  keys.classList.toggle('field-controls',atBench);
+  visible('lessonInputs',options.load||charge&&!atBench);
+  visible('applyRow',options.load);
+  visible('chargeKeys',charge);
+  visible('halfA',options.halfA);visible('halfBoth',options.halfBoth);
+  if(!drag){
+    for(const d of M.distances)visible('mm'+d,options.distances.includes(d));
+    visible('distanceRow',canSlide()&&options.distances.length>0);
+  }
   visible('fineMm',lab.free);
-  visible('chargeKeys',n===3);
   visible('freeCharges',lab.free&&s.zeroed);
   visible('readingRow',n===2||n===3);
   visible('conclusionCopy',lab.done);
@@ -2158,7 +2191,7 @@ function bindTool(id){
   });
   el.addEventListener('pointermove',adjust);
   el.addEventListener('pointerup',e=>{
-    if(drag?.pointer===e.pointerId){adjust(e);cancel(false);}
+    if(drag?.pointer===e.pointerId){adjust(e);cancel(false);sync();}
   });
   for(const type of ['pointercancel','lostpointercapture'])el.addEventListener(type,e=>{
     if(drag?.pointer===e.pointerId)cancel(true);
@@ -2195,12 +2228,12 @@ function bind(){
   const input=$('angleInput');
   action('angleInput',()=>{
     if(drag){render();return;}
-    lab.state.draft=input.value;note();
+    lab.state.draft=input.value;note();display();
   },'input');
   button('sign',()=>{
     const text=input.value.trim();
     lab.state.draft=/^[−－-]/.test(text)?text.slice(1):'-'+text.replace(/^\+/,'');
-    input.value=lab.state.draft;input.focus();
+    input.value=lab.state.draft;note();display();input.focus();
   });
 }
 async function demoTurn(d){
@@ -2221,8 +2254,8 @@ launch({
   reset(){stop();cancel(false);},
   row:r=>[r.id,M.mm(r),r.qA+' / '+r.qC,fmt(r.readingDeg),fmt(r.forceMicro,3)],
   renderHistory:history,remove,record,analyze,
-  showRecord:()=>[0,2,3].includes(current()),
-  showAnalysis:()=>lab.free?lab.records.length>1:current()===4,
+  showRecord:()=>choices().record,
+  showAnalysis:()=>lab.free?lab.records.length>1:!lab.done&&current()===4,
   analysisHint:'请用不同距离保持两电荷量相同，或固定距离改变电荷量乘积。自由模式将最新记录与最近的同组记录比较。',
   freeTitle:'自由测量静电力',
   freeHint:'先调零。可改变电荷量和距离，每次回零再读数。最新记录优先与同电荷量的另一距离比较，其次与同距离的另一电荷量乘积比较。',
@@ -2231,7 +2264,9 @@ launch({
     await d.press('chargeBtn',charge);
     await d.until(()=>lab.state.observed&&lab.state.theta>M.rad(8));await d.wait(600);
     for(const value of [100,80,120,160,'halfA','halfBoth']){
-      if(typeof value==='number')await d.press('mm'+value,()=>slide(value));
+      if(typeof value==='number'){
+        if(value!==M.mm(lab.state))await d.press('mm'+value,()=>slide(value));
+      }
       else await d.press(value,()=>set({qA:1,qC:value==='halfA'?2:1}));
       await d.wait(450);await demoTurn(d);
       await d.press('angleInput',()=>{
