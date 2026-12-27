@@ -1382,7 +1382,7 @@
    const terminals=[{x:power.x-20,y:power.y-15,r:4},{x:power.x+20,y:power.y-15,r:4},{x:timer.x-12*k,y:timer.y-25*k,r:4*k},{x:timer.x+10*k,y:timer.y-25*k,r:4*k}];
    const b=s.balance,diff=(b.object==='cart'?s.M:b.object==='hanger'?s.m:0)-b.weights.reduce((v,on,i)=>v+(on?api.WEIGHTS[i]:0),0)-b.rider+b.nut,tilt=clamp(diff*.5,-12,12),ly=left.y+tilt,ry=right.y-tilt;
    const placed=b.weights.map((on,i)=>on?i:-1).filter(i=>i>=0),balance={leftSurface:ly,rightSurface:ry,cartOrigin:ly-34*.7,hangerOrigin:ly-8*.8,weights:placed.map((index,n)=>({index,x:right.x-30+(n%4)*20,y:ry-8*.64-Math.floor(n/4)*27*.64,k:.64,covered:n+4<placed.length}))};
-   const legs=[boardLeft+25,boardRight-30].map(x=>transform(x,boardY+10)),compTape={x:width*.08,y:270,width:width*.72,scale:(width*.72-20)/(.2*.8+.5*api.compensation(3)*.8*.8),radius:1.5};
+   const legs=[boardLeft+25,boardRight-30].map(x=>transform(x,boardY+10)),compTape={x:boardLeft+4,y:270,width:width*.72,scale:(width*.72-20)/(.2*.8+.5*api.compensation(3)*.8*.8),radius:1.5};
    return {width,height,k,boardLeft,boardRight,boardY,scale,rad,cart,pulley,r,eye,tail,tangent,hook,left,right,carHome,hangerHome,timer,power,terminals,balance,legs,compTape,wedge:{x:width-65+s.theta*14,y:boardY+30},nut:{x:width/2+s.balance.nut*12,y:252},rider:{x:width/2-70+s.balance.rider*14,y:210},transform};
  }
  function cartGraphic(x,y,k=1,loads=[],name='cart',angle=0){return tool(name,`<g transform="translate(${x} ${y}) rotate(${-angle}) scale(${k})">${rect(-34,-19,68,34,'#3a9fbd','#acf1ff',7)}${path('M-20-14H22L30-2H-26','#bfeaff',2,'#1c5066')}${[-22,22].map(v=>circle(v,25,9,'#101923')+path(`M${v-6} 25h12m-6-6v12`,'#8ba5b6',1.4)).join('')}${loads.map((on,i)=>on?rect(-24+i*25,-32,22,12,'#bdc2c9','#f4e3bd',2)+text(-13+i*25,-23,'100',7,'#15242b'):'').join('')}</g>`,'拖动小车');}
@@ -1583,13 +1583,21 @@
  function pointerMove(e){if(ui.pan?.id===e.pointerId){window.scrollTo({top:ui.pan.scrollY+ui.pan.y-e.clientY,behavior:'instant'});e.preventDefault();return;}const d=ui.drag;if(!d||d.id!==e.pointerId)return;const p=local(e),s=lab.snapshot(),g=geometry(s);d.x=clamp(p.x,0,g.width);d.y=clamp(p.y,0,440);
    if(d.tool==='rider')lab.setRider(clamp((p.x-g.width/2+70)/14,0,10));
    if(d.tool==='nut')lab.setNut(clamp((p.x-g.width/2)/12,-5,5));
-   if(d.tool==='wedge'){let theta=clamp((p.x-g.width+65)/14,0,3);if(Math.abs(theta-1)<.08)theta=1;lab.setTheta(theta);}
+   if(d.tool==='wedge'){
+     let theta=clamp((p.x-g.width+65)/14,0,3);
+     if(Math.abs(theta-1)<.08)theta=1;
+     // Reapplying an unchanged angle would invalidate the compensation check.
+     if(s.power||s.motion||Math.round(theta*100)/100!==s.theta)d.angleResult=lab.setTheta(theta);
+   }
    if(d.tool==='ruler'){const q=tapeGeometry(s,g);ui.zero=clamp(d.view.zero+(p.x-d.startX)/q.scale,-4,10);if(Math.abs(ui.zero)<.1)ui.zero=0;}
    if(d.tool==='cursor'){const q=tapeGeometry(s,g);ui.cursor=Math.round(clamp(q.zoomStart+(p.x-q.zoomX)/q.zoomScale,0,150)*10)/10;}
    lastKey='';render();e.preventDefault();
  }
  function pointerEnd(e,cancel=false){if(ui.pan?.id===e.pointerId){ui.pan=null;if(svg.hasPointerCapture(e.pointerId))svg.releasePointerCapture(e.pointerId);return;}const d=ui.drag;if(!d||d.id!==e.pointerId)return;const p=local(e),s=lab.snapshot(),g=geometry(s);ui.drag=null;if(svg.hasPointerCapture(e.pointerId))svg.releasePointerCapture(e.pointerId);
-   if(cancel){lab.restore(d.before);ui.zero=d.view.zero;ui.cursor=d.view.cursor;lastKey='';render();requestAnimationFrame(resize);return;}
+   if(cancel){
+     // A rejected drag must not rewind a running trial.
+     if(d.tool!=='wedge'||d.angleResult?.ok)lab.restore(d.before);
+     ui.zero=d.view.zero;ui.cursor=d.view.cursor;lastKey='';render();requestAnimationFrame(resize);return;}
    const near=(a,b,r)=>Math.hypot(a.x-b.x,a.y-b.y)<r;
    if(ui.view==='balance'){
      if(d.tool==='cart'||d.tool==='hanger'){const on=near(p,g.left,65);call('putObject',d.tool,on);}
@@ -1601,7 +1609,12 @@
      if(d.tool==='hanger'||d.tool.startsWith('hanger-')){const i=d.tool==='hanger'?s.hanger:+d.tool.split('-')[1];call('selectHanger',i,near(p,g.hook,65)?'hook':'rack');}
      if(d.tool.startsWith('load-'))call('setLoad',+d.tool.split('-')[1],near(p,g.cart,50));
    }
-   if(['nut','rider','wedge'].includes(d.tool))ui.status=d.tool==='wedge'?'垫木已移动，请通电轻推复核':'对照刻度与指针读数';lastKey='';render();requestAnimationFrame(resize);
+   if(d.tool==='wedge'){
+     if(d.angleResult)ui.status=d.angleResult.ok?'垫木已移动，请通电轻推复核':d.angleResult.reason;
+     else if(s.power||s.motion)ui.status='停止并断电后再移动垫木';
+   }
+   if(d.tool==='nut'||d.tool==='rider')ui.status='对照刻度与指针读数';
+   lastKey='';render();requestAnimationFrame(resize);
  }
  svg.addEventListener('pointerdown',pointerStart);svg.addEventListener('pointermove',pointerMove);svg.addEventListener('pointerup',e=>pointerEnd(e));svg.addEventListener('pointercancel',e=>pointerEnd(e,true));
  svg.addEventListener('keydown',e=>{if(ui.auto)return;const toolName=e.target.closest('[data-tool]')?.dataset.tool;if(toolName==='cursor'&&['ArrowLeft','ArrowRight'].includes(e.key)){ui.cursor=clamp(Math.round((ui.cursor+(e.key==='ArrowRight'?.1:-.1))*10)/10,0,150);e.preventDefault();render();}});
