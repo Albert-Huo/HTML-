@@ -484,6 +484,9 @@
     #hintPop.open{display:block}
   </style>
 <style id="experiment-style">
+#doneMask #okBtn{min-width:100px;min-height:50px;font-size:15px}
+#app #taskCard:not([data-task-free]) .control-content{display:flex!important;width:min(100%,270px);min-height:44px;align-items:center;gap:10px;flex-wrap:wrap}
+#app #taskCard:not([data-task-free]) #recordBtn{order:1;margin-inline-start:auto!important}
 
 body #app #stage{height:auto;min-height:430px;max-height:none}
 body #app #stage #labArea{position:relative;inset:auto;margin:66px 10px 14px}
@@ -1576,13 +1579,17 @@ const create=()=>({length:8,k:0,seal:false,sample:0,settle:0,disturbance:0});
 const targetRows=()=>lab.records.filter(row=>row.sample===S().sample);
 let animation=0, previous=0;
 const stable=()=>S().settle<=0;
+const settlingWarning = '压强还在变化。待气体恢复室温、示数稳定后再记录。';
 function tick(now){
   animation=0;
   const s=S();
   if(!s.seal||s.settle<=0)return;
   if(!lab.pause)s.settle=Math.max(0,s.settle-Math.min(now-previous,40));
   previous=now;render();
-  if(s.settle<=0)sync();
+  if (s.settle<=0) {
+    if ($('benchFeedback').textContent === settlingWarning) note();
+    sync();
+  }
 }
 function stop(){
   if(animation)cancelAnimationFrame(animation);
@@ -1605,6 +1612,7 @@ function move(length){
 }
 function seal(){
   const s=S();
+  if(s.seal&&!lab.free)return false;
   if(s.seal){
     s.seal=false;s.settle=0;s.disturbance=0;stop();invalidateResult();
   }else{
@@ -1617,7 +1625,7 @@ function seal(){
 function record(){
   const s=S();
   if(!s.seal)return note('请先连接表管并密封气柱。',true);
-  if(!stable())return note('压强还在变化。待气体恢复室温、示数稳定后再记录。',true);
+  if(!stable())return note(settlingWarning,true);
   const value=M.reading(s.length,s.k,s.seal,stable(),s.sample);
   if(!value)return note('有效示数超出量程，请调整柱塞。',true);
   if(targetRows().some(row=>row.volume===value.volume))return note('这个体积已记录。移动柱塞，测另一个体积。',true);
@@ -1696,7 +1704,7 @@ function render(){
   $('seal').setAttribute('aria-pressed',String(s.seal));
   $('gasLength').textContent=fixed(s.length)+' cm';
   $('gasVolume').textContent=fixed(s.length*M.area)+' mL';
-  $('gasPressure').textContent=fixed(p)+' kPa';
+  $('gasPressure').textContent=fixed(M.reading(s.length,s.k,s.seal,stable(),s.sample)?.pressure??p)+' kPa';
   $('settle').textContent=!s.seal?'开口 · 压强与大气相同':stable()?'密闭 · 等温示数已稳定':'密闭 · 等待温度与压强恢复稳定';
   drawPlunger();drawDial(p);ensureAnimation();
 }
@@ -2538,7 +2546,7 @@ launch({steps,columns,create,bind,render,record,analyze,chart,demo,reset:stop,
       installDesktopPanels();
     })();
   </script>
-<script type="application/json" data-middle-task-config>{"liveHint": true, "steps": [{"title": "密封一段空气柱", "hint": "将柱塞放在 8.0 cm，接上橡胶套和压力表，封住这团空气。"}, {"title": "读取气柱长度和绝对压强", "hint": "等待示数稳定，读取闭端到密封塞的距离，并保存实测。"}, {"title": "换体积，保持气团不变", "hint": "直接推拉柱塞。每次压强稳定后，记录一个新的体积。"}, {"title": "作 p 对 1/V 图", "hint": "至少有三个不同体积后，用本次封存的气团数据检验等温关系。"}], "controls": [{"id": "seal", "steps": [1, 2, 3]}]}</script>
+<script type="application/json" data-middle-task-config>{"liveHint": true, "steps": [{"title": "密封一段空气柱", "hint": "将柱塞放在 8.0 cm，接上橡胶套和压力表，封住这团空气。"}, {"title": "读取气柱长度和绝对压强", "hint": "等待示数稳定，读取闭端到密封塞的距离，并保存实测。"}, {"title": "换体积，保持气团不变", "hint": "直接推拉柱塞。每次压强稳定后，记录一个新的体积。"}, {"title": "作 p 对 1/V 图", "hint": "至少有三个不同体积后，用本次封存的气团数据检验等温关系。"}], "controls": [{"id": "seal", "steps": [1]}]}</script>
 <style>
 #taskCard .lesson-actions,#taskCard .lesson-actions > :is(div,section,fieldset){
   display:flex;align-items:center;flex-wrap:wrap;gap:6px;min-width:0;max-width:100%;

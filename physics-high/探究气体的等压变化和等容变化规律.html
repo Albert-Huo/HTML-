@@ -485,6 +485,7 @@
     #hintPop.open{display:block}
   </style>
 <style id="experiment-style">
+#doneMask #okBtn{min-width:100px;min-height:50px;font-size:15px}
 
 body #app #stage{height:auto;min-height:430px;max-height:none}
 body #app #stage #labArea{position:relative;inset:auto;margin:66px 10px 14px}
@@ -1769,6 +1770,8 @@ function schedule() {
     animation = requestAnimationFrame(tick);
   }
 }
+const settlingWarning = '温度仍在变化，等水浴与气体达到热平衡再记录。';
+const lockWarning = '等到示数稳定，再切换活塞锁。';
 function tick(now) {
   animation = 0;
   if (lab.pause || M.stable(S())) return;
@@ -1782,7 +1785,11 @@ function tick(now) {
     }
   }
   render();
-  if (M.stable(S())) sync();
+  if (M.stable(S())) {
+    const feedback = $('benchFeedback').textContent;
+    if (feedback === settlingWarning || feedback === lockWarning) note();
+    sync();
+  }
 }
 function setBath(value) {
   if (S().bath === Math.round(value)) return true;
@@ -1794,7 +1801,7 @@ function setBath(value) {
 }
 function toggleLock() {
   const unlocking = S().kind === 'volume';
-  if (!M.stable(S())) return note('等到示数稳定，再切换活塞锁。', true);
+  if (!M.stable(S())) return note(lockWarning, true);
   if (!unlocking && !lab.free && (!pressureReady() || S().bath !== 20)) {
     return note('先完成等压三组读数，再让水浴回到 20 °C 并稳定。', true);
   }
@@ -1815,7 +1822,7 @@ function record() {
   }
   const entries = entryIds.map(id => $(id).value === '' ? NaN : $(id).valueAsNumber);
   const result = M.save(current, lab.records, entries);
-  if (result.reason === 'settling') return note('温度仍在变化，等水浴与气体达到热平衡再记录。', true);
+  if (result.reason === 'settling') return note(settlingWarning, true);
   if (result.reason === 'reading') return note('按仪器读数填写摄氏温度、体积和绝对压强。', true);
   if (result.reason === 'duplicate') return note('当前温度已有记录。请调到另一个温度再测。', true);
   clearEntries();
