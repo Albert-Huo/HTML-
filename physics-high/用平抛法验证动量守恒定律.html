@@ -1222,6 +1222,10 @@ body #app #stage #playfield{position:relative;inset:auto}
     <div class="lab-area" id="labArea"><div class="playfield" id="playfield">
       <div id="labBench">
 <style id="momentum-apparatus-style">
+#doneMask #okBtn{min-width:100px;min-height:50px;font-size:15px}
+#doneMask{width:100%;height:100%;max-width:none;max-height:none;margin:0;padding:0;border:0;background:transparent}
+#doneMask[open]{display:flex}
+#doneMask::backdrop{background:rgba(0,0,0,.5)}
 #labBench{max-width:730px;margin-inline:auto;padding:7px}
 #labBench #lessonInputs,#labBench .mom-pane{display:grid;gap:6px}
 #labBench [hidden]{display:none!important}
@@ -1410,13 +1414,13 @@ body #app #stage #playfield{position:relative;inset:auto}
 
   <div id="autoCursor" hidden aria-hidden="true"></div><div class="toast" id="toast">提示</div>
 
-  <div class="modal-mask" id="doneMask">
+  <dialog class="modal-mask" id="doneMask" aria-labelledby="doneTitle" aria-describedby="doneDescription">
     <div class="modal">
-      <h3>实验完成</h3>
-      <p>你已完成全部实验步骤。</p>
-      <button id="okBtn" class="ok">OK</button>
+      <h3 id="doneTitle">实验完成</h3>
+      <p id="doneDescription">你已完成全部实验步骤。</p>
+      <button id="okBtn" class="ok" type="button">OK</button>
     </div>
-  </div>
+  </dialog>
 
   <div class="explanation"><h2>实验名：用平抛法验证动量守恒定律</h2>
 <p>先称两只同径球，调平斜槽末端，在白纸上铺复写纸。铅垂线指向 O，沿飞出方向取正。在同一释放刻线，不放靶球 B 时，A 第一次碰纸留下 P 簇。放上静止 B 后，从原刻线重新释放 A，碰后 A、B 分别留下 M、N 簇。每种条件实际投十次，再由每簇最小包络圆的圆心量出 OP、OM、ON。</p>
@@ -1743,7 +1747,8 @@ function analysis(){
   lab.done=!lab.free;
   renderRecords();sync();dataPanel(true);
   if(lab.done){
-    $('doneMask').style.display='flex';
+    $('doneMask').showModal();
+    $('okBtn').focus({preventScroll:true});
     globalThis.labSoundBus?.play?.('complete');
   }
   return true;
@@ -1790,7 +1795,7 @@ function reset(){
   lab.token++;lab.auto=false;lab.pause=false;lab.freeFresh=false;lab.state=specification.create();
   globalThis.labSoundBus?.hush?.();
   lab.records=[];lab.unread=new Set();lab.nextId=1;lab.result=null;lab.done=false;
-  $('doneMask').style.display='none';
+  $('doneMask').close();
   $('autoCursor').hidden=true;$('autoCursor').classList.remove('press');
   specification.reset?.();note();renderRecords();dataPanel(false);sync();
 }
@@ -1804,7 +1809,7 @@ function toggleFree(){
   if(!lab.free){
     lab.manual=snapshot();
     lab.free=true;lab.freeFresh=true;lab.done=false;
-    $('doneMask').style.display='none';
+    $('doneMask').close();
     note();renderRecords();sync();
     return;
   }
@@ -1911,7 +1916,39 @@ function launch(spec){
   action('recordBtn',spec.record);action('analysisBtn',analysis);
   $('freeBtn').onclick=()=>{if(!lab.auto){leaveMotion();toggleFree();}};$('autoDemoBtn').onclick=autoDemo;
   $('resetBtn').onclick=()=>{if(lab.auto){lab.pause=!lab.pause;if(lab.pause)globalThis.labSoundBus?.hush?.();sync();}else if(lab.free)resetExploration();else reset();};
-  $('okBtn').onclick=()=>{$('doneMask').style.display='none';};
+  const dialog=$('doneMask');
+  // 查看结果后，原触点可能落在删除键上。
+  function protectConfirmation(event){
+   if(event.type!=='click'||!event.isTrusted||!event.detail)return;
+   const {left,right,top,bottom}=event.currentTarget.getBoundingClientRect();
+   const guard=new AbortController();
+   const block=e=>{
+    const touch=e.type==='touchstart';
+    if(!e.isTrusted||(touch?e.touches.length!==1:e.button!==0)||(e.type==='click'&&!e.detail))return;
+    // 按触点判定，浏览器合成的 click 可能被吸附到原按钮以外。
+    const {clientX:x,clientY:y}=touch?e.touches[0]:e;
+    if(x<left||x>=right||y<top||y>=bottom||Math.hypot(x-event.clientX,y-event.clientY)>16)return;
+    e.preventDefault();
+    e.stopPropagation();
+   };
+   for(const type of ['pointerdown','touchstart','click'])document.addEventListener(type,block,{capture:true,passive:false,signal:guard.signal});
+   setTimeout(()=>guard.abort(),500);
+  }
+  $('okBtn').addEventListener('click',protectConfirmation);
+  $('okBtn').onclick=()=>dialog.close();
+  dialog.addEventListener('keydown',event=>{
+    if(event.key==='Tab'){
+      event.preventDefault();
+      $('okBtn').focus({preventScroll:true});
+    }
+  });
+  dialog.addEventListener('close',()=>{
+    if(!lab.done||dialog.open)return;
+    // 比较完成时操作按钮已隐藏，返回可见的数据面板入口。
+    const entry=[$('dataTab'),$('dataToggleBtn')].find(el=>el.getClientRects().length&&getComputedStyle(el).visibility==='visible');
+    entry?.focus({preventScroll:true});
+    entry?.scrollIntoView({block:'nearest',inline:'nearest',behavior:'instant'});
+  });
   for(const id of ['dataTab','dataToggleBtn'])$(id).onclick=()=>dataPanel($('dataDock').classList.contains('collapsed'));
   $('dataSheetCloseBtn').onclick=()=>dataPanel(false);
   document.addEventListener('visibilitychange',()=>{if(document.hidden&&lab.auto){lab.pause=true;sync();}});
@@ -2301,21 +2338,36 @@ function render(){
   const allPoints=symbols.every(letter=>group.points[letter].length===M.fixed.count);
   const finishedCondition=group.points[s.target?'N':'P'].length===M.fixed.count;
   const busy=Boolean(batch)||M.active(s);
-  visible('momRig',!isRig);
-  visible('momPaperTab',isRig&&!busy&&(lab.free||allPoints));
-  const reading=!isRig&&step<4&&!busy&&M.measurement(s);
-  visible('recordBtn',lab.free||reading&&reading.setting===(guided().some(row=>row.setting==='I')?'II':'I'));
+  const next=step===4?null:step===3?'II':'I';
+  const current=s.setting===next;
+  const canLaunch=current&&ready(s)&&!busy&&!finishedCondition;
+  const points=group.points;
+  visible('momRig',!isRig&&(lab.free||(!current&&next!==null)));
+  visible('momPaperTab',isRig&&!busy&&(lab.free||(current&&allPoints)));
+  visible('momLevelGrip',isRig&&(lab.free||!s.level));
+  visible('momOriginGrip',isRig&&(lab.free||(s.paper&&!s.origin)));
+  visible('momRelease',isRig&&(lab.free||canLaunch));
+  visible('momTargetHandle',isRig&&(lab.free||(current&&ready(s)&&!busy&&
+    (s.target||(points.P.length===M.fixed.count&&points.N.length<M.fixed.count)))));
+  visible('momAlign',!isRig&&(lab.free||(current&&s.ruler!==0)));
+  // 拖动中保持任务卡高度，松手后再切换读数与保存操作。
+  if(!pointer){
+    const reading=!isRig&&current&&!busy&&M.measurement(s);
+    visible('recordBtn',lab.free||Boolean(reading));
+    visible('momRead',!isRig&&Boolean(s.selected)&&(lab.free||
+      (current&&s.cursor!==group.distances[s.selected])));
+  }
   visible('momWeighA',isRig&&(lab.free||step===0&&!s.weighed.A));
   visible('momWeighB',isRig&&(lab.free||step===0&&!s.weighed.B));
   visible('momMat',isRig&&(lab.free||step===0&&!s.paper));
-  visible('momSettingI',isRig&&(lab.free||step===4));
-  visible('momSettingII',isRig&&(lab.free||step>=3));
-  visible('momBatch',isRig&&(lab.free||step>0&&step<4)&&(Boolean(batch)||!finishedCondition));
+  // 删除前一档记录后，按缺失档恢复入口，保留另一档的落点。
+  visible('momSettingI',isRig&&(lab.free||(!busy&&!current&&next==='I')));
+  visible('momSettingII',isRig&&(lab.free||(!busy&&!current&&next==='II')));
+  visible('momBatch',isRig&&(Boolean(batch)||(!finishedCondition&&lab.free)||canLaunch));
   visible('momBatchStop',isRig&&Boolean(batch));
   visible('momRedo',isRig&&lab.free);
   for(const id of ['momWeighA','momWeighB','momMat','momSettingI','momSettingII','momRedo'])
     $(id).disabled=busy||lab.auto;
-  visible('momRead',!isRig&&Boolean(s.selected));
   $('momRead').disabled=lab.auto;
   check('momRig',isRig);check('momPaperTab',!isRig);
   if(!(lab.auto&&lab.pause)&&!lab.done&&!(lab.free&&lab.freeFresh)){
@@ -2418,7 +2470,7 @@ launch({
     row.before+' → '+row.after+' g·cm · 差 '+(row.residual*100).toFixed(2)+'%'];},
   record,analyze:compare,
   showRecord:()=>lab.free||progress()<4,
-  showAnalysis:()=>progress()===4||lab.free&&Boolean(compare()),
+  showAnalysis:()=>lab.free?Boolean(compare()):progress()===4&&!lab.done,
   async demo(d){
     await d.press('momWeighA',()=>weigh('A'));await d.press('momWeighB',()=>weigh('B'));
     await d.press('momLevelGrip',level);await d.press('momMat',paper);await d.press('momOriginGrip',origin);
