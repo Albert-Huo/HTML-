@@ -1222,6 +1222,11 @@ body #app #stage #playfield{position:relative;inset:auto}
     <div class="lab-area" id="labArea"><div class="playfield" id="playfield">
       <div id="labBench">
 <style id="wavelength-style">
+#doneMask #okBtn{min-width:100px;min-height:50px;font-size:15px}
+#app .toolbar button{min-height:44px}
+#doneMask{width:100%;height:100%;max-width:none;max-height:none;margin:0;padding:0;border:0;background:transparent}
+#doneMask[open]{display:flex}
+#doneMask::backdrop{background:rgba(0,0,0,.5)}
 #stage #labBench{display:grid;grid-template-columns:minmax(0,1.62fr) minmax(0,1fr);align-items:center;max-width:945px;width:100%;margin:auto;gap:12px;--ra-ink:#e4eff6;--ra-dim:#b5ccd8;--ra-mint:#8aefd8;--ra-gold:#ffd093;--ra-panel:#102530;--ra-deep:#091c26;--ra-line:#476576}
 :root[data-theme="light"] #app #stage #labBench{--ra-ink:#12304a;--ra-dim:#36556c;--ra-mint:#006d61;--ra-gold:#93480b;--ra-panel:#edf5fa;--ra-deep:#fff;--ra-line:#9ab6c9}
 
@@ -1420,13 +1425,13 @@ body #app #stage #playfield{position:relative;inset:auto}
 
   <div id="autoCursor" hidden aria-hidden="true"></div><div class="toast" id="toast">提示</div>
 
-  <div class="modal-mask" id="doneMask">
+  <dialog class="modal-mask" id="doneMask" aria-labelledby="doneTitle" aria-describedby="doneDescription">
     <div class="modal">
-      <h3>实验完成</h3>
-      <p>你已完成全部实验步骤。</p>
-      <button id="okBtn" class="ok">OK</button>
+      <h3 id="doneTitle">实验完成</h3>
+      <p id="doneDescription">你已完成全部实验步骤。</p>
+      <button id="okBtn" class="ok" type="button">查看结果</button>
     </div>
-  </div>
+  </dialog>
 
   <div class="explanation"><h2>实验名：观察波的特征</h2>
 <p>让绳端连续起振。波形向右行进，红标 P 在同一横坐标上下振动。等绳上各处和红标的记录都稳定后，冻结画面。</p>
@@ -1658,7 +1663,7 @@ function renderRecords(){
       const removed=specification.remove(record);
       lab.records=lab.records.filter(r=>!removed.includes(r));
       for(const r of removed)lab.unread.delete(r.id);
-      invalidateResult();
+      if(!lab.result||removed.some(r=>lab.result.ids.includes(r.id)))invalidateResult();
       note(removed.length>1?'已同时移除后续的对照记录。':'');renderRecords();sync();
     };
         removeCell.append(remove);
@@ -1692,7 +1697,8 @@ function analysis(){
     if(lab.result&&!dock.classList.contains('collapsed'))$('dataTab').scrollIntoView({block:'end',behavior:'instant'});
   });
   if(lab.done&&!lab.auto){
-    $('doneMask').style.display='flex';
+    $('doneMask').showModal();
+    $('okBtn').focus({preventScroll:true});
     globalThis.labSoundBus?.play?.('finish');
   }
   return true;
@@ -1745,7 +1751,7 @@ function restore(saved){
 function reset(){
   lab.token++;lab.auto=false;lab.pause=false;lab.freeFresh=false;lab.state=specification.create();
   lab.records=[];lab.unread=new Set();lab.nextId=1;lab.result=null;lab.done=false;
-  $('doneMask').style.display='none';
+  $('doneMask').close();
   $('autoCursor').hidden=true;$('autoCursor').classList.remove('press');
   specification.reset?.();note();renderRecords();dataPanel(false);sync();
 }
@@ -1836,7 +1842,7 @@ function demonstrator(token){
     async record(){
       const counts=lab.records.length;
       await this.press('recordBtn',specification.record);
-      if(lab.records.length!==counts+1)throw new Error('AUTO_RECORD_NOT_PERSISTED');
+      if(lab.records.length!==counts+1||$('recordBody').rows.length!==counts+1)throw new Error('AUTO_RECORD_NOT_PERSISTED');
       await sleep(AUTO_DEMO_TIMING.record,token);
     },
     async analyze(){await sleep(AUTO_DEMO_TIMING.analysis,token);await this.press('analysisBtn',analysis);}
@@ -1870,7 +1876,43 @@ function launch(spec){
   action('recordBtn',spec.record);action('analysisBtn',analysis);
   $('freeBtn').onclick=toggleFree;$('autoDemoBtn').onclick=autoDemo;
   $('resetBtn').onclick=()=>{if(reviewing())return;if(lab.auto){lastFrame=null;lab.pause=!lab.pause;if(lab.pause)globalThis.labSoundBus?.hush?.();sync();}else if(lab.free)resetFree();else reset();};
-  $('okBtn').onclick=()=>{$('doneMask').style.display='none';};
+  const dialog=$('doneMask');
+  // 查看结果后，原触点可能落在删除键上。
+  function protectConfirmation(event){
+   if(event.type!=='click'||!event.isTrusted||!event.detail)return;
+   const {left,right,top,bottom}=event.currentTarget.getBoundingClientRect();
+   const guard=new AbortController();
+   const block=e=>{
+    const touch=e.type==='touchstart';
+    if(!e.isTrusted||(touch?e.touches.length!==1:e.button!==0)||(e.type==='click'&&!e.detail))return;
+    // 按触点判定，浏览器合成的 click 可能被吸附到原按钮以外。
+    const {clientX:x,clientY:y}=touch?e.touches[0]:e;
+    if(x<left||x>=right||y<top||y>=bottom||Math.hypot(x-event.clientX,y-event.clientY)>16)return;
+    e.preventDefault();
+    e.stopPropagation();
+   };
+   for(const type of ['pointerdown','touchstart','click'])document.addEventListener(type,block,{capture:true,passive:false,signal:guard.signal});
+   setTimeout(()=>guard.abort(),500);
+  }
+  $('okBtn').addEventListener('click',protectConfirmation);
+  // 最后一轮保存后，同一触点可能落在分析按钮上。
+  $('recordBtn').addEventListener('click',event=>{
+    if(!lab.free&&!locked())protectConfirmation(event);
+  },true);
+  $('okBtn').onclick=()=>dialog.close();
+  dialog.addEventListener('keydown',event=>{
+    if(event.key==='Tab'){
+      event.preventDefault();
+      $('okBtn').focus({preventScroll:true});
+    }
+  });
+  dialog.addEventListener('close',()=>{
+    if(!lab.done||dialog.open)return;
+    // 比较完成时操作按钮已隐藏，返回可见的数据面板入口。
+    const entry=[$('dataTab'),$('dataToggleBtn')].find(el=>el.getClientRects().length&&getComputedStyle(el).visibility==='visible');
+    entry?.focus({preventScroll:true});
+    entry?.scrollIntoView({block:'nearest',inline:'nearest',behavior:'instant'});
+  });
   for(const id of ['dataTab','dataToggleBtn'])$(id).onclick=()=>dataPanel($('dataDock').classList.contains('collapsed'),true);
   $('dataSheetCloseBtn').onclick=()=>dataPanel(false);
   document.addEventListener('visibilitychange',()=>{lastFrame=null;if(document.hidden&&!lab.auto)interrupt();if(document.hidden&&lab.auto){lab.pause=true;sync();}});
@@ -1925,7 +1967,8 @@ function tick(now){
   else if(lastFrame===null)lastFrame=now;
   else{
     const s=lab.state,ready=M.ready(s);
-    M.advance(s,clamp((now-lastFrame)/1000,0,.075));lastFrame=now;
+    const stamp=Math.max(now,lastFrame);
+    M.advance(s,clamp((stamp-lastFrame)/1000,0,.075));lastFrame=stamp;
     if(ready!==M.ready(s))sync();else live(s);
   }
   resume();
