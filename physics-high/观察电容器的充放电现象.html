@@ -484,6 +484,15 @@
     #hintPop.open{display:block}
   </style>
 <style id="rc-lab-style">
+#doneMask #okBtn{min-width:100px;min-height:50px;font-size:15px}
+#app .toolbar button{min-height:44px}
+#rcBoard .rc-switches{grid-template-rows:minmax(44px,auto)}
+#rcBoard [data-rc-position="open"]{grid-column:2}
+#rcBoard [data-rc-position="discharge"]{grid-column:3}
+#rcBoard .rc-throw[hidden]{display:none!important}
+#doneMask{width:100%;height:100%;max-width:none;max-height:none;margin:0;padding:0;border:0;background:transparent}
+#doneMask[open]{display:flex}
+#doneMask::backdrop{background:rgba(0,0,0,.5)}
 #stage{min-height:620px;max-height:740px}
 #rcBoard{position:relative;width:min(100%,480px);margin:0 auto}
 @media(max-width:899px){
@@ -1319,13 +1328,13 @@
     <svg viewBox="-180 -200 360 248"><use href="#meter"/></svg>
     <footer><output id="meterRead"></output><button type="button" id="meterClose">关闭</button></footer>
   </dialog>
-  <div class="modal-mask" id="doneMask">
+  <dialog class="modal-mask" id="doneMask" aria-labelledby="doneTitle" aria-describedby="doneDescription">
     <div class="modal">
-      <h3>实验完成</h3>
-      <p>你已完成全部实验步骤。</p>
-      <button id="okBtn" class="ok">OK</button>
+      <h3 id="doneTitle">实验完成</h3>
+      <p id="doneDescription">你已完成全部实验步骤。</p>
+      <button id="okBtn" class="ok" type="button">查看结果</button>
     </div>
-  </div>
+  </dialog>
 
   <div class="explanation"><h2>实验名：观察电容器的充放电现象</h2><ul><li><b>关键操作与现象：</b>拖动红色刀柄或点按挡位。接 1 充电，观察电流表指针和并联在电容器两端的数字电压表。拨回中位时电流为零。接 2 时电源退出回路，电容器经电阻放电。</li><li><b>读数：</b>本页取 6 V、47 kΩ 和 47 μF。电流表以中间为零，每格 0.01 mA，辅助估读至 0.001 mA。电压表分辨率 0.01 V。曲线显示最近 12 s 内本段的变化。</li><li><b>实验结论：</b>在固定的电表方向下，充电与放电电流符号相反，大小都逐渐趋向零。电容端电压充电上升、放电下降，极性不变。开路电压保持采用无漏电的理想模型。</li></ul></div>
   </div>
@@ -1432,7 +1441,7 @@
   const stage=$('#stage'), canvas=$('#labCanvas'), data=$('#dataDock');
   const card=$('#taskCard'), controls=$('#controlDock');
   const records=$('#recordBody'), trend=$('#trendCanvas'), trendCtx=trend.getContext('2d');
-  const UI={free:false,auto:false,paused:false,observeHold:false,token:0,unread:0,frame:0,painted:0,last:0,toast:0,check:0};
+  const UI={free:false,auto:false,paused:false,observeHold:false,token:0,unread:0,frame:0,painted:0,last:null,toast:0,check:0};
   let lab=M.create(), saved=null, freeStart=null, scale=1, exploration=null, demoEntry=null, grab=null;
   const demoResult=()=>Boolean(demoEntry&&!UI.auto);
   const locked=()=>Boolean(UI.auto||demoResult()||grab);
@@ -1672,9 +1681,11 @@ function loadShape(x,y){
     $('#undoLast').textContent=UI.free?'删除末条':'重测上一段';
     $('#handle').setAttribute('aria-disabled',String(locked()||lab.completed));
     $('#handle').setAttribute('aria-label','刀闸当前'+M.names[lab.position]+'，拖动或用左右方向键换挡');
-    $('#analysisBtn').hidden=UI.free||lab.phase!==3||lab.completed;
+    $('#analysisBtn').hidden=UI.free||lab.phase!==3||lab.position!=='open'||lab.completed;
     $('#analysisBtn').disabled=locked()||lab.position!=='open';
+    const next=['charge','open','discharge','open'][lab.phase];
     for(const button of document.querySelectorAll('[data-rc-position]')){
+      button.hidden=!UI.free&&(lab.completed||lab.position===next||button.dataset.rcPosition!==next);
       button.classList.toggle('active',button.dataset.rcPosition===lab.position);
       button.setAttribute('aria-pressed',String(button.dataset.rcPosition===lab.position));
       button.disabled=UI.auto||demoResult()||lab.completed;
@@ -1687,7 +1698,7 @@ function loadShape(x,y){
       notify(M.ready(lab,false)?'请先记录这一段。':$('#nextAction').textContent+'，也可在自由模式任意换挡。',true);
       return false;
     }
-    window.labSoundBus?.play?.('click');UI.last=0;sync();draw();trace();return true;
+    window.labSoundBus?.play?.('click');UI.last=null;sync();draw();trace();return true;
   }
   function record(){
     if(grab||demoResult()||!M.record(lab,UI.free,UI.auto)){notify('请先拨到本关指定触点，并观察完有效读数。',true);return false;}
@@ -1697,20 +1708,28 @@ function loadShape(x,y){
   function conclude(){
     if(grab||UI.free||demoResult()||!M.finish(lab,UI.auto)){notify('请保存三段记录并把开关拨回中位。',true);return false;}
     clearTimeout(UI.toast);$('#toast').classList.remove('show');
-    sync();draw();trace();openPanel(true);$('#doneMask').style.display='flex';window.labSoundBus?.play?.('complete');return true;
+    sync();draw();trace();openPanel(true);
+    $('#doneTitle').textContent=UI.auto?'演示完成':'实验完成';
+    $('#doneDescription').textContent=UI.auto?'可先查看三段记录，再点“返回手测”恢复原来的操作。':'你已完成全部实验步骤。';
+    $('#doneMask').showModal();
+    $('#okBtn').focus({preventScroll:true});
+    window.labSoundBus?.play?.('complete');return true;
   }
   function reset(){
     cancelBlade();
     clearTimeout(UI.toast);$('#toast').classList.remove('show');
     $('#autoCursor').classList.remove('press');
     UI.token++;UI.auto=false;UI.paused=false;UI.observeHold=false;UI.unread=0;
-    lab=UI.free&&freeStart?structuredClone(freeStart):M.create();UI.last=0;
-    $('#doneMask').style.display='none';$('#autoCursor').hidden=true;
+    lab=UI.free&&freeStart?structuredClone(freeStart):M.create();UI.last=null;
+    $('#doneMask').close();$('#autoCursor').hidden=true;
     openPanel(false);renderRecords();sync();draw();trace();
   }
   function frame(now){
-    const dt=UI.last?Math.min(.1,(now-UI.last)/1000):0;UI.last=now;
-    if(!UI.paused&&!UI.observeHold&&!document.hidden&&!grab&&!demoResult()&&!lab.completed&&lab.segment){
+    const running=!UI.paused&&!UI.observeHold&&!document.hidden&&!grab&&!demoResult()&&!lab.completed&&lab.segment;
+    const stamp=UI.last===null?now:Math.max(now,UI.last);
+    const dt=UI.last===null?0:Math.min(.1,(stamp-UI.last)/1000);
+    UI.last=running?stamp:null;
+    if(running){
       M.tick(lab,dt);
       if(now-UI.painted>=32){draw();trace();UI.painted=now;}
     }
@@ -1725,18 +1744,24 @@ function loadShape(x,y){
     }
   }
   async function demoAction(el,action,token){
-    el.scrollIntoView({block:'nearest'});
-    const r=el.getBoundingClientRect(),cursor=$('#autoCursor');
-    cursor.hidden=false;cursor.style.left=(r.left+r.width/2)+'px';cursor.style.top=(r.top+r.height/2)+'px';
-    await wait(timing.aim,token);cursor.classList.add('press');
-    await wait(timing.press,token);
+    const cursor=$('#autoCursor');
+    const aim=()=>{
+      const r=el.getBoundingClientRect();
+      if(!r.width||!r.height)throw new Error('AUTO_TARGET_HIDDEN');
+      cursor.style.left=(r.left+r.width/2)+'px';cursor.style.top=(r.top+r.height/2)+'px';
+    };
+    el.scrollIntoView({block:'center',behavior:'instant'});
+    await wait(50,token);aim();cursor.hidden=false;
+    await wait(timing.aim,token);aim();cursor.classList.add('press');await wait(timing.press,token);
     const ok=action();cursor.classList.remove('press');
     if(!ok)throw new Error('AUTO_ACTION_REJECTED');
   }
   async function holdDemoObservation(ms,token){
     // Keep the displayed readings and the circuit clock aligned during a teaching pause.
     $('#autoCursor').hidden=true;
-    UI.observeHold=true;
+    UI.observeHold=true;UI.last=null;
+    // 满足记录条件的那一帧可能早于下一次绘制。
+    draw();trace();
     try{await wait(ms,token);}
     finally{if(token===UI.token)UI.observeHold=false;}
   }
@@ -1777,7 +1802,7 @@ function loadShape(x,y){
   function cancelBlade(){
     if(!grab)return;
     const id=grab.id;
-    grab=null;UI.last=0;
+    grab=null;UI.last=null;
     if(handle.hasPointerCapture(id))handle.releasePointerCapture(id);
     draw();sync();
   }
@@ -1827,20 +1852,56 @@ function loadShape(x,y){
   $('#meterClose').onclick=()=>$('#meterDetail').close();
   $('#undoLast').onclick=()=>{
     if(locked()||!M.undo(lab,UI.free))return;
-    UI.last=0;UI.unread=Math.min(UI.unread,lab.records.length);
+    UI.last=null;UI.unread=Math.min(UI.unread,lab.records.length);
     renderRecords();sync();draw();trace();openPanel(false);
   };
   for(const button of document.querySelectorAll('[data-rc-position]'))button.onclick=()=>position(button.dataset.rcPosition);
   $('#recordBtn').onclick=record;$('#analysisBtn').onclick=conclude;
   for(const selector of ['#dataToggleBtn','#dataTab'])$(selector).onclick=()=>openPanel(data.classList.contains('collapsed'));
   $('#dataSheetCloseBtn').onclick=()=>openPanel(false);
-  $('#okBtn').onclick=()=>$('#doneMask').style.display='none';
+  const dialog=$('#doneMask');
+  // 查看结果后，原触点可能落在重测键上。
+  function protectConfirmation(event){
+   if(event.type!=='click'||!event.isTrusted||!event.detail)return;
+   const {left,right,top,bottom}=event.currentTarget.getBoundingClientRect();
+   const guard=new AbortController();
+   const block=e=>{
+    const touch=e.type==='touchstart';
+    if(!e.isTrusted||(touch?e.touches.length!==1:e.button!==0)||(e.type==='click'&&!e.detail))return;
+    // 按触点判定，浏览器合成的 click 可能被吸附到原按钮以外。
+    const {clientX:x,clientY:y}=touch?e.touches[0]:e;
+    if(x<left||x>=right||y<top||y>=bottom||Math.hypot(x-event.clientX,y-event.clientY)>16)return;
+    e.preventDefault();
+    e.stopPropagation();
+   };
+   for(const type of ['pointerdown','touchstart','click'])document.addEventListener(type,block,{capture:true,passive:false,signal:guard.signal});
+   setTimeout(()=>guard.abort(),500);
+  }
+  $('#okBtn').addEventListener('click',protectConfirmation);
+  for(const selector of ['#recordBtn','#undoLast']){
+    $(selector).addEventListener('click',event=>{
+      if(!locked())protectConfirmation(event);
+    },true);
+  }
+  $('#okBtn').onclick=()=>dialog.close();
+  dialog.addEventListener('keydown',event=>{
+    if (event.key==='Tab') {
+      event.preventDefault();
+      $('#okBtn').focus({preventScroll:true});
+    }
+  });
+  dialog.addEventListener('close',()=>{
+    if (!lab.completed || dialog.open) return;
+    const entry=demoResult()?$('#autoDemoBtn'):[$('#dataTab'),$('#dataToggleBtn')].find(el=>el.getClientRects().length&&getComputedStyle(el).visibility==='visible');
+    entry?.focus({preventScroll:true});
+    entry?.scrollIntoView({block:'nearest',inline:'nearest',behavior:'instant'});
+  });
   $('#autoDemoBtn').onclick=demo;
   $('#resetBtn').onclick=()=>{
-    if(UI.auto){UI.paused=!UI.paused;UI.last=0;sync();return;}
+    if(UI.auto){UI.paused=!UI.paused;UI.last=null;sync();return;}
     if(demoResult())return;
     if(UI.free)exploration=null;
-    else{saved=null;exploration=null;freeStart=null;}
+    else saved=null;
     reset();
   };
   $('#freeBtn').onclick=()=>{
@@ -1862,7 +1923,7 @@ function loadShape(x,y){
   };
   assembleRig();
   const observer=new ResizeObserver(()=>{resize();trace();});observer.observe(canvas);observer.observe(trend);
-  document.addEventListener('visibilitychange',()=>{UI.last=0;if(document.hidden)cancelBlade();if(document.hidden&&UI.auto){UI.paused=true;sync();}});
+  document.addEventListener('visibilitychange',()=>{UI.last=null;if(document.hidden)cancelBlade();if(document.hidden&&UI.auto){UI.paused=true;sync();}});
   window.addEventListener('pagehide',()=>{
     UI.token++;cancelAnimationFrame(UI.frame);observer.disconnect();clearTimeout(UI.toast);
   });
