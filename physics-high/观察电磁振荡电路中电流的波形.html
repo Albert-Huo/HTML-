@@ -1222,6 +1222,11 @@ body #app #stage #playfield{position:relative;inset:auto}
     <div class="lab-area" id="labArea"><div class="playfield" id="playfield">
       <div id="labBench">
 <style id="oscillator-apparatus-style">
+#doneMask #okBtn{min-width:100px;min-height:50px;font-size:15px}
+#app .toolbar button{min-height:44px}
+#doneMask{width:100%;height:100%;max-width:none;max-height:none;margin:0;padding:0;border:0;background:transparent}
+#doneMask[open]{display:flex}
+#doneMask::backdrop{background:rgba(0,0,0,.5)}
 #labBench{display:grid;grid-template-columns:minmax(0,1.14fr) minmax(0,1fr);max-width:920px;gap:12px;align-items:center}
 #labBench #lcRig,#labBench #lcScope{min-width:0;width:100%;margin:0 auto;max-width:500px}
 #lcRig .lc-board{position:relative;isolation:isolate}
@@ -1403,13 +1408,13 @@ body #app #stage #playfield{position:relative;inset:auto}
 
   <div id="autoCursor" hidden aria-hidden="true"></div><div class="toast" id="toast">提示</div>
 
-  <div class="modal-mask" id="doneMask">
+  <dialog class="modal-mask" id="doneMask" aria-labelledby="doneTitle" aria-describedby="doneDescription">
     <div class="modal">
-      <h3>实验完成</h3>
-      <p>你已完成全部实验步骤。</p>
-      <button id="okBtn" class="ok">OK</button>
+      <h3 id="doneTitle">实验完成</h3>
+      <p id="doneDescription">你已完成全部实验步骤。</p>
+      <button id="okBtn" class="ok" type="button">查看结果</button>
     </div>
-  </div>
+  </dialog>
 
   <div class="explanation"><h2>实验名：观察电磁振荡电路中电流的波形</h2>
 <p>点左触点充电，充满后把红色刀柄拖到右触点，电源退出，电容和线圈组成振荡回路。上图是串在线圈支路的虚拟传感器测得的电流，下图是跨接电容的电压探头读数。流入上极板为电流正方向，刚接通时电流为零，随后先负后正。</p>
@@ -1610,7 +1615,7 @@ function label(c,text,x,y,color=colors.ink,size=16,align='left'){
 }
 const lab={
   auto:false,pause:false,free:false,unread:new Set(),nextId:1,token:0,result:null,done:false,
-  state:null,records:[],manual:null,freeFresh:false
+  state:null,records:[],manual:null,exploration:null,freeFresh:false
 };
 let specification,lastFrame=null;
 function note(message='',warning=false){
@@ -1665,12 +1670,13 @@ function renderRecords(){
     remove.textContent = '删除';
     remove.setAttribute('aria-label', '删除第 ' + (index + 1) + ' 条记录');
     remove.disabled = locked();
-    remove.onclick = () => {
+    remove.onclick = event => {
       if (locked()||pointer) return;
+      specification.protectRemoval(event);
       const removed=lab.records.filter(r=>r.id===record.id||r.baselineId===record.id);
       lab.records=lab.records.filter(r=>!removed.includes(r));
       for(const r of removed)lab.unread.delete(r.id);
-      invalidateResult();
+      if(!lab.result||removed.some(r=>lab.result.ids.includes(r.id)))invalidateResult();
       note(removed.length>1?'同时删除了依赖本次基准的对照记录。':'');renderRecords();sync();
     };
         removeCell.append(remove);
@@ -1699,7 +1705,8 @@ function analysis(){
   lab.done=!lab.free;
   renderRecords();sync();dataPanel(true);
   if(lab.done&&!lab.auto){
-    $('doneMask').style.display='flex';
+    $('doneMask').showModal();
+    $('okBtn').focus({preventScroll:true});
     globalThis.labSoundBus?.play?.('complete');
   }
   return true;
@@ -1752,7 +1759,7 @@ function restore(saved){
 function reset(){
   cancelGrip();lab.token++;lab.auto=false;lab.pause=false;lab.freeFresh=false;lab.state=specification.create();
   lab.records=[];lab.unread=new Set();lab.nextId=1;lab.result=null;lab.done=false;
-  $('doneMask').style.display='none';
+  $('doneMask').close();
   $('autoCursor').hidden=true;$('autoCursor').classList.remove('press');
   specification.reset?.();note();renderRecords();dataPanel(false);sync();
 }
@@ -1762,8 +1769,14 @@ function toggleFree(){
   if(!lab.free){
     lab.manual=snapshot();
     lab.free=true;
-    resetFree();
+    if(lab.exploration){
+      const saved=lab.exploration;
+      lab.exploration=null;
+      reset();
+      restore(saved);
+    }else resetFree();
   }else{
+    lab.exploration=snapshot();
     const manual=lab.manual;
     lab.manual=null;
     reset();
@@ -1854,7 +1867,7 @@ function demonstrator(token){
     async record(){
       const counts=lab.records.length;
       await this.press('recordBtn',specification.record);
-      if(lab.records.length!==counts+1)throw new Error('AUTO_RECORD_NOT_PERSISTED');
+      if(lab.records.length!==counts+1||$('recordBody').rows.length!==counts+1)throw new Error('AUTO_RECORD_NOT_PERSISTED');
       await sleep(AUTO_DEMO_TIMING.record,token);
     },
     async analyze(){await sleep(AUTO_DEMO_TIMING.analysis,token);await this.press('analysisBtn',analysis);}
@@ -1883,12 +1896,48 @@ async function autoDemo(){
   }
 }
 function launch(spec){
-  specification=spec;
+  specification={...spec,protectRemoval:protectConfirmation};
   for(const _ of spec.steps){const dot=document.createElement('span');dot.className='dot';$('dots').append(dot);}
   action('recordBtn',spec.record);action('analysisBtn',analysis);
   $('freeBtn').onclick=toggleFree;$('autoDemoBtn').onclick=autoDemo;
   $('resetBtn').onclick=()=>{if(reviewing())return;if(lab.auto){lastFrame=null;lab.pause=!lab.pause;if(lab.pause)globalThis.labSoundBus?.hush?.();sync();}else if(lab.free)resetFree();else reset();};
-  $('okBtn').onclick=()=>{$('doneMask').style.display='none';};
+  const dialog=$('doneMask');
+  // 查看结果后，原触点可能落在删除键上。
+  function protectConfirmation(event){
+   if(event.type!=='click'||!event.isTrusted||!event.detail)return;
+   const {left,right,top,bottom}=event.currentTarget.getBoundingClientRect();
+   const guard=new AbortController();
+   const block=e=>{
+    const touch=e.type==='touchstart';
+    if(!e.isTrusted||(touch?e.touches.length!==1:e.button!==0)||(e.type==='click'&&!e.detail))return;
+    // 按触点判定，浏览器合成的 click 可能被吸附到原按钮以外。
+    const {clientX:x,clientY:y}=touch?e.touches[0]:e;
+    if(x<left||x>=right||y<top||y>=bottom||Math.hypot(x-event.clientX,y-event.clientY)>16)return;
+    e.preventDefault();
+    e.stopPropagation();
+   };
+   for(const type of ['pointerdown','touchstart','click'])document.addEventListener(type,block,{capture:true,passive:false,signal:guard.signal});
+   setTimeout(()=>guard.abort(),500);
+  }
+  $('okBtn').addEventListener('click',protectConfirmation);
+  // 保存后同一触点可能变成换挡或比较按钮。
+  $('recordBtn').addEventListener('click',event=>{
+    if(!locked()&&!pointer)protectConfirmation(event);
+  },true);
+  $('okBtn').onclick=()=>dialog.close();
+  dialog.addEventListener('keydown',event=>{
+    if(event.key==='Tab'){
+      event.preventDefault();
+      $('okBtn').focus({preventScroll:true});
+    }
+  });
+  dialog.addEventListener('close',()=>{
+    if(!lab.done||dialog.open)return;
+    // 比较完成时操作按钮已隐藏，返回可见的数据面板入口。
+    const entry=[$('dataTab'),$('dataToggleBtn')].find(el=>el.getClientRects().length&&getComputedStyle(el).visibility==='visible');
+    entry?.focus({preventScroll:true});
+    entry?.scrollIntoView({block:'nearest',inline:'nearest',behavior:'instant'});
+  });
   for(const id of ['dataTab','dataToggleBtn'])$(id).onclick=()=>dataPanel($('dataDock').classList.contains('collapsed'),true);
   $('dataSheetCloseBtn').onclick=()=>dataPanel(false);
   document.addEventListener('visibilitychange',()=>{lastFrame=null;if(document.hidden){cancelGrip();specification.render();}if(document.hidden&&lab.auto){lab.pause=true;sync();}});
@@ -2080,7 +2129,7 @@ function wake(){
     if($s()!==s||s.done||s.position==='open')return;
     if(!lab.pause&&!document.hidden&&!pointer){
       const dt=lastFrame==null?0:Math.min(75,Math.max(0,now-lastFrame));
-      lastFrame=now;
+      lastFrame=lastFrame==null?now:Math.max(lastFrame,now);
       M.advance(s,dt/(1000*M.timing.slowdown));
       if(s.done){
         lastFrame=null;
@@ -2127,13 +2176,19 @@ function comparison(){
   if(!data)return null;
   const r=data.last;
   let text=lab.free?'最近一次 '+setup(r)+'，初压 '+r.initialVoltage.toFixed(3)+' V，周期 '+millis(r.periodObserved)+'，第二负峰为首负峰的 '+percent(r.retention)+'。':'';
-  if(!data.group)return {text:text+'三组对照需分别充满后再记录。'};
+  if(!data.group)return {ids:[r.id],text:text+'三组对照需分别充满后再记录。'};
   const [a,b,c]=data.group;
   text+='取各挡最近一次满充记录。固定 100 μF，电阻从 4 Ω 增至 18 Ω，第二负峰与首负峰的幅值比从 '+percent(a.retention)+' 降至 '+percent(b.retention)+'，振幅衰减更快。固定 4 Ω，电容从 100 μF 增至 220 μF，周期从 '+millis(a.periodObserved)+' 增至 '+millis(c.periodObserved)+'。';
-  return {text,group:data.group};
+  // 自由分析同时引用最近一轮和各挡最近的满充记录。
+  const ids=[...new Set([r.id,...data.group.map(row=>row.id)])];
+  return {text,group:data.group,ids};
+}
+function readingRemoved(s){
+  return s.saved&&!lab.records.some(r=>r.trialId===s.trialId);
 }
 function status(){
   const s=$s();
+  if(readingRemoved(s))return '本轮记录已删除';
   if(s.position==='open')return '等待充电';
   if(s.position==='charge')return s.done?'充电完成':'正在充电';
   if(!s.done)return '振荡采样中';
@@ -2161,6 +2216,7 @@ function guide(s){
   if(s.position==='open')return '点击左侧触点，或把红色刀柄拖到充电端。';
   if(s.position==='charge')return s.done?'已充满。扳至右侧，电源退出，线圈接入。':
     lab.free?'可提前掷向右侧，比较不同初压下的峰值。':'等电容充满后再扳向右侧。';
+  if(readingRemoved(s))return '本轮记录已删除。可回看波形，重新充电采样后再保存。';
   if(s.saved)return '本轮已保存。可拖动游标回看，或重新充电。';
   return '拖动波形，对照同一时刻的读数。保存本轮可保留整段采样。';
 }
