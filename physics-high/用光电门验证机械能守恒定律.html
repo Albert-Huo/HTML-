@@ -1222,6 +1222,10 @@ body #app #stage #playfield{position:relative;inset:auto}
     <div class="lab-area" id="labArea"><div class="playfield" id="playfield">
       <div id="labBench">
 <style id="energy-apparatus-style">
+#doneMask #okBtn{min-width:100px;min-height:50px;font-size:15px}
+#doneMask{width:100%;height:100%;max-width:none;max-height:none;margin:0;padding:0;border:0;background:transparent}
+#doneMask[open]{display:flex}
+#doneMask::backdrop{background:rgba(0,0,0,.5)}
   #labBench{display:grid;grid-template-columns:minmax(0,1fr);gap:7px;max-width:630px;color:#deece9}
   .energy-figure{position:relative;isolation:isolate}
   #railCanvas,#rulerCanvas{display:block;width:100%;height:auto;border-radius:8px}
@@ -1260,6 +1264,8 @@ body #app #stage #playfield{position:relative;inset:auto}
   #labBench .measure-select,:root[data-theme="light"] body #app #stage #labBench .measure-select{
     display:grid;grid-template-columns:max-content minmax(0,1fr);align-items:center;gap:4px;color:#d4e8e6;font-size:15px}
   .measure-select select{width:100%}
+  #labBench #takeMeasure[hidden]{display:none!important}
+  .measure-controls:has(#takeMeasure[hidden]) .measure-select{grid-column:1/-1}
   #labBench :is(.energy-triple button,.energy-pair button,.measure-controls button,#measureSelect),
   :root[data-theme="light"] body #app #stage #labBench :is(.energy-triple button,.energy-pair button,.measure-controls button,#measureSelect){
     min-width:0;min-height:44px;padding:4px 2px;color:#e3f0ec;background:#1c3b49;border-color:#6c9197;
@@ -1293,7 +1299,7 @@ body #app #stage #playfield{position:relative;inset:auto}
   #labBench{max-width:920px;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);align-items:start}
   #labBench > .energy-figure{grid-column:1;grid-row:1}
   #labBench > .energy-status-pair{grid-column:1;grid-row:2}
-  #labBench > .energy-measure{grid-column:2;grid-row:1 / span 2;min-width:0}
+  #labBench > .energy-measure{grid-column:2;grid-row:1 / span 2;min-width:0;padding-top:26px}
   #labBench > .energy-values,#labBench > #benchStatus,#labBench > #benchFeedback{grid-column:1 / -1}
 }
 </style>
@@ -1380,13 +1386,13 @@ body #app #stage #playfield{position:relative;inset:auto}
 
   <div id="autoCursor" hidden aria-hidden="true"></div><div class="toast" id="toast">提示</div>
 
-  <div class="modal-mask" id="doneMask">
+  <dialog class="modal-mask" id="doneMask" aria-labelledby="doneTitle" aria-describedby="doneDescription">
     <div class="modal">
-      <h3>实验完成</h3>
-      <p>你已完成全部实验步骤。</p>
-      <button id="okBtn" class="ok">OK</button>
+      <h3 id="doneTitle">实验完成</h3>
+      <p id="doneDescription">你已完成全部实验步骤。</p>
+      <button id="okBtn" class="ok" type="button">OK</button>
     </div>
-  </div>
+  </dialog>
 
   <div class="explanation"><h2>实验名：用光电门验证机械能守恒定律</h2>
 <p>调平后垫高气垫轨左端，装上挡片并称量滑块整体。拖测尺的游标对准两个端点所确定的长度，读出挡片宽 d、轨长 L、支承的竖直升高 H 和沿轨门距 s。两门之间的竖直落差是 sH/L。</p>
@@ -1647,7 +1653,8 @@ function analysis(){
   lab.done=!lab.free;
   renderRecords();sync();dataPanel(true);
   if(lab.done){
-    $('doneMask').style.display='flex';
+    $('doneMask').showModal();
+    $('okBtn').focus({preventScroll:true});
     globalThis.labSoundBus?.play?.('complete');
   }
   return true;
@@ -1694,7 +1701,7 @@ function reset(){
   lab.token++;lab.auto=false;lab.pause=false;lab.freeFresh=false;lab.state=specification.create();
   globalThis.labSoundBus?.hush?.();
   lab.records=[];lab.unread=new Set();lab.nextId=1;lab.result=null;lab.done=false;
-  $('doneMask').style.display='none';
+  $('doneMask').close();
   $('autoCursor').hidden=true;$('autoCursor').classList.remove('press');
   specification.reset?.();note();renderRecords();dataPanel(false);sync();
 }
@@ -1708,7 +1715,7 @@ function toggleFree(){
   if(!lab.free){
     lab.manual=snapshot();
     lab.free=true;lab.freeFresh=true;lab.done=false;
-    $('doneMask').style.display='none';
+    $('doneMask').close();
     note();renderRecords();sync();
     return;
   }
@@ -1811,7 +1818,39 @@ function launch(spec){
   action('recordBtn',spec.record);action('analysisBtn',analysis);
   $('freeBtn').onclick=toggleFree;$('autoDemoBtn').onclick=autoDemo;
   $('resetBtn').onclick=()=>{if(lab.auto){lab.pause=!lab.pause;if(lab.pause)globalThis.labSoundBus?.hush?.();sync();}else if(lab.free)resetExploration();else reset();};
-  $('okBtn').onclick=()=>{$('doneMask').style.display='none';};
+  const dialog=$('doneMask');
+  // 查看结果后，原触点可能落在删除键上。
+  function protectConfirmation(event){
+   if(event.type!=='click'||!event.isTrusted||!event.detail)return;
+   const {left,right,top,bottom}=event.currentTarget.getBoundingClientRect();
+   const guard=new AbortController();
+   const block=e=>{
+    const touch=e.type==='touchstart';
+    if(!e.isTrusted||(touch?e.touches.length!==1:e.button!==0)||(e.type==='click'&&!e.detail))return;
+    // 按触点判定，浏览器合成的 click 可能被吸附到原按钮以外。
+    const {clientX:x,clientY:y}=touch?e.touches[0]:e;
+    if(x<left||x>=right||y<top||y>=bottom||Math.hypot(x-event.clientX,y-event.clientY)>16)return;
+    e.preventDefault();
+    e.stopPropagation();
+   };
+   for(const type of ['pointerdown','touchstart','click'])document.addEventListener(type,block,{capture:true,passive:false,signal:guard.signal});
+   setTimeout(()=>guard.abort(),500);
+  }
+  $('okBtn').addEventListener('click',protectConfirmation);
+  $('okBtn').onclick=()=>dialog.close();
+  dialog.addEventListener('keydown',event=>{
+    if(event.key==='Tab'){
+      event.preventDefault();
+      $('okBtn').focus({preventScroll:true});
+    }
+  });
+  dialog.addEventListener('close',()=>{
+    if(!lab.done||dialog.open)return;
+    // 比较完成时操作按钮已隐藏，返回可见的数据面板入口。
+    const entry=[$('dataTab'),$('dataToggleBtn')].find(el=>el.getClientRects().length&&getComputedStyle(el).visibility==='visible');
+    entry?.focus({preventScroll:true});
+    entry?.scrollIntoView({block:'nearest',inline:'nearest',behavior:'instant'});
+  });
   for(const id of ['dataTab','dataToggleBtn'])$(id).onclick=()=>dataPanel($('dataDock').classList.contains('collapsed'));
   $('dataSheetCloseBtn').onclick=()=>dataPanel(false);
   document.addEventListener('visibilitychange',()=>{if(document.hidden&&lab.auto){lab.pause=true;sync();}});
@@ -2202,7 +2241,9 @@ function renderControls(step){
 function render(){
   const s=lab.state,row=M.result(s);
   locate('cartRelease',knobPoint(s),rig);
-  visible('cartRelease',!s.shot);
+  visible('cartRelease',!s.shot&&(lab.free||(M.canRelease(s)&&!comparable()&&!forceChange())));
+  const instrumentReady=s.measure==='H'?s.levelled:!['m','d'].includes(s.measure)||s.flag;
+  visible('takeMeasure',lab.free||(!s.shot&&!comparable()&&instrumentReady));
   for(const [i,id] of ['timer1','timer2'].entries()){
     const p=devicePorts(s,i),g=s.shot?.gates[i];
     locate(id,p.glass,rig);
