@@ -484,6 +484,10 @@
     #hintPop.open{display:block}
   </style>
 <style id="oil-film-style">
+#doneMask #okBtn{min-width:100px;min-height:50px;font-size:15px}
+#doneMask{width:100%;height:100%;max-width:none;max-height:none;margin:0;padding:0;border:0;background:transparent}
+#doneMask[open]{display:flex}
+#doneMask::backdrop{background:rgba(0,0,0,.5)}
 
 body #app #stage{height:auto;min-height:420px;max-height:none}
 body #app #stage #labArea{position:relative;inset:auto;margin:66px 10px 14px;background:transparent;border:0}
@@ -499,6 +503,8 @@ body #app #stage #playfield{position:relative;inset:auto}
 #oilLab .oil-card{border:1px solid var(--oil-outline);border-radius:10px;background:var(--oil-panel);margin-top:7px;padding:9px}
 #oilLab .oil-actions,#oilLab .oil-readouts{display:flex;flex-wrap:wrap;gap:6px 12px;align-items:center}
 #oilLab .oil-actions{gap:6px}
+#taskCard .control-content,#taskCard #trayControls .oil-actions{display:flex;align-items:center;flex-wrap:wrap;gap:6px}
+#taskCard .lesson-actions:not(:has(> :not([hidden]))){display:none}
 #oilLab :is(button,select,input[type=number]){max-width:100%;min-height:44px;border:1px solid #688ca2;background:#284357;color:#f2f9fc;border-radius:8px;padding:4px 9px;font-weight:680;font-size:13px}
 #oilLab :is(select,input[type=number]){font-size:16px}
 #oilLab :is(button,select,input,canvas):focus-visible{outline:2px solid #9adfc8;outline-offset:2px}
@@ -521,7 +527,6 @@ body #app #stage #dataDock #resultNote{background:#173c42;color:#e6ffed;padding:
 :root[data-theme=light] #oilLab button.oil-main{background:#c9e7dd;border-color:#76a997;color:#134b40}
 :root[data-theme=light] #oilLab :is(button,select,input[type=number]){background:#e1f0f6;color:#133c54;border-color:#91b3c4}
 :root[data-theme=light] #oilLab output{color:#145444}
-:root[data-theme=light] #oilLab #oilFeedback{color:#664015}
 @media(max-width:550px){
   #oilLab{padding:2px 3px 7px}
   #oilLab #oilBench{min-height:173px}
@@ -1283,13 +1288,13 @@ body #app #stage #dataDock #resultNote{background:#173c42;color:#e6ffed;padding:
 
   <div id="autoCursor" hidden aria-hidden="true"></div><div class="toast" id="toast">提示</div>
 
-  <div class="modal-mask" id="doneMask">
+  <dialog class="modal-mask" id="doneMask" aria-labelledby="doneTitle" aria-describedby="doneDescription">
     <div class="modal">
-      <h3>实验完成</h3>
-      <p>你已完成全部实验步骤。</p>
-      <button id="okBtn" class="ok">OK</button>
+      <h3 id="doneTitle">实验完成</h3>
+      <p id="doneDescription">你已完成全部实验步骤。</p>
+      <button id="okBtn" class="ok" type="button">查看结果</button>
     </div>
-  </div>
+  </dialog>
 
   <div class="explanation"><h2>实验名：用油膜法估测油酸分子的大小</h2><ul><li>用同一支带刻度的注射器向烧杯连续滴加油酸酒精稀释液，记录起末读数之差和滴数。把一滴同样的液体滴到撒有爽身粉的浅水盘中，等油膜不再扩大。</li><li>在方格玻璃板上描出稳定的油膜边缘。每个完整格和超过半格的边缘格都计 1。用覆盖格数乘每格面积估算油膜面积。</li><li>一滴纯油酸体积等于总溶液体积除以滴数，再乘油酸体积分数。按油酸分子紧密排成单层来近似，单层厚度 d≈V纯/S 可用来估测分子大小。</li></ul></div>
   </div>
@@ -1612,7 +1617,9 @@ function status(){
   if(A.calibration)return '滴定已确认';
   return A.drops===M.calibrationDrops?'等待确认滴数':'待操作';
 }
+function outOfDrops(){return A.drops+A.sampleDrops>=Math.floor(M.startMl*M.calibrationDrops);}
 function trayHint(){
+  if(!A.tray.film&&outOfDrops())return '针筒中的溶液已用完，请重置并重新取样。';
   if(A.tray.invalid)return A.tray.invalid+' 请清盘重做。';
   if(A.tray.powdering)return '等待粉末均匀覆盖浅盘。';
   if(A.tray.film&&A.tray.spread<1)return '油膜正在扩大。轮廓稳定后再盖方格板。';
@@ -1623,14 +1630,15 @@ function trayHint(){
 }
 function oilActions(){
   // Keep both canvases stationary until the active stroke or syringe drag ends.
-  if(benchDrag||boardDrag)return;
+  if(benchDrag||boardDrag!==null)return;
   const t=A.tray, tip=qualifiedTarget(), ready=A.drops===M.calibrationDrops;
   const tray=A.calibration&&!A.saved&&!t.covered&&!S.done;
   visible('calibrateFlow',S.free||(!A.calibration&&!ready&&(tip==='cup'||A.calibrating)));
   visible('lockCalibration',S.free||(!A.calibration&&ready&&!A.calibrating));
   visible('trayControls',S.free||tray);
-  visible('powderBtn',S.free||(tray&&!t.powder&&!t.powdering&&!t.film));
-  visible('waterDrop',S.free||(tray&&t.powder===1&&!t.film&&tip==='tray'));
+  const emptyTray=tray&&!t.film&&!outOfDrops();
+  visible('powderBtn',S.free||(emptyTray&&!t.powder&&!t.powdering));
+  visible('waterDrop',S.free||(emptyTray&&t.powder===1&&tip==='tray'));
   visible('coverGrid',S.free||(tray&&t.film&&!t.invalid&&t.spread===1&&tip!=='tray'));
   visible('cleanTray',S.free||t.invalid);
   visible('clearOutline',S.free||(!A.saved&&A.strokes.length>0));
@@ -1646,7 +1654,9 @@ function sync(){
   $('taskCard').dataset.mode=S.free?'free':'challenge';
   setText('taskStep',S.free?'自由实验':'关卡 '+(level+1)+' / 4');
   setText('taskText',S.free?'改变稀释度，重新校准并比较油膜。':steps[level][0]);
-  setText('taskHint',S.free?'换浓度后需重新定标。每个合格样本都只滴一滴。':steps[level][1]);
+  setText('taskHint',S.free?'换浓度后需重新定标。每个合格样本都只滴一滴。':
+    S.done?'已完成估算，可在数据面板查看结果。':A.saved?'用已保存的数据估算分子大小。':
+    A.tray.invalid||outOfDrops()&&!A.tray.film?trayHint():steps[level][1]);
   if($('oilFeedback').hidden)setText('hintPop',$('taskHint').textContent);
   setText('modeTag',S.auto?(S.paused?'演示模式 · 已暂停':'演示模式 · 自动运行'):
     S.free?'自由模式 · 自主探索':S.done?'闯关模式 · 已通关':'闯关模式 · 关卡 '+(level+1)+'/4');
@@ -1665,7 +1675,9 @@ function sync(){
   visible('fractionChoice',S.free);
   oilActions();
   visible('boardTools',A.tray.covered&&!A.tray.invalid);
-  visible('countTools',A.outlined);
+  visible('countTools',A.outlined&&(!A.saved||S.free));
+  setText('boardLegend',A.saved?'已保存 '+A.estimate+' 格，每格面积 1 cm²。':
+    A.outlined?'每格边长 1 cm。估算油膜覆盖的格数。':'每格边长 1 cm。按住画笔沿油膜轮廓描一圈。');
   $('autoDemoBtn').disabled=S.free;
   $('freeBtn').disabled=S.auto;
   $('oilLab').inert=S.auto;
@@ -1714,8 +1726,9 @@ function moveTip(x,y){
   A.tip={x:clamp(x,28,G.w-28),y:clamp(y,G.tipMinY,G.h-22)};
   if(A.calibrating&&qualifiedTarget()!=='cup'){
     A.calibrating=false;
+    if(benchDrag)benchDrag.leftCup=true;
     alertOil('针尖已离开烧杯，滴定暂停。移回烧杯口再继续。',true);
-  }else alertOil();
+  }else if(!benchDrag)alertOil();
   sync();
   return true;
 }
@@ -1748,7 +1761,7 @@ function waterDrop(){
   if(A.tray.powder<1)return alertOil('先把薄薄一层爽身粉铺匀。',true);
   if(A.tray.covered)return alertOil('方格板已盖上。清盘后可重新滴样。',true);
   if(A.tray.invalid)return alertOil('当次样本已失效，请清盘再测。',true);
-  if(A.drops+A.sampleDrops>=Math.floor(M.startMl*M.calibrationDrops))return alertOil('针筒中的溶液已用完，请重置并重新取样。',true);
+  if(outOfDrops())return alertOil('针筒中的溶液已用完，请重置并重新取样。',true);
   A.sampleDrops++;
   if(A.tray.film)return invalidateSample('盘中已滴入多滴，单滴体积不再适用。');
   const read=M.quantities(A.calibration,1),tray=G.tray,d=M.traySize/tray.s;
@@ -1862,7 +1875,10 @@ function finish(){
     +r.pureMl.toExponential(2)+' mL 纯油酸。用 '+r.areaCm2+' cm² 估得单层膜厚度约 '
     +(r.diameterM*1e10).toFixed(1)+' × 10⁻¹⁰ m，可近似看作分子大小。';
   S.done=!S.free;renderRecords();sync();dataPanel(true);
-  if(S.done){$('doneMask').style.display='flex';globalThis.labSoundBus?.play?.('complete');}
+  if(S.done){
+    showCompletion(r);
+    globalThis.labSoundBus?.play?.('complete');
+  }
   return true;
 }
 function clone(){return structuredClone({apparatus:A,records:S.records,unread:S.unread,done:S.done,result:S.result});}
@@ -1872,12 +1888,12 @@ function stopAnimations(){
   clearTimeout(checkTimer);$('checkmark').classList.remove('active');
   S.auto=false;S.paused=false;A.calibrating=false;
   $('autoCursor').hidden=true;$('autoCursor').classList.remove('press');
-  $('doneMask').style.display='none';
+  $('doneMask').close();
 }
 function restore(before){
   A=before.apparatus;A.calibrating=false;
   Object.assign(S,{records:before.records,done:before.done,result:before.result,unread:before.unread});
-  alertOil();renderRecords();dataPanel(false);sync();requestTick();
+  alertOil();renderRecords();dataPanel(Boolean(before.panelOpen));sync();requestTick();
 }
 function reset(){
   const fraction=S.free?A.fraction:.001;
@@ -1922,14 +1938,23 @@ board.addEventListener('pointerdown',event=>{
   if(!isPrimary(event)||S.auto)return;
   const p=boardPoint(event);
   if(A.outlined){markSquare(p);return;}
-  if(!startStroke(p))return;
-  boardDrag=event.pointerId;board.setPointerCapture(event.pointerId);
+  // 首笔同步前先冻结操作区，避免“重描”按钮改变滚动位置。
+  boardDrag=event.pointerId;
+  if(!startStroke(p)){boardDrag=null;return;}
+  board.setPointerCapture(event.pointerId);
 });
 board.addEventListener('pointermove',event=>{
   if(boardDrag===event.pointerId&&!S.auto)continueStroke(boardPoint(event));
 });
 for(const name of ['pointerup','pointercancel','lostpointercapture']){
-  bench.addEventListener(name,event=>{if(event.pointerId===benchDrag?.id){benchDrag=null;sync();}});
+  bench.addEventListener(name,event=>{
+    if(event.pointerId!==benchDrag?.id)return;
+    // 页底提前收起反馈会改变画布位置，使针尖在拖动中偏离触点。
+    const keepWarning=benchDrag.leftCup&&qualifiedTarget()!=='cup';
+    benchDrag=null;
+    if(!keepWarning)alertOil();
+    sync();
+  });
   board.addEventListener(name,event=>{if(event.pointerId===boardDrag){boardDrag=null;sync();}});
 }
 function arrows(event){
@@ -2012,10 +2037,15 @@ function stopDemo(){
   const before=S.demoBefore;S.demoBefore=null;
   stopAnimations();restore(before);
 }
+function hasProgress(before){
+  const a=before.apparatus,home=fresh().tip;
+  return Boolean(before.records.length||a.drops||a.calibrating||a.dropCredit||a.tip.x!==home.x||a.tip.y!==home.y);
+}
 async function autoDemo(){
   if(S.auto){stopDemo();return;}
   if(S.free)return;
   const prior=clone();
+  prior.panelOpen=!$('dataDock').classList.contains('collapsed');
   reset();S.demoBefore=prior;
   S.auto=true;sync();
   const token=S.token;
@@ -2073,7 +2103,9 @@ async function autoDemo(){
     }
   }finally{
     if(token===S.token){
-      S.auto=false;S.paused=false;S.demoBefore=null;
+      S.auto=false;S.paused=false;
+      // 空白启动保留演示结果，带进度启动等确认框关闭后再恢复实测。
+      if(!S.done||!hasProgress(S.demoBefore))S.demoBefore=null;
       $('autoCursor').hidden=true;$('autoCursor').classList.remove('press');sync();
     }
   }
@@ -2091,7 +2123,57 @@ for(const [id,fn] of Object.entries(handlers))$(id).onclick=()=>{if(!S.auto&&!$(
 $('freeBtn').onclick=toggleFree;
 $('autoDemoBtn').onclick=autoDemo;
 $('resetBtn').onclick=()=>{if(S.auto)togglePause();else reset();};
-$('okBtn').onclick=()=>$('doneMask').style.display='none';
+function showCompletion(row){
+  const resume=S.auto&&hasProgress(S.demoBefore);
+  setText('doneTitle',S.auto?'演示完成':'实验完成');
+  setText('doneDescription',resume
+    ?'演示油膜覆盖 '+row.squares+' 格，估得分子直径约 '+(row.diameterM*1e10).toFixed(1)+' × 10⁻¹⁰ m。'
+    :'你已完成全部实验步骤。');
+  setText('okBtn',resume?'返回我的实验':'查看结果');
+  $('doneMask').showModal();
+  $('okBtn').focus({preventScroll:true});
+}
+{
+  const dialog=$('doneMask');
+  // 查看结果后，原触点可能落在删除键上。
+  function protectConfirmation(event){
+   if(event.type!=='click'||!event.isTrusted||!event.detail)return;
+   const {left,right,top,bottom}=event.currentTarget.getBoundingClientRect();
+   const guard=new AbortController();
+   const block=e=>{
+    const touch=e.type==='touchstart';
+    if(!e.isTrusted||(touch?e.touches.length!==1:e.button!==0)||(e.type==='click'&&!e.detail))return;
+    // 按触点判定，浏览器合成的 click 可能被吸附到原按钮以外。
+    const {clientX:x,clientY:y}=touch?e.touches[0]:e;
+    if(x<left||x>=right||y<top||y>=bottom||Math.hypot(x-event.clientX,y-event.clientY)>16)return;
+    e.preventDefault();
+    e.stopPropagation();
+   };
+   for(const type of ['pointerdown','touchstart','click'])document.addEventListener(type,block,{capture:true,passive:false,signal:guard.signal});
+   setTimeout(()=>guard.abort(),500);
+  }
+  $('okBtn').addEventListener('click',protectConfirmation);
+  $('okBtn').onclick=()=>dialog.close();
+  dialog.addEventListener('keydown',event=>{
+    if(event.key==='Tab'){
+      event.preventDefault();
+      $('okBtn').focus({preventScroll:true});
+    }
+  });
+  dialog.addEventListener('close',()=>{
+    if(!S.done||dialog.open)return;
+    const before=S.demoBefore;
+    S.demoBefore=null;
+    if(before)restore(before);
+    const data=[$('dataTab'),$('dataToggleBtn')];
+    const controls=before&&!before.panelOpen&&!S.done
+      ?['analysisBtn','recordBtn','confirmOutline','lockCalibration','calibrateFlow','powderBtn','waterDrop','coverGrid','cleanTray','gridInput','oilBoard','oilBench'].map($)
+      :data;
+    const entry=controls.find(el=>!el.disabled&&el.getClientRects().length&&getComputedStyle(el).visibility==='visible');
+    entry?.focus({preventScroll:true});
+    entry?.scrollIntoView({block:'nearest',inline:'nearest',behavior:'instant'});
+  });
+}
 $('gridInput').oninput=e=>{if(!S.auto)setEstimate(e.target.value);};
 $('fraction').onchange=e=>{if(!S.auto)changeFraction(Number(e.target.value));};
 for(const id of ['dataToggleBtn','dataTab'])$(id).onclick=()=>dataPanel($('dataDock').classList.contains('collapsed'));
