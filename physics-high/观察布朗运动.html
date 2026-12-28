@@ -1222,6 +1222,12 @@ body #app #stage #playfield{position:relative;inset:auto}
     <div class="lab-area" id="labArea"><div class="playfield" id="playfield">
       <div id="labBench">
 <style id="brownian-style">
+#doneMask #okBtn{min-width:100px;min-height:50px;font-size:15px}
+#app .toolbar button{min-height:44px}
+#labBench .field-controls:has(#cold[hidden]){grid-template-columns:1fr}
+#doneMask{width:100%;height:100%;max-width:none;max-height:none;margin:0;padding:0;border:0;background:transparent}
+#doneMask[open]{display:flex}
+#doneMask::backdrop{background:rgba(0,0,0,.5)}
 #stage #labBench{display:grid;grid-template-columns:minmax(0,1.62fr) minmax(0,1fr);align-items:center;max-width:945px;width:100%;margin:auto;gap:12px;--ra-ink:#e4eff6;--ra-dim:#b5ccd8;--ra-mint:#8aefd8;--ra-gold:#ffd093;--ra-panel:#102530;--ra-deep:#091c26;--ra-line:#476576}
 :root[data-theme="light"] #app #stage #labBench{--ra-ink:#12304a;--ra-dim:#36556c;--ra-mint:#006d61;--ra-gold:#93480b;--ra-panel:#edf5fa;--ra-deep:#fff;--ra-line:#9ab6c9}
 
@@ -1373,13 +1379,13 @@ body #app #stage #playfield{position:relative;inset:auto}
 
   <div id="autoCursor" hidden aria-hidden="true"></div><div class="toast" id="toast">提示</div>
 
-  <div class="modal-mask" id="doneMask">
+  <dialog class="modal-mask" id="doneMask" aria-labelledby="doneTitle" aria-describedby="doneDescription">
     <div class="modal">
-      <h3>实验完成</h3>
-      <p>你已完成全部实验步骤。</p>
-      <button id="okBtn" class="ok">OK</button>
+      <h3 id="doneTitle">实验完成</h3>
+      <p id="doneDescription">你已完成全部实验步骤。</p>
+      <button id="okBtn" class="ok" type="button">查看结果</button>
     </div>
-  </div>
+  </dialog>
 
   <div class="explanation"><h2>实验名：观察布朗运动</h2>
 <p>载玻片上已滴好稀释墨汁，并盖上盖玻片。调焦后选中一颗悬浮的小炭粒。留意它的方向怎样变化，也看看周围炭粒是否一起向同一方向移动。</p>
@@ -1589,7 +1595,7 @@ function renderRecords(){
       const removed=specification.remove(record);
       lab.records=lab.records.filter(r=>!removed.includes(r));
       for(const r of removed)lab.unread.delete(r.id);
-      invalidateResult();
+      if(!lab.result||removed.some(r=>lab.result.ids.includes(r.id)))invalidateResult();
       note(removed.length>1?'已同时移除后续的对照记录。':'');renderRecords();sync();
     };
         removeCell.append(remove);
@@ -1623,7 +1629,8 @@ function analysis(){
     if(lab.result&&!dock.classList.contains('collapsed'))$('dataTab').scrollIntoView({block:'end',behavior:'instant'});
   });
   if(lab.done&&!lab.auto){
-    $('doneMask').style.display='flex';
+    $('doneMask').showModal();
+    $('okBtn').focus({preventScroll:true});
     globalThis.labSoundBus?.play?.('finish');
   }
   return true;
@@ -1677,7 +1684,7 @@ function restore(saved){
 function reset(){
   lab.token++;lab.auto=false;lab.pause=false;lab.freeFresh=false;lab.state=specification.create();
   lab.records=[];lab.unread=new Set();lab.nextId=1;lab.result=null;lab.done=false;
-  $('doneMask').style.display='none';
+  $('doneMask').close();
   $('autoCursor').hidden=true;$('autoCursor').classList.remove('press');
   specification.reset?.();note();renderRecords();dataPanel(false);sync();
 }
@@ -1802,7 +1809,43 @@ function launch(spec){
   action('recordBtn',spec.record);action('analysisBtn',analysis);
   $('freeBtn').onclick=toggleFree;$('autoDemoBtn').onclick=autoDemo;
   $('resetBtn').onclick=()=>{if(reviewing())return;if(lab.auto){lastFrame=null;lab.pause=!lab.pause;if(lab.pause)globalThis.labSoundBus?.hush?.();sync();}else if(lab.free)resetFree();else reset();};
-  $('okBtn').onclick=()=>{$('doneMask').style.display='none';};
+  const dialog=$('doneMask');
+  // 查看结果后，原触点可能落在删除键上。
+  function protectConfirmation(event){
+   if(event.type!=='click'||!event.isTrusted||!event.detail)return;
+   const {left,right,top,bottom}=event.currentTarget.getBoundingClientRect();
+   const guard=new AbortController();
+   const block=e=>{
+    const touch=e.type==='touchstart';
+    if(!e.isTrusted||(touch?e.touches.length!==1:e.button!==0)||(e.type==='click'&&!e.detail))return;
+    // 按触点判定，浏览器合成的 click 可能被吸附到原按钮以外。
+    const {clientX:x,clientY:y}=touch?e.touches[0]:e;
+    if(x<left||x>=right||y<top||y>=bottom||Math.hypot(x-event.clientX,y-event.clientY)>16)return;
+    e.preventDefault();
+    e.stopPropagation();
+   };
+   for(const type of ['pointerdown','touchstart','click'])document.addEventListener(type,block,{capture:true,passive:false,signal:guard.signal});
+   setTimeout(()=>guard.abort(),500);
+  }
+  $('okBtn').addEventListener('click',protectConfirmation);
+  // 同一位置会从标记切到观察或分析，快速复按不能代替下一步。
+  $('recordBtn').addEventListener('click',event=>{
+    if(!lab.free&&!locked())protectConfirmation(event);
+  },true);
+  $('okBtn').onclick=()=>dialog.close();
+  dialog.addEventListener('keydown',event=>{
+    if(event.key==='Tab'){
+      event.preventDefault();
+      $('okBtn').focus({preventScroll:true});
+    }
+  });
+  dialog.addEventListener('close',()=>{
+    if(!lab.done||dialog.open)return;
+    // 比较完成时操作按钮已隐藏，返回可见的数据面板入口。
+    const entry=[$('dataTab'),$('dataToggleBtn')].find(el=>el.getClientRects().length&&getComputedStyle(el).visibility==='visible');
+    entry?.focus({preventScroll:true});
+    entry?.scrollIntoView({block:'nearest',inline:'nearest',behavior:'instant'});
+  });
   for(const id of ['dataTab','dataToggleBtn'])$(id).onclick=()=>dataPanel($('dataDock').classList.contains('collapsed'),true);
   $('dataSheetCloseBtn').onclick=()=>dataPanel(false);
   document.addEventListener('visibilitychange',()=>{lastFrame=null;if(document.hidden)interrupt();if(document.hidden&&lab.auto){lab.pause=true;sync();}});
@@ -1894,7 +1937,8 @@ function save(){
 function remove(row){
   interrupt();
   const s=lab.state;
-  if(!lab.free||s.series===row.series){
+  // 两组都有缺口时保留冷水组进度，换温后再续补暖水组。
+  if(lab.free?s.series===row.series:row.temp===20||ready()){
     clearFrame();lab.state=M.rewind(s,row);
   }
   return lab.records.filter(r=>r.series===row.series&&r.time>=row.time);
@@ -1910,12 +1954,13 @@ function resume(){
   function tick(now){
     if(s!==lab.state)return;
     frameId=null;
+    const stamp=lastFrame===null?now:Math.max(now,lastFrame);
     if(!lab.pause&&!document.hidden){
-      M.tick(s,lastFrame===null?0:clamp(now-lastFrame,0,80));
+      M.tick(s,lastFrame===null?0:clamp(stamp-lastFrame,0,80));
       if(!s.moving){lastFrame=null;note();sync();return;}
       draw();
     }
-    lastFrame=lab.pause||document.hidden?null:now;
+    lastFrame=lab.pause||document.hidden?null:stamp;
     frameId=requestAnimationFrame(tick);
   }
   frameId=requestAnimationFrame(tick);
@@ -2130,11 +2175,16 @@ function render(){
   $('brownFocus').value=s.focus;
   $('focusValue').textContent=String(s.focus);
   $('focusDial').disabled=$('brownFocus').disabled=!canFocus;
+  const changing=switchNeeded();
+  $('cold').parentElement.hidden=!lab.free&&!changing;
+  visible('cold',lab.free);
+  visible('warm',lab.free||changing);
+  $('warm').textContent=lab.free?'45 ℃':'切换到 45 ℃';
   for(const [i,id] of ['cold','warm'].entries()){
     const t=[20,45][i],el=$(id);
-    el.disabled=s.moving||!!drag||(!lab.free&&!(t===45&&switchNeeded()));
+    el.disabled=s.moving||!!drag||(!lab.free&&!(t===45&&changing));
     el.setAttribute('aria-pressed',String(t===s.temp));
-    el.dataset.next=String(t===45&&switchNeeded());
+    el.dataset.next=String(t===45&&changing);
   }
   const pick=$('pickA');
   visible('pickA',!lab.free&&ready&&!s.selected);
@@ -2255,7 +2305,7 @@ launch({
   row:r=>[r.series,r.temp+' ℃',r.particle+' · '+fmt(r.radius)+' μm',r.time+' s',fmt(r.x),fmt(r.y)],
   record:save,remove,analyze,reset(){detach();clearFrame();delete $('livePlot').dataset.points;},
   showRecord:()=>lab.free||step()<4,
-  showAnalysis:()=>lab.free||step()===4,
+  showAnalysis:()=>lab.free||!lab.done&&step()===4,
   analysisHint:'先完成两组各四个标记。比较温度要选同半径，比较粒径要选同温度。',
   freeTitle:'追踪不同的炭粒',freeHint:'每隔 30 s 标记同一颗粒。可切换温度或换视野重测。按当前比较方式取最近的完整对照组。',
   async demo(d){
