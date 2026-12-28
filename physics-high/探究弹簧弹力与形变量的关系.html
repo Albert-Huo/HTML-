@@ -969,6 +969,10 @@
     }
   </style>
 <style id="hooke-apparatus-style">
+#doneMask #okBtn{min-width:100px;min-height:50px;font-size:15px}
+#taskCard[data-mode="guided"] #readingForm:has(input:placeholder-shown) #recordButton,
+#taskCard[data-mode="guided"] #calculationForm:has(input:placeholder-shown) #calculationButton{display:none}
+#dataContent [data-action="clear"]{min-height:44px;width:100%;margin:8px 0;font-size:14px}
 [hidden]{display:none!important}
 #demoCursor{transition:none}
 #stage,#stage.measuring{height:auto;min-height:500px;max-height:none}
@@ -1636,6 +1640,9 @@ function drawSpring(p,len){
   $('#dataToggleBtn').textContent=open?'收起':'展开';
   $('#mobileTabs').classList.toggle('attached',mobile&&open);
  }
+ function clearGroupButton(s){
+  return s.group.records.length?'<button type="button" data-action="clear" class="wide">清空本组记录</button>':'';
+ }
  function renderControl(s){
   const key=[s.mode,s.k,s.step,s.group.version,!!s.group.fit,s.completed,JSON.stringify(s.groups.map(g=>[g.id,g.version,g.fit]))].join('|');if(ui.controlKey===key)return;ui.controlKey=key;
   const fits=s.groups.filter(g=>g.fit&&g.fit.version===g.version);
@@ -1643,7 +1650,7 @@ function drawSpring(p,len){
   $('#apparatusControls').hidden=s.mode!=='free';
   const canAnalyze=s.mode==='free'||s.step>=3&&!s.group.fit;
   $('#taskActionButtons').innerHTML=(canAnalyze?'<button class="primary wide" id="analyzeButton" data-action="analyze">描点并拟合本组</button>':'')+
-   (s.group.records.length?'<button data-action="clear" class="wide">清空本组记录</button>':'');
+   (s.mode==='free'?clearGroupButton(s):'');
   $('#fitResults').innerHTML=(s.group.fit?'<p class="result-text">本组记录拟合：k ≈ '+s.group.fit.slope.toFixed(2)+' N/m<br>截距 b = '+s.group.fit.intercept.toFixed(4)+' N<br>由已记录的 l−l₀ 计算，保留估读偏差。</p>':'')+
    (s.mode==='free'&&fits.length?'<section class="fit-comparison"><b>各组实测斜率</b><ul>'+fits.map(g=>'<li>'+springName(g.k)+'：'+g.fit.slope.toFixed(2)+' N/m（'+g.fit.count+'点）</li>').join('')+'</ul><p>'+(fits.length>1?'比较：斜率越大，相同弹力下伸长越小。':'再测一根弹簧，就能比较不同弹簧的斜率。')+'</p></section>':'');
  }
@@ -1654,7 +1661,8 @@ function drawSpring(p,len){
  }
  function renderData(s){
   const key=JSON.stringify([s.mode,s.groups,freeHistory]);if(key===ui.dataKey)return;ui.dataKey=key;
-  $('#dataContent').innerHTML=(s.groups.map(g=>groupHtml(g,'',s.mode==='guided'&&!g.calculation)).join('')||'<div class="empty">暂无记录。先读取弹簧原长。</div>')+freeHistory.map(g=>groupHtml(g,'自由探索历史 · ')).join('');renderBadge();
+  $('#dataContent').innerHTML=(s.groups.map(g=>groupHtml(g,'',s.mode==='guided'&&!g.calculation)).join('')||'<div class="empty">暂无记录。先读取弹簧原长。</div>')+
+   (s.mode==='guided'?clearGroupButton(s):'')+freeHistory.map(g=>groupHtml(g,'自由探索历史 · ')).join('');renderBadge();
  }
  function graphAxis(maximum){
   const rough=maximum/4,power=10**Math.floor(Math.log10(rough));
@@ -1782,7 +1790,14 @@ function drawSpring(p,len){
  $('#fineUp').onclick=()=>{if(allowed())act('moveCursor',clamp(lab.getState().cursorMm-.1,0,300));};$('#fineDown').onclick=()=>{if(allowed())act('moveCursor',clamp(lab.getState().cursorMm+.1,0,300));};
  $('#readingForm').addEventListener('submit',e=>{e.preventDefault();if(!allowed())return;const raw=$('#readingInput').value;if(!raw.trim()){notify('请先按尺面填写读数',true);return;}act('record',Number(raw));});
  $('#calculationForm').addEventListener('submit',e=>{e.preventDefault();if(!allowed())return;const x=$('#extensionInput').value,f=$('#forceInput').value;if(!x.trim()||!f.trim()){notify('请填写伸长量和弹力两个结果',true);return;}const result=act('checkCalculation',Number(x),Number(f));if(result.ok)notify('计算正确，继续逐一测量2、3、4码，后续自动计算。');});
- $('#controlContent').addEventListener('click',e=>{if(!allowed())return;const action=e.target.closest('[data-action]')?.dataset.action;if(action==='analyze'){const r=act('analyze');if(r.ok){ui.quiz=0;ui.quizKey='';openDataPanel(true);render();}}if(action==='clear'){act('clearGroup');ui.quiz=0;ui.quizKey='';render();}});
+ function handleGroupAction(e){
+  if(!allowed())return;
+  const action=e.target.closest('[data-action]')?.dataset.action;
+  if(action==='analyze'){const r=act('analyze');if(r.ok){ui.quiz=0;ui.quizKey='';openDataPanel(true);render();}}
+  if(action==='clear'){act('clearGroup');ui.quiz=0;ui.quizKey='';render();}
+ }
+ $('#controlContent').addEventListener('click',handleGroupAction);
+ $('#dataContent').addEventListener('click',handleGroupAction);
  $('#apparatusControls').addEventListener('change',e=>{if(!allowed())return;if(e.target.id==='springSelect'){act('setSpring',Number(e.target.value));ui.controlKey='';$('#readingInput').value='';render();}});
  $('#dataContent').addEventListener('click',e=>{const button=e.target.closest('[data-delete]');if(!button||!allowed())return;if(button.dataset.group!==lab.getState().groupId){notify('请先卸载并切回这根弹簧，再编辑该组记录');return;}act('deleteRecord',button.dataset.delete);ui.quiz=0;ui.quizKey='';render();});
  $('#quizRow').addEventListener('click',e=>{
@@ -1847,8 +1862,11 @@ function drawSpring(p,len){
  function clientPoint(svg,p){const q=svg.createSVGPoint();q.x=p.x;q.y=p.y;return q.matrixTransform(svg.getScreenCTM());}
  function showCursor(p){const r=stage.getBoundingClientRect();$('#demoCursor').hidden=false;$('#demoCursor').style.left=(p.x-r.left)+'px';$('#demoCursor').style.top=(p.y-r.top)+'px';}
  async function gesture(svg,selector,from,to,token){
-  await wait(timing.panel,token);revealDemo(clientPoint(svg,from).y,clientPoint(svg,to).y);const el=svg.querySelector(selector);if(!el)throw new Error('AUTO_TARGET_MISSING');
-  const a=clientPoint(svg,from),b=clientPoint(svg,to);showCursor(a);await wait(timing.aim,token);
+  await wait(timing.panel,token);revealDemo(clientPoint(svg,from).y,clientPoint(svg,to).y);
+  showCursor(clientPoint(svg,from));await wait(timing.aim,token);
+  // 瞄准期间窗口变化可能重绘器材，按下前重新获取目标和坐标。
+  const el=svg.querySelector(selector);if(!el)throw new Error('AUTO_TARGET_MISSING');
+  const a=clientPoint(svg,from),b=clientPoint(svg,to);showCursor(a);
   function emit(target,type,p){ui.acting=true;try{target.dispatchEvent(new PointerEvent(type,{bubbles:true,pointerId:9903,isPrimary:true,pointerType:'mouse',clientX:p.x,clientY:p.y,buttons:type==='pointerup'?0:1}));}finally{ui.acting=false;}}
   $('#demoCursor').classList.add('pulse');emit(el,'pointerdown',a);await wait(timing.press,token);
   for(let i=1;i<=20;i++){await wait(timing.drag/20,token);const p={x:a.x+(b.x-a.x)*i/20,y:a.y+(b.y-a.y)*i/20};showCursor(p);emit(svg,'pointermove',p);}emit(svg,'pointerup',b);$('#demoCursor').classList.remove('pulse');await wait(120,token);
