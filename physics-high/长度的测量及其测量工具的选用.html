@@ -484,6 +484,12 @@
     #hintPop.open{display:block}
   </style>
 <style id="experiment-style">
+#doneMask #okBtn{min-width:100px;min-height:50px;font-size:15px}
+#app .toolbar button,#app #labBench :is(input,button){min-height:44px}
+#app #taskCard .lesson-actions{gap:8px}
+#doneMask{width:100%;height:100%;max-width:none;max-height:none;margin:0;padding:0;border:0;background:transparent}
+#doneMask[open]{display:flex}
+#doneMask::backdrop{background:rgba(0,0,0,.5)}
 
 body #app #stage{height:auto;min-height:430px;max-height:none}
 body #app #stage #labArea{position:relative;inset:auto;margin:66px 10px 14px}
@@ -1281,13 +1287,13 @@ body #app #stage #playfield{position:relative;inset:auto}
 
   <div id="autoCursor" hidden aria-hidden="true"></div><div class="toast" id="toast">提示</div>
 
-  <div class="modal-mask" id="doneMask">
+  <dialog class="modal-mask" id="doneMask" aria-labelledby="doneTitle" aria-describedby="doneDescription">
     <div class="modal">
-      <h3>实验完成</h3>
-      <p>你已完成全部实验步骤。</p>
-      <button id="okBtn" class="ok">OK</button>
+      <h3 id="doneTitle">实验完成</h3>
+      <p id="doneDescription">你已完成全部实验步骤。</p>
+      <button id="okBtn" class="ok" type="button">查看结果</button>
     </div>
-  </div>
+  </dialog>
 
   <div class="explanation"><h2>实验名：长度的测量及其测量工具的选用</h2><ul><li>刻度尺用来测容易接触的较长两端，先对零再读末端。量具的量程、分度和能否接触被测表面都要合适。</li><li>这里用 50 分度游标卡尺，50 个游标格占主尺 49 mm。先读游标零线左侧的整毫米，再用与主尺重合的游标格数乘 0.02 mm，两者相加。</li><li>螺旋测微器每转推进 0.50 mm，鼓轮一周 50 格。固定尺可能带有半毫米读数，应与鼓轮读数相加，最后保留至 0.001 mm。使用棘轮控制接触力。</li></ul></div>
   </div>
@@ -1433,27 +1439,52 @@ function label(c,text,x,y,color=colors.ink,size=16,align='left'){
   c.fillStyle=color;c.font='650 '+size+'px system-ui';c.textAlign=align;c.fillText(text,x,y);
 }
 function dragSurface(id,width,height,hit,move,end=()=>{}){
-  const canvas=$(id);let pointer=null;
+  const canvas=$(id);
+  function finish(cancelled){
+    const active=dragging;
+    if(!active)return;
+    dragging=null;
+    if(canvas.hasPointerCapture(active.id))canvas.releasePointerCapture(active.id);
+    end();
+    if(cancelled&&active.state===lab.state){
+      Object.assign(active.state,active.before);
+      sync();
+    }
+  }
+  cancelMeasureDrag=()=>finish(true);
   const point=e=>{
     const r=canvas.getBoundingClientRect();
     return {x:(e.clientX-r.left)*width/r.width,y:(e.clientY-r.top)*height/r.height};
   };
   canvas.addEventListener('pointerdown',e=>{
-    if(lab.auto||pointer!==null||e.button!==0)return;
+    if(locked()||dragging||e.button!==0||!e.isPrimary)return;
     const p=point(e);
     if(!hit(p))return;
-    pointer=e.pointerId;canvas.setPointerCapture(pointer);move(p);
+    dragging={id:e.pointerId,x:e.clientX,y:e.clientY,state:lab.state,before:structuredClone(lab.state)};
+    canvas.setPointerCapture(e.pointerId);
   });
-  canvas.addEventListener('pointermove',e=>{if(pointer===e.pointerId)move(point(e));});
+  function update(e){
+    if(!dragging.moved&&Math.hypot(e.clientX-dragging.x,e.clientY-dragging.y)<2)return;
+    dragging.moved=true;
+    move(point(e));
+  }
+  canvas.addEventListener('pointermove',e=>{if(dragging?.id===e.pointerId)update(e);});
   for(const name of ['pointerup','pointercancel','lostpointercapture'])canvas.addEventListener(name,e=>{
-    if(pointer===e.pointerId){pointer=null;end(name);}
+    if(dragging?.id!==e.pointerId)return;
+    if(name==='pointerup'){
+      update(e);
+      if(!dragging.moved&&lab.state.tool==='ruler'&&point(e).y<149)move(point(e));
+    }
+    finish(name!=='pointerup');
   });
 }
 const lab={
   auto:false,pause:false,free:false,unread:0,token:0,result:null,done:false,
-  state:null,records:[],manual:null,demoSnapshot:null
+  state:null,records:[],manual:null,exploration:null,demoSnapshot:null
 };
-let specification;
+let specification,dragging=null,cancelMeasureDrag;
+const reviewing=()=>Boolean(lab.demoSnapshot&&!lab.auto);
+const locked=()=>lab.auto||reviewing();
 function note(message='',warning=false){
   $('benchFeedback').textContent=message;
   visible('benchFeedback',Boolean(message));
@@ -1462,7 +1493,7 @@ function note(message='',warning=false){
   return !warning;
 }
 function action(id,fn,event='click'){
-  $(id).addEventListener(event,e=>{if(!lab.auto&&!e.currentTarget.closest('[hidden]'))fn(e);});
+  $(id).addEventListener(event,e=>{if(!locked()&&!dragging&&!e.currentTarget.closest('[hidden]'))fn(e);});
 }
 function dataPanel(open){
   const panel=$('dataDock');
@@ -1510,7 +1541,10 @@ function analysis(){
   lab.done=!lab.free;
   renderRecords();sync();dataPanel(true);
   if(lab.done){
-    $('doneMask').style.display='flex';
+    $('doneTitle').textContent=lab.auto?'演示完成':'实验完成';
+    $('doneDescription').textContent=lab.auto?'查看四条示例记录后，可点“返回手测”继续原来的测量。':'你已完成全部实验步骤。';
+    $('doneMask').showModal();
+    $('okBtn').focus({preventScroll:true});
     globalThis.labSoundBus?.play?.('complete');
   }
   return true;
@@ -1525,48 +1559,57 @@ function sync(){
   $('taskHint').textContent=lab.free?specification.freeHint:steps[step][1];
   if($('benchFeedback').hidden)$('hintPop').textContent=$('taskHint').textContent;
   $('modeTag').textContent=lab.auto?(lab.pause?'演示模式 · 已暂停':'演示模式 · 自动运行'):
-    lab.free?'自由模式 · 自主探索':lab.done?'闯关模式 · 已通关':'闯关模式 · 关卡 '+(step+1)+'/'+n;
+    reviewing()?'演示模式 · 回看':lab.free?'自由模式 · 自主探索':lab.done?'闯关模式 · 已通关':'闯关模式 · 关卡 '+(step+1)+'/'+n;
   $('statusTag').textContent='状态：'+(lab.done?'已完成':specification.status());
-  $('autoDemoBtn').textContent=lab.auto?'退出演示':'演示模式';
+  $('autoDemoBtn').textContent=lab.auto?'退出演示':reviewing()?'返回手测':'演示模式';
   $('autoDemoBtn').disabled=lab.free;
-  $('freeBtn').disabled=lab.auto;
+  $('freeBtn').disabled=locked();$('resetBtn').disabled=reviewing();
   $('freeBtn').textContent=lab.free?'退出自由模式':'自由模式';
   $('resetBtn').textContent=lab.auto?(lab.pause?'继续演示':'暂停演示'):lab.free?'重置操作':'重置关卡';
   for(const [i,dot] of Array.from($('dots').children).entries()){
     dot.classList.toggle('done',i<step||lab.done);
     dot.classList.toggle('active',i===step&&!lab.done);
   }
-  $('labBench').inert=lab.auto;
-  $('recordBtn').disabled=lab.auto;$('analysisBtn').disabled=lab.auto;
+  $('labBench').inert=locked();
+  $('sampleControls').inert=locked();
+  for(const id of ['confirmZero','placeSample','nextSample','recordBtn','analysisBtn'])$(id).inert=locked();
+  $('recordBtn').disabled=locked();$('analysisBtn').disabled=locked();
   visible('recordBtn',specification.showRecord());
   visible('analysisBtn',specification.showAnalysis());
   specification.render();
 }
 function snapshot(){
-  return structuredClone({state:lab.state,records:lab.records,free:lab.free,unread:lab.unread,result:lab.result,done:lab.done});
+  return structuredClone({state:lab.state,records:lab.records,free:lab.free,unread:lab.unread,result:lab.result,done:lab.done,panelOpen:!$('dataDock').classList.contains('collapsed')});
 }
 function restore(saved){
-  Object.assign(lab,saved);note();renderRecords();dataPanel(false);sync();
+  const {panelOpen,...scene}=saved;
+  Object.assign(lab,scene);note();renderRecords();dataPanel(panelOpen);sync();
 }
 function reset(){
+  cancelMeasureDrag();
   lab.token++;lab.auto=false;lab.pause=false;lab.state=specification.create();
   lab.records=[];lab.unread=0;lab.result=null;lab.done=false;
-  $('doneMask').style.display='none';
+  $('doneMask').close();
   $('autoCursor').hidden=true;$('autoCursor').classList.remove('press');
   specification.reset?.();note();renderRecords();dataPanel(false);sync();
 }
 function restoreModeEntry(entry, free){
   lab.token++;
   lab.pause=false;
-  $('doneMask').style.display='none';
+  $('doneMask').close();
   specification.reset?.();
   const saved=structuredClone(entry);
   if(free)saved.done=false;
   restore({...saved,free});
 }
+function freeStart(){
+  return {state:LabModel.create(lab.state.sample),records:[],result:null,done:false,unread:0,panelOpen:false};
+}
 function toggleFree(){
-  if(lab.auto)return;
+  if(locked())return;
+  cancelMeasureDrag();
   if(lab.free){
+    lab.exploration=snapshot();
     const entry=lab.manual;
     lab.manual=null;
     restoreModeEntry(entry,false);
@@ -1574,11 +1617,14 @@ function toggleFree(){
   }
   if(specification.canEnterFree?.()===false)return note('请等本次器材操作完成，再进入自由模式。',true);
   lab.manual=snapshot();
-  restoreModeEntry(lab.manual,true);
+  restoreModeEntry(lab.exploration||freeStart(),true);
+  lab.exploration=null;
 }
 function resetActiveMode(){
+  if(reviewing())return;
+  cancelMeasureDrag();
   if(lab.auto){lab.pause=!lab.pause;sync();return;}
-  if(lab.free&&lab.manual)restoreModeEntry(lab.manual,true);
+  if(lab.free)restoreModeEntry(freeStart(),true);
   else reset();
 }
 const AUTO_DEMO_TIMING=Object.freeze({
@@ -1600,15 +1646,16 @@ function cursorAt(el,fraction=.5){
 function demonstrator(token){
   return {
     async press(id,fn){
-      const el=$(id);el.scrollIntoView({block:'nearest'});
+      const el=$(id);el.scrollIntoView({block:'center',behavior:'instant'});
       cursorAt(el);await sleep(AUTO_DEMO_TIMING.aim,token);
+      el.scrollIntoView({block:'center',behavior:'instant'});cursorAt(el);
       $('autoCursor').classList.add('press');await sleep(AUTO_DEMO_TIMING.press,token);
       if(!el.getClientRects().length)throw new Error('DEMO_TARGET_HIDDEN '+id);
       const ok=fn();$('autoCursor').classList.remove('press');$('autoCursor').hidden=true;
       if(ok===false)throw new Error('DEMO_OPERATION_REJECTED '+id);
     },
     async move(id,start,end,setter){
-      const el=$(id);el.scrollIntoView({block:'nearest'});
+      const el=$(id);el.scrollIntoView({block:'center',behavior:'instant'});
       const min=Number(el.min),max=Number(el.max);
       for(let i=1;i<=12;i++){
         await sleep(AUTO_DEMO_TIMING.drag/12,token);
@@ -1647,7 +1694,7 @@ function demonstrator(token){
     async record(){
       const counts=lab.records.length;
       await this.press('recordBtn',specification.record);
-      if(lab.records.length!==counts+1)throw new Error('AUTO_RECORD_NOT_PERSISTED');
+      if(lab.records.length!==counts+1||$('recordBody').rows.length!==counts+1)throw new Error('AUTO_RECORD_NOT_PERSISTED');
       await sleep(AUTO_DEMO_TIMING.record,token);
     },
     async analyze(){
@@ -1657,7 +1704,8 @@ function demonstrator(token){
   };
 }
 async function autoDemo(){
-  if(lab.auto){
+  cancelMeasureDrag();
+  if(locked()){
     const saved=lab.demoSnapshot;lab.demoSnapshot=null;reset();restore(saved);return;
   }
   if(lab.free)return;
@@ -1667,13 +1715,13 @@ async function autoDemo(){
     await specification.demo(demonstrator(token));
     if(!lab.done)throw new Error('DEMO_COMPLETION_MISSING');
   }catch(error){
-    if(error.message!=='DEMO_CANCELLED'){
+    if(error.message!=='DEMO_CANCELLED'&&token===lab.token){
       console.error(error);
-      const saved=lab.demoSnapshot;reset();restore(saved);
+      const saved=lab.demoSnapshot;lab.demoSnapshot=null;reset();restore(saved);
       note('演示已停止，原操作已恢复。',true);
     }
   }finally{
-    if(token===lab.token){lab.auto=false;lab.pause=false;lab.demoSnapshot=null;
+    if(token===lab.token){lab.auto=false;lab.pause=false;
       $('autoCursor').hidden=true;$('autoCursor').classList.remove('press');sync();}
   }
 }
@@ -1683,11 +1731,53 @@ function launch(spec){
   action('recordBtn',spec.record);action('analysisBtn',analysis);
   $('freeBtn').onclick=toggleFree;$('autoDemoBtn').onclick=autoDemo;
   $('resetBtn').onclick=resetActiveMode;
-  $('okBtn').onclick=()=>{$('doneMask').style.display='none';};
+  const dialog=$('doneMask');
+  // 保存或确认后，同一触点可能变成换样、比较或重置按钮。
+  function protectConfirmation(event){
+   if(event.type!=='click'||!event.isTrusted||!event.detail)return;
+   const {left,right,top,bottom}=event.currentTarget.getBoundingClientRect();
+   const guard=new AbortController();
+   const block=e=>{
+    const touch=e.type==='touchstart';
+    if(!e.isTrusted||(touch?e.touches.length!==1:e.button!==0)||(e.type==='click'&&!e.detail))return;
+    // 按触点判定，浏览器合成的 click 可能被吸附到原按钮以外。
+    const {clientX:x,clientY:y}=touch?e.touches[0]:e;
+    if(x<left||x>=right||y<top||y>=bottom||Math.hypot(x-event.clientX,y-event.clientY)>16)return;
+    e.preventDefault();
+    e.stopPropagation();
+   };
+   for(const type of ['pointerdown','touchstart','click'])document.addEventListener(type,block,{capture:true,passive:false,signal:guard.signal});
+   setTimeout(()=>guard.abort(),500);
+  }
+  $('okBtn').addEventListener('click',protectConfirmation);
+  for(const id of ['recordBtn','nextSample','applyTool','confirmZero','placeSample','ratchetBtn','lockBtn']){
+    $(id).addEventListener('click',event=>{
+      if(!locked()&&!dragging&&!event.currentTarget.disabled)protectConfirmation(event);
+    },true);
+  }
+  $('okBtn').onclick=()=>dialog.close();
+  dialog.addEventListener('keydown',event=>{
+    if(event.key==='Tab'){
+      event.preventDefault();
+      $('okBtn').focus({preventScroll:true});
+    }
+  });
+  dialog.addEventListener('close',()=>{
+    if(!lab.done||dialog.open)return;
+    // 比较完成时操作按钮已隐藏，返回可见的数据面板入口。
+    const entry=reviewing()?$('autoDemoBtn'):[$('dataTab'),$('dataToggleBtn')].find(el=>el.getClientRects().length&&getComputedStyle(el).visibility==='visible');
+    entry?.focus({preventScroll:true});
+    entry?.scrollIntoView({block:'nearest',inline:'nearest',behavior:'instant'});
+  });
   for(const id of ['dataTab','dataToggleBtn'])$(id).onclick=()=>dataPanel($('dataDock').classList.contains('collapsed'));
   $('dataSheetCloseBtn').onclick=()=>dataPanel(false);
-  document.addEventListener('visibilitychange',()=>{if(document.hidden&&lab.auto){lab.pause=true;sync();}});
-  globalThis.labSnapshot=snapshot;
+  window.addEventListener('blur',()=>cancelMeasureDrag());
+  document.addEventListener('visibilitychange',()=>{
+    if(!document.hidden)return;
+    cancelMeasureDrag();
+    if(lab.auto){lab.pause=true;sync();}
+  });
+  globalThis.labSnapshot=()=>({...snapshot(),auto:lab.auto,pause:lab.pause,review:reviewing()});
   spec.bind();reset();
   const observer=new ResizeObserver(()=>{spec.render();if(lab.result)spec.chart?.(lab.result);});
   observer.observe($('labBench'));observer.observe($('dataDock'));
@@ -2045,7 +2135,7 @@ launch({
   steps,columns,create:()=>M.create(),bind,render,record,analyze,demo,
   reset:()=>{$('toolSelect').value='';$('measured').value='';},
   row:(r,i)=>[i+1,M.specimens[r.sample].name,tools[r.tool],r.surface,'0',r.reading.toFixed(r.tool==='ruler'?1:r.tool==='caliper'?2:3)],
-  showRecord:()=>ready()&&(lab.free||!!S().draft.trim()),showAnalysis:()=>!lab.done&&lab.records.length>=(lab.free?1:4),
+  showRecord:()=>ready()&&(lab.free||!!S().draft.trim()),showAnalysis:()=>!lab.result&&lab.records.length>=(lab.free?1:4),
   progress:()=>S().saved&&S().sample==='wire'?4:samples.indexOf(S().sample),
   status:()=>S().saved?'读数已保存':ready()?'两端已对准':S().tool?'量具可操作':'选择测量工具',
   freeTitle:'自由选择测量对象与量具',freeHint:'可按任意顺序测四种对象。先选择正确的接触面，再验零、装夹和读数。',
