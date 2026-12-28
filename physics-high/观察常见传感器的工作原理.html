@@ -1222,6 +1222,11 @@ body #app #stage #playfield{position:relative;inset:auto}
     <div class="lab-area" id="labArea"><div class="playfield" id="playfield">
       <div id="labBench">
 <style id="sensor-apparatus-style">
+#doneMask #okBtn{min-width:100px;min-height:50px;font-size:15px}
+#app .toolbar button{min-height:44px}
+#doneMask{width:100%;height:100%;max-width:none;max-height:none;margin:0;padding:0;border:0;background:transparent}
+#doneMask[open]{display:flex}
+#doneMask::backdrop{background:rgba(0,0,0,.5)}
   #labBench{display:grid;grid-template-columns:minmax(0,1fr);gap:7px;max-width:725px;color:#deece9}
   .sensor-tabs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
   #labBench .sensor-tabs button,:root[data-theme="light"] body #app #stage #labBench .sensor-tabs button{
@@ -1378,13 +1383,13 @@ body #app #stage #playfield{position:relative;inset:auto}
       <footer><output id="detailReading"></output><button type="button" id="scaleClose">关闭</button></footer>
     </div>
   </dialog>
-  <div class="modal-mask" id="doneMask">
+  <dialog class="modal-mask" id="doneMask" aria-labelledby="doneTitle" aria-describedby="doneDescription">
     <div class="modal">
-      <h3>实验完成</h3>
-      <p>你已完成全部实验步骤。</p>
-      <button id="okBtn" class="ok">OK</button>
+      <h3 id="doneTitle">实验完成</h3>
+      <p id="doneDescription">你已完成全部实验步骤。</p>
+      <button id="okBtn" class="ok" type="button">查看结果</button>
     </div>
-  </div>
+  </dialog>
 
   <div class="explanation"><h2>实验名：观察常见传感器的工作原理</h2>
 <p>欧姆表用表内电源测量。选 Ω×100，把两支笔接到短接座调零，再分别接到被测元件的两只引脚。表盘左端是 ∞，右端是 0。盘面估读乘以倍率就是阻值，数显按 50 Ω 取近似值，供模拟估读。</p>
@@ -1635,7 +1640,7 @@ function renderRecords(){
       if(locked||blocked())return;
       lab.records = lab.records.filter(saved => saved.id !== record.id);
       lab.unread.delete(record.id);
-      invalidateResult();
+      if(!lab.free||lab.result?.recordId===record.id)invalidateResult();
       note();renderRecords();sync();
     };
     removeCell.append(remove);
@@ -1664,7 +1669,8 @@ function analysis(){
   lab.done=!lab.free;
   renderRecords();sync();dataPanel(true);
   if(lab.done){
-    $('doneMask').style.display='flex';
+    $('doneMask').showModal();
+    $('okBtn').focus({preventScroll:true});
     globalThis.labSoundBus?.play?.('complete');
   }
   return true;
@@ -1712,7 +1718,7 @@ function reset(){
   lab.token++;lab.auto=false;lab.pause=false;lab.freeFresh=false;lab.state=specification.create();
   globalThis.labSoundBus?.hush?.();
   lab.records=[];lab.unread=new Set();lab.nextId=1;lab.result=null;lab.done=false;
-  $('doneMask').style.display='none';
+  $('doneMask').close();
   $('autoCursor').hidden=true;$('autoCursor').classList.remove('press');
   specification.reset?.();note();renderRecords();dataPanel(false);sync();
 }
@@ -1819,12 +1825,49 @@ function launch(spec){
   for(const _ of spec.steps){const dot=document.createElement('span');dot.className='dot';$('dots').append(dot);}
   action('recordBtn',spec.record);action('analysisBtn',analysis);
   $('freeBtn').onclick=toggleFree;$('autoDemoBtn').onclick=autoDemo;
-  $('resetBtn').onclick=()=>{if(lab.auto){lab.pause=!lab.pause;if(lab.pause)globalThis.labSoundBus?.hush?.();sync();}else if(lab.free)resetExploration();else if(!demoResult()){exploration=null;reset();}};
-  $('okBtn').onclick=()=>{$('doneMask').style.display='none';};
+  $('resetBtn').onclick=()=>{if(lab.auto){previous=null;lab.pause=!lab.pause;if(lab.pause)globalThis.labSoundBus?.hush?.();sync();}else if(lab.free)resetExploration();else if(!demoResult()){exploration=null;reset();}};
+  const dialog=$('doneMask');
+  // 查看结果后，原触点可能落在删除键上。
+  function protectConfirmation(event){
+   if(event.type!=='click'||!event.isTrusted||!event.detail)return;
+   const {left,right,top,bottom}=event.currentTarget.getBoundingClientRect();
+   const guard=new AbortController();
+   const block=e=>{
+    const touch=e.type==='touchstart';
+    if(!e.isTrusted||(touch?e.touches.length!==1:e.button!==0)||(e.type==='click'&&!e.detail))return;
+    // 按触点判定，浏览器合成的 click 可能被吸附到原按钮以外。
+    const {clientX:x,clientY:y}=touch?e.touches[0]:e;
+    if(x<left||x>=right||y<top||y>=bottom||Math.hypot(x-event.clientX,y-event.clientY)>16)return;
+    e.preventDefault();
+    e.stopPropagation();
+   };
+   for(const type of ['pointerdown','touchstart','click'])document.addEventListener(type,block,{capture:true,passive:false,signal:guard.signal});
+   setTimeout(()=>guard.abort(),500);
+  }
+  $('okBtn').addEventListener('click',protectConfirmation);
+  // 第 3、6、9 次保存会原位换成换件、换台或比较，先记下保存按钮的位置。
+  $('recordBtn').addEventListener('click',event=>{
+    if(!lab.free&&!blocked())protectConfirmation(event);
+  },true);
+  $('okBtn').onclick=()=>dialog.close();
+  dialog.addEventListener('keydown',event=>{
+    if(event.key==='Tab'){
+      event.preventDefault();
+      $('okBtn').focus({preventScroll:true});
+    }
+  });
+  dialog.addEventListener('close',()=>{
+    if(!lab.done||dialog.open)return;
+    // 比较完成时操作按钮已隐藏，返回可见的数据面板入口。
+    const entry=[$('dataTab'),$('dataToggleBtn')].find(el=>el.getClientRects().length&&getComputedStyle(el).visibility==='visible');
+    entry?.focus({preventScroll:true});
+    entry?.scrollIntoView({block:'nearest',inline:'nearest',behavior:'instant'});
+  });
   for(const id of ['dataTab','dataToggleBtn'])$(id).onclick=()=>dataPanel($('dataDock').classList.contains('collapsed'));
   $('dataSheetCloseBtn').onclick=()=>dataPanel(false);
   document.addEventListener('visibilitychange',()=>{
     if(!document.hidden)return;
+    previous=null;
     cancelGesture();
     if(lab.auto)lab.pause=true;
     sync();
@@ -2183,14 +2226,16 @@ function wake(){
   function tick(now){
     rAF=0;
     const state=lab.state;
-    if(!lab.pause&&!document.hidden&&!dragging&&previous!==null){
+    const running=!lab.pause&&!document.hidden&&!dragging;
+    const stamp=previous===null?now:Math.max(previous,now);
+    if(running&&previous!==null){
       const ready=M.settled(state);
-      M.advance(state,Math.min(.08,(now-previous)/1000));
+      M.advance(state,Math.min(.08,(stamp-previous)/1000));
       const changed=ready!==M.settled(state);
       if(changed&&!dragging&&!motion){sync();lastDraw=now;}
       else if(now-lastDraw>=33||changed){render();lastDraw=now;}
     }
-    previous=now;
+    previous=running?stamp:null;
     if(!M.settled(state)||lab.pause||document.hidden)
       rAF=requestAnimationFrame(tick);
   }
@@ -2310,7 +2355,7 @@ function analyze(){
   if(dragging||motion||demoResult())return null;
   if(lab.free){
     const row=lab.records.findLast(r=>r.exploratory);
-    return row?deviceLabels[row.device]+'在'+conditions[row.condition]+'条件下的阻值约为 '+resistor(row.estimated)+'。':null;
+    return row?{recordId:row.id,text:deviceLabels[row.device]+'在'+conditions[row.condition]+'条件下的阻值约为 '+resistor(row.estimated)+'。'}:null;
   }
   if(incomplete()!==-1)return null;
   const formatted=group=>group.conditions.map(condition=>resistor(guides().find(r=>r.device===group.device&&r.condition===condition).estimated)).join('、');
