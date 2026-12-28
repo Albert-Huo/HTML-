@@ -484,6 +484,10 @@
     #hintPop.open{display:block}
   </style>
 <style id="induction-style">
+#doneMask #okBtn{min-width:100px;min-height:50px;font-size:15px}
+#doneMask{width:100%;height:100%;max-width:none;max-height:none;margin:0;padding:0;border:0;background:transparent}
+#doneMask[open]{display:flex}
+#doneMask::backdrop{background:rgba(0,0,0,.5)}
 
 body #app #stage{height:auto;min-height:434px;max-height:none}
 body #app #stage #labArea{position:relative;inset:auto;margin:66px 10px 14px}
@@ -1344,13 +1348,13 @@ body #app #stage #playfield{position:relative;inset:auto}
 
   <div id="autoCursor" hidden aria-hidden="true"></div><div class="toast" id="toast">提示</div>
 
-  <div class="modal-mask" id="doneMask">
+  <dialog class="modal-mask" id="doneMask" aria-labelledby="doneTitle" aria-describedby="doneDescription">
     <div class="modal">
-      <h3>实验完成</h3>
-      <p>你已完成全部实验步骤。</p>
-      <button id="okBtn" class="ok">OK</button>
+      <h3 id="doneTitle">实验完成</h3>
+      <p id="doneDescription">你已完成全部实验步骤。</p>
+      <button id="okBtn" class="ok" type="button">OK</button>
     </div>
-  </div>
+  </dialog>
 
   <div class="explanation"><h2>实验名：探究感应电流的方向</h2><ul><li>先用带限流电阻的校准支路确定表针与流入端的关系。断开电源后，只把螺线管的两个引线接到表上。</li><li>从线圈同一端插入和拔出条形磁铁，观察指针。磁铁停住后，表针回到零位。本接法中电流从左柱流入时左偏，沿蓝线回溯到线圈下端，从上端俯视为逆时针。换接表的两根线，表针偏转会反向。</li><li>若穿过线圈的原磁通量大小增加，感应磁场与原磁场反向。若其大小减少，感应磁场与原磁场同向。这就是楞次定律。</li></ul></div>
   </div>
@@ -1949,7 +1953,12 @@ function analysis(){
   }else S.result='已观察 '+m.records.length+' 种组合。再改变磁极或插拔方向，可检验偏转是否反向。';
   S.done=!S.free;
   feedback();renderRecords();sync();dataPanel(true);
-  if(S.done&&!S.auto){$('doneMask').style.display='flex';window.labSoundBus?.play?.('complete');}
+  if(S.done&&!S.auto){
+    const dialog=$('doneMask');
+    if(!dialog.open)dialog.showModal();
+    $('okBtn').focus({preventScroll:true});
+    window.labSoundBus?.play?.('complete');
+  }
   return true;
 }
 function detachPointer(){
@@ -1971,7 +1980,8 @@ function reset(saved=null){
   if(S.frame){cancelAnimationFrame(S.frame);S.frame=0;}
   S.model=M.create(S.free);S.result='';S.done=false;S.unread=0;
   if(saved)Object.assign(S,saved);
-  $('doneMask').style.display='none';$('autoCursor').hidden=true;$('autoCursor').classList.remove('press');
+  if($('doneMask').open)$('doneMask').close();
+  $('autoCursor').hidden=true;$('autoCursor').classList.remove('press');
   feedback();renderRecords();dataPanel(Boolean(saved?.panelOpen));sync();
 }
 function freeMode(){
@@ -2025,7 +2035,19 @@ bind('calSwitch',calibrate);bind('enterCoil',enterCoil);
 bind('leadLeft',()=>lead(0));bind('leadRight',()=>lead(1));bind('flipMagnet',flip);
 bind('recordBtn',record);bind('analysisBtn',analysis);
 $('freeBtn').onclick=freeMode;
-$('okBtn').onclick=()=>{$('doneMask').style.display='none';};
+$('okBtn').onclick=()=>$('doneMask').close();
+$('doneMask').addEventListener('keydown',event=>{
+  if(event.key==='Tab'){
+    event.preventDefault();
+    $('okBtn').focus({preventScroll:true});
+  }
+});
+$('doneMask').addEventListener('close',()=>{
+  if(!S.done||S.reviewing||S.auto||$('doneMask').open)return;
+  // 比较完成后原按钮已隐藏，焦点回到当前可见的数据面板入口。
+  const entry=[$('dataTab'),$('dataToggleBtn')].find(el=>el.getClientRects().length&&getComputedStyle(el).visibility==='visible');
+  entry?.focus();
+});
 for(const id of ['dataToggleBtn','dataTab'])$(id).onclick=()=>dataPanel(data.classList.contains('collapsed'));
 $('dataSheetCloseBtn').onclick=()=>dataPanel(false);
 function wait(ms,token){
