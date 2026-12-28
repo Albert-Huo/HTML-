@@ -1225,6 +1225,8 @@ body #app #stage #playfield{position:relative;inset:auto}
     <div class="lab-area" id="labArea"><div class="playfield" id="playfield">
       <div id="labBench">
 <style id="charge-apparatus-style">
+#doneMask #okBtn{min-width:100px;min-height:50px;font-size:15px}
+#app #taskCard .control-content{display:flex!important;align-items:center;flex-wrap:wrap;gap:6px}
 #labBench{max-width:695px;margin-inline:auto;padding:6px}
 #labBench #lessonInputs{display:grid;gap:6px}
 #labBench [hidden]{display:none!important}
@@ -1265,9 +1267,12 @@ body #app #taskCard .control-content{display:flex;align-items:center;gap:6px;fle
 #labBench .rc-live output{font-size:17px;font-weight:750;white-space:nowrap;color:#abf0d4}
 #labBench .rc-window{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
 #labBench .rc-samples{background:#1c3b47}
-#labBench .rc-actions{display:grid;gap:5px}
+#labBench .rc-actions{display:grid;gap:6px}
+#labBench .rc-two #rcZoom{grid-area:1/2}
+#labBench .rc-two #rcZoomBack{grid-area:2/1}
+#labBench .rc-two #rcZoomNext{grid-area:2/2}
 #labBench .rc-two{grid-template-columns:repeat(2,minmax(0,1fr))}
-#labBench .rc-actions button{min-height:42px;padding:3px 2px;font-size:15px;color:#f0faf6;background:#294b55;border-color:#79979d;transition:transform .06s ease}
+#labBench .rc-actions button{min-height:44px;padding:3px 2px;font-size:15px;color:#f0faf6;background:#294b55;border-color:#79979d;transition:transform .06s ease}
 #labBench .rc-actions button[aria-pressed=true]{color:#f0fff7;background:#355b51;border-color:#96bba7}
 #labBench #benchFeedback{margin:5px 0 0;padding:4px 8px;border-radius:6px;font-size:15px;color:#ffe1a7;background:#30352c}
 :root[data-theme=light] #labBench :is(.rc-frame,.rc-live){background:#e0eef0;color:#254a55}
@@ -1675,6 +1680,11 @@ function returnToManual(){
   savedDemo=null;
   reset();
   restore(saved);
+  revealTask();
+}
+function revealTask(){
+  if(!lab.done&&$('dataDock').classList.contains('collapsed'))
+    $('taskCard').scrollIntoView({block:'nearest',inline:'nearest',behavior:'instant'});
 }
 function note(message='',warning=false){
   $('benchFeedback').textContent=message;
@@ -1720,9 +1730,11 @@ function renderRecords(){
     remove.disabled=locked;
     remove.onclick = () => {
       if(locked||blocked())return;
+      // 补测后可能还留着旧试次的片段，只看本次比较实际采用的四条记录。
+      const used=lab.done&&M.compare(rowsForMode());
       lab.records = lab.records.filter(saved => saved.id !== record.id);
       lab.unread.delete(record.id);
-      invalidateResult();
+      if(!used||Object.values(used).some(row=>row.id===record.id))invalidateResult();
       note();renderRecords();sync();
     };
     removeCell.append(remove);
@@ -1756,7 +1768,8 @@ function restoreCompletionFocus(){
   const focusable=[trigger,$('dataTab'),$('dataToggleBtn')].find(target=>target instanceof HTMLElement&&
     target.tabIndex>=0&&!target.matches(':disabled')&&!target.closest('[hidden],[inert]')&&
     target.getClientRects().length>0&&getComputedStyle(target).visibility==='visible');
-  focusable?.focus();
+  focusable?.focus({preventScroll:true});
+  focusable?.scrollIntoView({block:'nearest',inline:'nearest',behavior:'instant'});
 }
 function analysis(){
   const trigger=document.activeElement;
@@ -1766,7 +1779,12 @@ function analysis(){
   lab.done=!lab.free;
   renderRecords();sync();dataPanel(true);
   if(lab.done){
-    completionTrigger=trigger;
+    completionTrigger=lab.auto?$('autoDemoBtn'):trigger;
+    $('doneTitle').textContent=lab.auto?'演示完成':'实验完成';
+    $('doneDescription').textContent=lab.auto
+      ?'可先查看演示数据，再点“返回手测”恢复原来的操作。'
+      :'已测得两次放电的电荷量，可在数据面板查看比较结果。';
+    $('okBtn').textContent='查看结果';
     const dialog=$('doneMask');
     if(!dialog.open)dialog.showModal();
     $('okBtn').focus({preventScroll:true});
@@ -1803,7 +1821,7 @@ function sync(){
   const fields = $('lessonInputs');
   if (fields) fields.inert = lab.auto||demoResult();
   if (lab.auto) for (const button of $('recordBody').querySelectorAll('button')) button.disabled = true;
-  visible('analysisBtn',specification.showAnalysis());
+  visible('analysisBtn',!lab.done&&specification.showAnalysis());
   specification.render();
   syncCursor();
 }
@@ -1956,11 +1974,43 @@ async function autoDemo(){
   }
 }
 function launch(spec){
+  // 查看结果后，原触点可能落在删除键上。
+  function protectConfirmation(event){
+   if(event.type!=='click'||!event.isTrusted||!event.detail)return;
+   const {left,right,top,bottom}=event.currentTarget.getBoundingClientRect();
+   const guard=new AbortController();
+   const block=e=>{
+    const touch=e.type==='touchstart';
+    if(!e.isTrusted||(touch?e.touches.length!==1:e.button!==0)||(e.type==='click'&&!e.detail))return;
+    // 按触点判定，浏览器合成的 click 可能被吸附到原按钮以外。
+    const {clientX:x,clientY:y}=touch?e.touches[0]:e;
+    if(x<left||x>=right||y<top||y>=bottom||Math.hypot(x-event.clientX,y-event.clientY)>16)return;
+    e.preventDefault();
+    e.stopPropagation();
+   };
+   for(const type of ['pointerdown','touchstart','click'])document.addEventListener(type,block,{capture:true,passive:false,signal:guard.signal});
+   setTimeout(()=>guard.abort(),500);
+  }
+  $('okBtn').addEventListener('click',protectConfirmation);
   specification=spec;
   for(const _ of spec.steps){const dot=document.createElement('span');dot.className='dot';$('dots').append(dot);}
   action('recordBtn',spec.record);action('analysisBtn',analysis);
-  $('freeBtn').onclick=()=>{toggleFree();};$('autoDemoBtn').onclick=autoDemo;
-  $('resetBtn').onclick=()=>{if(lab.auto){lab.pause=!lab.pause;lastTime=null;if(lab.pause)globalThis.labSoundBus?.hush?.();sync();}else if(lab.free)resetExploration();else if(!demoResult()){exploration=null;reset();}};
+  $('freeBtn').onclick=()=>{
+    if(blocked())return;
+    toggleFree();revealTask();
+  };
+  $('autoDemoBtn').onclick=autoDemo;
+  $('resetBtn').onclick=()=>{
+    if(lab.auto){
+      lab.pause=!lab.pause;lastTime=null;
+      if(lab.pause)globalThis.labSoundBus?.hush?.();
+      sync();return;
+    }
+    if(demoResult())return;
+    if(lab.free)resetExploration();
+    else{exploration=null;reset();}
+    revealTask();
+  };
   $('okBtn').onclick=closeCompletion;
   $('doneMask').addEventListener('close',restoreCompletionFocus);
   $('doneMask').addEventListener('keydown',event=>{
@@ -2349,8 +2399,13 @@ function render(){
   $('recordBtn').disabled=Boolean(blocked()||!valid||dup);
   if(!pointer)visible('recordBtn',lab.free||progress()<4&&valid&&!dup);
   $('analysisBtn').disabled=blocked()||(lab.free&&!rowsForMode().length);
-  visible('rcAll',lab.free||Boolean(range&&range[1]===M.steps(s.resistor)));
-  visible('rcFit',Boolean(range&&range[1]<M.steps(s.resistor)));
+  // 拖动期间保持按钮布局，松手后再从选段切换到保存。
+  if(!pointer){
+    const choose=range&&!valid;
+    visible('rcAll',lab.free||Boolean(choose&&range[1]===M.steps(s.resistor)));
+    visible('rcFit',Boolean(choose&&range[1]<M.steps(s.resistor)));
+    visible('rcZoom',lab.free||canSelect&&!demoResult());
+  }
   if(range)write('rcFit','选取 '+range[0]*M.constants.dt+'–'+range[1]*M.constants.dt+' s');
   for(const id of ['rcLeft','rcRight','rcAll','rcZoom'])$(id).disabled=!canSelect||lab.auto||demoResult();
   const goal=lab.free?null:lab.done?'查看数据与结论':progress()===4?'比较两次放电电荷量':
@@ -2360,7 +2415,8 @@ function render(){
     range?valid?'保存本段面积':'选取 '+range[0]*M.constants.dt+'–'+range[1]*M.constants.dt+' s':'接 1 充电';
   write('rcGoal',goal||'任意选段，至少 5 格');
   write('rcCell',d?currentText(d.values[0])+' × 0.02 s ≈ '+(M.integral([d.values[0]])).toFixed(4)+' mC':'I × Δt ≈ ΔQ');
-  visible('rcZoomBack',s.zoom.on);visible('rcZoomNext',s.zoom.on);
+  visible('rcZoomBack',s.zoom.on&&(lab.free||s.zoom.start>0));
+  visible('rcZoomNext',s.zoom.on&&(lab.free||s.zoom.start+100<M.steps(s.resistor)));
   write('rcA',t?sec(s.window.left*M.constants.dt):'—');write('rcB',t?sec(s.window.right*M.constants.dt):'—');
   write('rcDuration',d?sec((d.right-d.left)*M.constants.dt):'—');write('rcArea',d?chargeText(d.area):'—');
   write('rcFirst',d?currentText(d.values[0]):'—');write('rcLast',d?currentText(d.values.at(-1)):'—');
@@ -2370,8 +2426,13 @@ function render(){
 function bind(){
   for(const [id,value] of [['rcCharge','charge'],['rcDischarge','discharge'],['rcOpen','open']])action(id,()=>switchTo(value));
   action('rcResistor',()=>resistor(lab.state.resistor===1?2:1));action('rcR1',()=>resistor(1));action('rcR2',()=>resistor(2));
-  action('rcFit',fitTarget);bindKnife();
-  action('rcAll',all);action('rcZoom',zoom);action('rcZoomBack',()=>pan(-1));action('rcZoomNext',()=>pan(1));
+  function selectWindow(select){
+    if(!select()||lab.free||$('recordBtn').disabled||$('recordBtn').hidden)return;
+    $('recordBtn').focus({preventScroll:true});
+    revealTask();
+  }
+  action('rcFit',()=>selectWindow(fitTarget));bindKnife();
+  action('rcAll',()=>selectWindow(all));action('rcZoom',zoom);action('rcZoomBack',()=>pan(-1));action('rcZoomNext',()=>pan(1));
   for(const [id,side] of [['rcLeft','left'],['rcRight','right']]){
     const node=$(id);
     node.addEventListener('pointerdown',event=>{
