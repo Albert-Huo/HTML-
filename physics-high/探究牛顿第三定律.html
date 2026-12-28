@@ -484,6 +484,10 @@
     #hintPop.open{display:block}
   </style>
 <style id="experiment-style">
+#doneMask #okBtn{min-width:100px;min-height:50px;font-size:15px}
+#doneMask{width:100%;height:100%;max-width:none;max-height:none;margin:0;padding:0;border:0;background:transparent}
+#doneMask[open]{display:flex}
+#doneMask::backdrop{background:rgba(0,0,0,.5)}
 
 body #app #stage{height:auto;min-height:430px;max-height:none}
 body #app #stage #labArea{position:relative;inset:auto;margin:66px 10px 14px}
@@ -1280,13 +1284,13 @@ body #app #stage #playfield{position:relative;inset:auto}
 
   <div id="autoCursor" hidden aria-hidden="true"></div><div class="toast" id="toast">提示</div>
 
-  <div class="modal-mask" id="doneMask">
+  <dialog class="modal-mask" id="doneMask" aria-labelledby="doneTitle" aria-describedby="doneDescription">
     <div class="modal">
-      <h3>实验完成</h3>
-      <p>你已完成全部实验步骤。</p>
-      <button id="okBtn" class="ok">OK</button>
+      <h3 id="doneTitle">实验完成</h3>
+      <p id="doneDescription">你已完成全部实验步骤。</p>
+      <button id="okBtn" class="ok" type="button">OK</button>
     </div>
-  </div>
+  </dialog>
 
   <div class="explanation"><h2>实验名：探究牛顿第三定律</h2><ul><li>把两只弹簧测力计分别调零。固定 B 表的外端，使 B 表与 A 表的内钩相接。沿同一直线改变 A 端的牵引，待示数稳定后，同时记录两表示数。</li><li>在不同张力下，两表示数大小相同。沿两表所在直线比较，A 对 B 的力指向 A，B 对 A 的力指向 B。</li><li>这两力属于两个不同物体，成对出现、大小相等、方向相反。分析某一只表受力时，应分别考虑作用在这只表上的力。</li></ul></div>
   </div>
@@ -1729,7 +1733,8 @@ function analysis(){
   lab.done=!lab.free;
   renderRecords();sync();dataPanel(true);
   if(lab.done){
-    $('doneMask').style.display='flex';
+    $('doneMask').showModal();
+    $('okBtn').focus({preventScroll:true});
     globalThis.labSoundBus?.play?.('complete');
   }
   return true;
@@ -1772,14 +1777,14 @@ function restore(saved){
 function reset(){
   lab.token++;lab.auto=false;lab.pause=false;lab.state=specification.create();
   lab.records=[];lab.unread=0;lab.result=null;lab.done=false;
-  $('doneMask').style.display='none';
+  $('doneMask').close();
   $('autoCursor').hidden=true;$('autoCursor').classList.remove('press');
   specification.reset?.();note();renderRecords();dataPanel(false);sync();
 }
 function restoreModeEntry(entry, free){
   lab.token++;
   lab.pause=false;
-  $('doneMask').style.display='none';
+  $('doneMask').close();
   specification.reset?.();
   const saved=structuredClone(entry);
   if(free)saved.done=false;
@@ -1910,7 +1915,20 @@ function launch(spec){
   action('recordBtn',spec.record);action('analysisBtn',analysis);
   $('freeBtn').onclick=toggleFree;$('autoDemoBtn').onclick=autoDemo;
   $('resetBtn').onclick=resetActiveMode;
-  $('okBtn').onclick=()=>{$('doneMask').style.display='none';};
+  const dialog=$('doneMask');
+  $('okBtn').onclick=()=>dialog.close();
+  dialog.addEventListener('keydown',event=>{
+    if(event.key==='Tab'){
+      event.preventDefault();
+      $('okBtn').focus({preventScroll:true});
+    }
+  });
+  dialog.addEventListener('close',()=>{
+    if(!lab.done||dialog.open)return;
+    // 比较完成时操作按钮已隐藏，返回可见的数据面板入口。
+    const entry=[$('dataTab'),$('dataToggleBtn')].find(el=>el.getClientRects().length&&getComputedStyle(el).visibility==='visible');
+    entry?.focus();
+  });
   for(const id of ['dataTab','dataToggleBtn'])$(id).onclick=()=>dataPanel($('dataDock').classList.contains('collapsed'));
   $('dataSheetCloseBtn').onclick=()=>dataPanel(false);
   document.addEventListener('visibilitychange',()=>{if(document.hidden&&lab.auto){lab.pause=true;sync();}});
