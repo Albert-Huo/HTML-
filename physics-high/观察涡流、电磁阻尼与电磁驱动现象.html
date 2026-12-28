@@ -970,6 +970,11 @@
     }
   </style>
 <style id="eddy-apparatus-style">
+#doneMask #okBtn{min-width:100px;min-height:50px;font-size:15px}
+#app .toolbar button{min-height:44px}
+#doneMask{width:100%;height:100%;max-width:none;max-height:none;margin:0;padding:0;border:0;background:transparent}
+#doneMask[open]{display:flex}
+#doneMask::backdrop{background:rgba(0,0,0,.5)}
 #eddyMeterRig{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
 #eddyMeterRig .meterType{font:800 24px system-ui;text-anchor:middle;fill:#192f3a}
 #app #stage #labBench #eddyGrip[data-scene="meter"]{width:52%;height:42%;background:transparent!important;border:0!important;cursor:ew-resize}
@@ -1497,13 +1502,13 @@
 
   <div id="autoCursor" hidden aria-hidden="true"></div><div class="toast" id="toast">提示</div>
 
-  <div class="modal-mask" id="doneMask">
+  <dialog class="modal-mask" id="doneMask" aria-labelledby="doneTitle" aria-describedby="doneDescription">
     <div class="modal">
-      <h3>完成，你真棒!</h3>
-      <p>你已完成全部实验步骤。</p>
-      <button id="okBtn" class="ok">OK</button>
+      <h3 id="doneTitle">实验完成</h3>
+      <p id="doneDescription">你已完成全部实验步骤。</p>
+      <button id="okBtn" class="ok" type="button">查看结果</button>
     </div>
-  </div>
+  </dialog>
 
   <div class="explanation"><h2>实验名：观察涡流、电磁阻尼与电磁驱动现象</h2>
 <p>将同一枚柱形磁体从同一位置释放，依次比较两根 1.00 m 铝管从释放至完全出管的时间。深色宽条是剖视窗，右管侧边细缝是真实纵缝。金色弧线示意涡流强弱。涡流产生的阻力使完整管中的磁体通过得较慢，纵缝削弱主要环流，仍可能有局部涡流。</p>
@@ -1743,7 +1748,7 @@ function circle(c,x,y,r,fill,stroke,sw=1){
 }
 const lab={
   auto:false,pause:false,free:false,unread:new Set(),nextId:1,token:0,result:null,done:false,
-  state:null,records:[],manual:null,freeFresh:false
+  state:null,records:[],manual:null,exploration:null,freeFresh:false
 };
 let specification;
 function note(message='',warning=false){
@@ -1803,7 +1808,7 @@ function renderRecords(){
       const removed=lab.records.filter(r=>r.id===record.id||r.baselineId===record.id);
       lab.records=lab.records.filter(r=>!removed.includes(r));
       for(const r of removed)lab.unread.delete(r.id);
-      invalidateResult();
+      if(!lab.result||removed.some(r=>lab.result.ids.includes(r.id)))invalidateResult();
       note(removed.length>1?'同时删除了依赖本次基准的对照记录。':'');renderRecords();sync();
     };
         removeCell.append(remove);
@@ -1832,7 +1837,8 @@ function analysis(){
   lab.done=!lab.free;
   renderRecords();sync();dataPanel(true);
   if(lab.done&&!lab.auto){
-    $('doneMask').style.display='flex';
+    $('doneMask').showModal();
+    $('okBtn').focus({preventScroll:true});
     globalThis.labSoundBus?.play?.('complete');
   }
   return true;
@@ -1872,18 +1878,21 @@ function sync(){
 function snapshot(){
   return structuredClone({state:lab.state,records:lab.records,free:lab.free,
     freeFresh:lab.freeFresh,unread:lab.unread,nextId:lab.nextId,result:lab.result,done:lab.done,
+    terminal:pendingTerminal?.point===terminalA?'A':pendingTerminal?'B':null,
     panelOpen:!$('dataDock').classList.contains('collapsed')});
 }
 function restore(saved){
-  const {panelOpen,...scene}=structuredClone(saved);
+  const {panelOpen,terminal,...scene}=structuredClone(saved);
   specification.reset?.();
   Object.assign(lab,scene);
-  note();renderRecords();dataPanel(panelOpen);sync();specification.resume?.();
+  // 接线柱通过对象身份判定，再点同一柱应取消选择。
+  if(terminal)pendingTerminal={point:terminal==='A'?terminalA:terminalB};
+  note(terminal?terminalHint:'');renderRecords();dataPanel(panelOpen);sync();specification.resume?.();
 }
 function reset(){
   lab.token++;lab.auto=false;lab.pause=false;lab.freeFresh=false;lab.state=specification.create();
   lab.records=[];lab.unread=new Set();lab.nextId=1;lab.result=null;lab.done=false;
-  $('doneMask').style.display='none';
+  $('doneMask').close();
   $('autoCursor').hidden=true;$('autoCursor').classList.remove('press');
   specification.reset?.();note();renderRecords();dataPanel(false);sync();
 }
@@ -1893,8 +1902,14 @@ function toggleFree(){
   if(!lab.free){
     lab.manual=snapshot();
     lab.free=true;
-    resetFree();
+    if(lab.exploration){
+      const saved=lab.exploration;
+      lab.exploration=null;
+      reset();
+      restore(saved);
+    }else resetFree();
   }else{
+    lab.exploration=snapshot();
     const manual=lab.manual;
     lab.manual=null;
     reset();
@@ -1967,7 +1982,7 @@ function demonstrator(token){
     async record(){
       const counts=lab.records.length;
       await this.press('recordBtn',specification.record);
-      if(lab.records.length!==counts+1)throw new Error('AUTO_RECORD_NOT_PERSISTED');
+      if(lab.records.length!==counts+1||$('recordBody').rows.length!==counts+1)throw new Error('AUTO_RECORD_NOT_PERSISTED');
       await sleep(AUTO_DEMO_TIMING.record,token);
     },
     async analyze(){await sleep(AUTO_DEMO_TIMING.analysis,token);await this.press('analysisBtn',analysis);}
@@ -2000,11 +2015,47 @@ function launch(spec){
   for(const _ of spec.steps){const dot=document.createElement('span');dot.className='dot';$('dots').append(dot);}
   action('recordBtn',spec.record);action('analysisBtn',analysis);
   $('freeBtn').onclick=toggleFree;$('autoDemoBtn').onclick=autoDemo;
-  $('resetBtn').onclick=()=>{if(reviewing())return;if(lab.auto){lab.pause=!lab.pause;if(lab.pause)globalThis.labSoundBus?.hush?.();sync();}else if(lab.free)resetFree();else reset();};
-  $('okBtn').onclick=()=>{$('doneMask').style.display='none';};
+  $('resetBtn').onclick=()=>{if(reviewing())return;if(lab.auto){previous=null;lab.pause=!lab.pause;if(lab.pause)globalThis.labSoundBus?.hush?.();sync();}else if(lab.free)resetFree();else reset();};
+  const dialog=$('doneMask');
+  // 查看结果后，原触点可能落在删除键上。
+  function protectConfirmation(event){
+   if(event.type!=='click'||!event.isTrusted||!event.detail)return;
+   const {left,right,top,bottom}=event.currentTarget.getBoundingClientRect();
+   const guard=new AbortController();
+   const block=e=>{
+    const touch=e.type==='touchstart';
+    if(!e.isTrusted||(touch?e.touches.length!==1:e.button!==0)||(e.type==='click'&&!e.detail))return;
+    // 按触点判定，浏览器合成的 click 可能被吸附到原按钮以外。
+    const {clientX:x,clientY:y}=touch?e.touches[0]:e;
+    if(x<left||x>=right||y<top||y>=bottom||Math.hypot(x-event.clientX,y-event.clientY)>16)return;
+    e.preventDefault();
+    e.stopPropagation();
+   };
+   for(const type of ['pointerdown','touchstart','click'])document.addEventListener(type,block,{capture:true,passive:false,signal:guard.signal});
+   setTimeout(()=>guard.abort(),500);
+  }
+  $('okBtn').addEventListener('click',protectConfirmation);
+  // 保存后同一触点可能变成切管、换台、短接或分析。
+  $('recordBtn').addEventListener('click',event=>{
+    if(!lab.free&&!locked()&&!pointer)protectConfirmation(event);
+  },true);
+  $('okBtn').onclick=()=>dialog.close();
+  dialog.addEventListener('keydown',event=>{
+    if(event.key==='Tab'){
+      event.preventDefault();
+      $('okBtn').focus({preventScroll:true});
+    }
+  });
+  dialog.addEventListener('close',()=>{
+    if(!lab.done||dialog.open)return;
+    // 比较完成时操作按钮已隐藏，返回可见的数据面板入口。
+    const entry=[$('dataTab'),$('dataToggleBtn')].find(el=>el.getClientRects().length&&getComputedStyle(el).visibility==='visible');
+    entry?.focus({preventScroll:true});
+    entry?.scrollIntoView({block:'nearest',inline:'nearest',behavior:'instant'});
+  });
   for(const id of ['dataTab','dataToggleBtn'])$(id).onclick=()=>dataPanel($('dataDock').classList.contains('collapsed'),true);
   $('dataSheetCloseBtn').onclick=()=>dataPanel(false);
-  document.addEventListener('visibilitychange',()=>{if(document.hidden)cancelGrip();if(document.hidden&&lab.auto){lab.pause=true;sync();}});
+  document.addEventListener('visibilitychange',()=>{previous=null;if(document.hidden)cancelGrip();if(document.hidden&&lab.auto){lab.pause=true;sync();}});
   globalThis.labSnapshot=()=>structuredClone({
     state:lab.state, records:lab.records, free:lab.free, auto:lab.auto, pause:lab.pause, review:reviewing(),
     step:spec.progress(), unread:lab.unread.size, dataOpen:!$('dataDock').classList.contains('collapsed'),
@@ -2268,7 +2319,7 @@ const targets=[
   [{scene:'meter',condition:'open'},{scene:'meter',condition:'shorted'}],
   [{scene:'drive',condition:'observed'}]
 ];
-let motion=0,pointer=null,pendingTerminal=null,caseDragShift=0;
+let motion=0,previous=null,pointer=null,pendingTerminal=null,caseDragShift=0;
 
 function matches(row,key){return row.scene===key.scene&&row.condition===key.condition;}
 function activeGroup(rows){return targets.findIndex(group=>group.some(key=>!rows.some(row=>matches(row,key))));}
@@ -2288,7 +2339,11 @@ function allowed(scene,condition){
   return lab.free||Boolean(need&&need.scene===scene&&(!condition||need.condition===condition));
 }
 function guide(){
-  const k=expected();
+  const k=expected(),s=lab.state;
+  if(k?.scene==='tube'&&s.scene==='tube'&&s.tube===k.condition){
+    if(s.drop&&!s.drop.done)return '等磁体完全出管，再记录用时。';
+    return s.drop?'点磁体重新释放，出管后保存。':'点管口的磁体释放，出管后保存。';
+  }
   return k?({solid:'先释放完整管上方的磁体，出管后保存。',slit:'换到开缝管，同高释放并保存。',open:'切到电磁阻尼，先断开两端，轻晃表壳并保存。',shorted:'依次点两柱短接，再晃表壳并保存。',observed:'切到电磁驱动，转动磁体再停下，等待 0.36 s。'})[k.condition]:'已集齐五次观察，比较记录。';
 }
 function cancelGrip(){
@@ -2305,12 +2360,14 @@ function wake(){
   cancelMotion();
   const state=lab.state;
   if(!M.active(state))return;
-  let previous=performance.now();
+  previous=performance.now();
   const tick=now=>{
     if(state!==lab.state||!M.active(state)){motion=0;return;}
-    const seconds=Math.min(.065,Math.max(0,(now-previous)/1000));
-    previous=now;
-    if(!lab.pause&&!document.hidden){
+    if(lab.pause||document.hidden)previous=null;
+    else{
+      const stamp=previous===null?now:Math.max(now,previous);
+      const seconds=previous===null?0:Math.min(.065,(stamp-previous)/1000);
+      previous=stamp;
       const sampling=state.meter.running||state.drive.observation?.stopAfter===null;
       M.advance(state,seconds*(state.scene==='tube'?.57:state.scene==='meter'?.86:1));
       if(!M.active(state)){motion=0;sync();return;}
@@ -2356,13 +2413,14 @@ function setCircuit(linked){
   sync();
   return true;
 }
+const terminalHint='再点另一接线柱，两端接好才短接。';
 function tapTerminal(point){
   if(lab.state.meter.running)return note('先等本轮指针观察结束，再改变接线。',true);
   if(lab.state.meter.shorted)return setCircuit(false);
   if(pendingTerminal?.point===point){pendingTerminal=null;note();render();return true;}
   if(pendingTerminal)return setCircuit(true);
   pendingTerminal={point};
-  note('再点另一接线柱，两端接好才短接。');
+  note(terminalHint);
   render();return true;
 }
 function shake(){
@@ -2416,10 +2474,11 @@ function summarize(){
   const sequence=targets.flat().map(key=>rows.find(row=>matches(row,key)));
   if(sequence.some(row=>!row))return null;
   const [solid,slit,open,shorted,rotated]=sequence;
-  return '完整铝管 '+fixed(solid.seconds,2)+' s，开缝铝管 '+fixed(slit.seconds,2)
+  const text='完整铝管 '+fixed(solid.seconds,2)+' s，开缝铝管 '+fixed(slit.seconds,2)
     +' s。同一磁体在完整铝管中通过得更慢，纵缝削弱主要环流。微安表开路的后段最大摆角 '+fixed(open.tailDeg,1)
     +'°，短接后 '+fixed(shorted.tailDeg,1)+'°。短接后摆幅衰减更快。'+pairText(rotated)+'，铝框同向跟转且较慢。停转磁体后 0.36 s 内，铝框角速度从 '
     +fixed(rotated.stopBefore,2)+' rad/s 变为 '+fixed(rotated.stopAfter,2)+' rad/s。';
+  return {text,ids:sequence.map(r=>r.id)};
 }
 function stateStatus(){
   if(currentSaved()&&M.record(lab.state)){
@@ -2446,7 +2505,7 @@ function eddyActions(s,need,row,saved){
   if(row&&!saved&&row.condition===need.condition)return ['recordBtn'];
   if(s.scene==='tube'){
     if(s.drop&&!s.drop.done)return [];
-    if(s.tube===need.condition&&s.drop)return [];
+    if(s.tube===need.condition)return [];
     return [need.condition==='solid'?'eddySolid':'eddySlit'];
   }
   if(s.scene==='meter'){
@@ -2654,7 +2713,7 @@ launch({
   showAnalysis:()=>!lab.done&&Boolean(summarize()),
   async demo(d){
     for(const [button,kind] of [['eddySolid','solid'],['eddySlit','slit']]){
-      await d.press(button,()=>setTube(kind));
+      if(lab.state.tube!==kind)await d.press(button,()=>setTube(kind));
       await d.press('eddyGrip',dropMagnet);
       while(M.active(lab.state))await d.wait(110);
       await d.wait(500);await d.record();
