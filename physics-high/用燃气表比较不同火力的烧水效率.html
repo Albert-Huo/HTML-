@@ -1225,6 +1225,8 @@ body #app #stage #playfield{position:relative;inset:auto}
     <div class="lab-area" id="labArea"><div class="playfield" id="playfield">
       <div id="labBench">
 <style id="gas-apparatus-style">
+#doneMask #okBtn{min-width:100px;min-height:50px;font-size:15px}
+#app #taskCard .control-content{display:flex!important;align-items:center;flex-wrap:wrap;gap:6px}
   #labBench{display:grid;grid-template-columns:minmax(0,1fr);gap:7px;max-width:590px;color:#e3f1ec}
   .gas-stage{position:relative;isolation:isolate}
   #gasCanvas{display:block;width:100%;height:auto;aspect-ratio:420/325;border-radius:8px}
@@ -1284,7 +1286,7 @@ body #app #stage #playfield{position:relative;inset:auto}
   #labBench{max-width:920px;grid-template-columns:minmax(0,1.32fr) minmax(0,1fr);align-items:start}
 
   #labBench > #gasBench{grid-column:1;grid-row:1 / span 4;width:min(100%,470px);margin-inline:auto}
-  #labBench > #flameHint{grid-column:2;grid-row:1}
+  #labBench > #flameHint{grid-column:2;grid-row:1;margin-top:24px}
   #labBench > .gas-caption{grid-column:2;grid-row:2}
   #labBench > .gas-values{grid-column:2;grid-row:3;grid-template-columns:repeat(2,minmax(0,1fr))}
   #labBench > .gas-section{grid-column:2;grid-row:4}
@@ -1587,7 +1589,7 @@ function renderRecords(){
       if(locked)return;
       lab.records = lab.records.filter(saved => saved.id !== record.id);
       lab.unread.delete(record.id);
-      invalidateResult();
+      if(lab.result?.usedRecords.includes(record.id))invalidateResult();
       note();renderRecords();sync();
     };
     removeCell.append(remove);
@@ -1609,7 +1611,11 @@ function storeRecord(record){
   if($('dataDock').classList.contains('collapsed'))lab.unread.add(id);
   note();renderRecords();sync();globalThis.labSoundBus?.play?.('success');return true;
 }
-let completionTrigger=null;
+let completionTrigger=null, resumeAfterDemo=null;
+function hasTrial(entry){
+  // 提前关火再换水时可能还没有记录，但气表已累计、火力仍保留。
+  return Boolean(entry&&(entry.records.length||entry.state.fire||entry.state.meter!==M.initialMeter));
+}
 function closeCompletion(){
   const dialog=$('doneMask');
   if(dialog.open)dialog.close();
@@ -1617,11 +1623,16 @@ function closeCompletion(){
 function restoreCompletionFocus(){
   const trigger=completionTrigger;
   completionTrigger=null;
-  if(!lab.done)return;
-  const focusable=[trigger,$('dataTab'),$('dataToggleBtn')].find(target=>target instanceof HTMLElement&&
+  if(!lab.done||$('doneMask').open)return;
+  const resume=resumeAfterDemo;
+  if(resume)returnToTrial(resume);
+  const next=resume&&!resume.done&&!resume.panelOpen
+    ? ['mediumFire','highFire','readStart','runHeat','readEnd','recordBtn','refill','analysisBtn'].map($) : [];
+  const focusable=[...next,trigger,$('dataTab'),$('dataToggleBtn')].find(target=>target instanceof HTMLElement&&
     target.tabIndex>=0&&!target.matches(':disabled')&&!target.closest('[hidden],[inert]')&&
     target.getClientRects().length>0&&getComputedStyle(target).visibility==='visible');
-  focusable?.focus();
+  focusable?.focus({preventScroll:true});
+  focusable?.scrollIntoView({block:'nearest',inline:'nearest',behavior:'instant'});
 }
 function analysis(){
   const trigger=document.activeElement;
@@ -1631,7 +1642,13 @@ function analysis(){
   lab.done=!lab.free;
   renderRecords();sync();dataPanel(true);
   if(lab.done){
-    completionTrigger=trigger;
+    resumeAfterDemo=lab.auto&&hasTrial(lab.demoSnapshot)?lab.demoSnapshot:null;
+    completionTrigger=resumeAfterDemo?null:trigger;
+    $('doneTitle').textContent=lab.auto?'演示完成':'实验完成';
+    $('doneDescription').textContent=resumeAfterDemo
+      ?'本次演示中，'+title(result.comparison.saver.fire)+'耗气较少，'+title(result.comparison.faster.fire)+'升温较快。关闭后回到原实验。'
+      :'两档测量已完成，可在数据面板查看耗气量和效率。';
+    $('okBtn').textContent=resumeAfterDemo?'返回我的实验':'查看结果';
     const dialog=$('doneMask');
     if(!dialog.open)dialog.showModal();
     $('okBtn').focus({preventScroll:true});
@@ -1678,6 +1695,7 @@ function restore(saved){
   Object.assign(lab,state);note();renderRecords();dataPanel(panelOpen);sync();specification.resume?.();
 }
 function reset(){
+  resumeAfterDemo=null;
   lab.token++;lab.auto=false;lab.pause=false;lab.freeFresh=false;lab.state=specification.create();
   globalThis.labSoundBus?.hush?.();
   lab.records=[];lab.unread=new Set();lab.nextId=1;lab.result=null;lab.done=false;
@@ -1688,13 +1706,13 @@ function reset(){
 function resetExploration(){
   const entry=structuredClone(lab.manual);
   reset();
-  restore({...entry,free:true,freeFresh:true,done:false});
+  restore({...entry,free:true,freeFresh:true,done:false,result:null});
 }
 function toggleFree(){
   if(lab.auto)return;
   if(!lab.free){
     lab.manual=snapshot();
-    lab.free=true;lab.freeFresh=true;lab.done=false;
+    lab.free=true;lab.freeFresh=true;invalidateResult();
     closeCompletion();
     note();renderRecords();sync();
     return;
@@ -1764,8 +1782,7 @@ function demonstrator(token){
     async analyze(){await sleep(AUTO_DEMO_TIMING.analysis,token);await this.press('analysisBtn',analysis);}
   };
 }
-function returnToTrial(){
-  const entry=lab.demoSnapshot;
+function returnToTrial(entry=lab.demoSnapshot){
   lab.demoSnapshot=null;
   reset();
   if(entry)restore(entry);
@@ -1789,11 +1806,45 @@ async function autoDemo(){
   }
 }
 function launch(spec){
+  // 查看结果后，原触点可能落在删除键上。
+  function protectConfirmation(event){
+   if(event.type!=='click'||!event.isTrusted||!event.detail)return;
+   const {left,right,top,bottom}=event.currentTarget.getBoundingClientRect();
+   const guard=new AbortController();
+   const block=e=>{
+    const touch=e.type==='touchstart';
+    if(!e.isTrusted||(touch?e.touches.length!==1:e.button!==0)||(e.type==='click'&&!e.detail))return;
+    // 按触点判定，浏览器合成的 click 可能被吸附到原按钮以外。
+    const {clientX:x,clientY:y}=touch?e.touches[0]:e;
+    if(x<left||x>=right||y<top||y>=bottom||Math.hypot(x-event.clientX,y-event.clientY)>16)return;
+    e.preventDefault();
+    e.stopPropagation();
+   };
+   for(const type of ['pointerdown','touchstart','click'])document.addEventListener(type,block,{capture:true,passive:false,signal:guard.signal});
+   setTimeout(()=>guard.abort(),500);
+  }
+  $('okBtn').addEventListener('click',protectConfirmation);
   specification=spec;
   for(const _ of spec.steps){const dot=document.createElement('span');dot.className='dot';$('dots').append(dot);}
   action('recordBtn',spec.record);action('analysisBtn',analysis);
-  $('freeBtn').onclick=toggleFree;$('autoDemoBtn').onclick=autoDemo;
-  $('resetBtn').onclick=()=>{if(lab.auto){lab.pause=!lab.pause;if(lab.pause)globalThis.labSoundBus?.hush?.();sync();}else if(lab.free)resetExploration();else reset();};
+  function showControls(){
+    $('taskCard').scrollIntoView({block:'nearest',inline:'nearest',behavior:'instant'});
+  }
+  $('freeBtn').onclick=()=>{
+    toggleFree();
+    if(lab.free||!lab.done)showControls();
+  };
+  $('autoDemoBtn').onclick=autoDemo;
+  $('resetBtn').onclick=()=>{
+    if(lab.auto){
+      lab.pause=!lab.pause;
+      if(lab.pause)globalThis.labSoundBus?.hush?.();
+      sync();
+      return;
+    }
+    if(lab.free)resetExploration();else reset();
+    showControls();
+  };
   $('okBtn').onclick=closeCompletion;
   $('doneMask').addEventListener('close',restoreCompletionFocus);
   $('doneMask').addEventListener('keydown',event=>{
