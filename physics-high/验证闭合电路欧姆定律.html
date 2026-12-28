@@ -491,6 +491,15 @@
   </style>
 
 <style id="lab14Styles">
+#doneMask #okBtn{min-width:100px;min-height:50px;font-size:15px}
+#app #taskCard :is(button,input,select),#app .toolbar button{min-height:44px}
+#app #taskCard input{font-size:16px}
+#app #recordBody button{min-height:44px}
+#app #recordBody input[type="checkbox"]{width:22px;height:22px;vertical-align:middle}
+#app #taskCard #verifyFields:not([hidden]){display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+#doneMask{width:100%;height:100%;max-width:none;max-height:none;margin:0;padding:0;border:0;background:transparent}
+#doneMask[open]{display:flex}
+#doneMask::backdrop{background:rgba(0,0,0,.5)}
 [hidden]{display:none!important}.dot.warning{background:var(--error)}#stage{height:650px;max-height:none;min-height:0;touch-action:pan-y pinch-zoom}#labCanvas{display:block;touch-action:none}.lab-area{bottom:12px}.dock-body label{display:grid;gap:5px;font-size:12px;color:#d4e5f5}.dock-body input{width:100%;min-width:0;background:#122333;border:1px solid #557184;border-radius:6px;color:#f3f8ff;padding:9px;font-size:14px}.dock-body>div{min-width:0}#readingFields,#freeControls{display:grid;gap:8px}.input-pair{display:grid;grid-template-columns:1fr 1fr;gap:8px}#readingFields>button,#freeControls>button{width:100%}.data-notice{display:inline-grid;place-items:center;min-width:18px;height:18px;border-radius:10px;font-size:10px;background:#f34751;color:white;vertical-align:super;animation:badgePulse 1s infinite}@keyframes badgePulse{50%{box-shadow:0 0 0 4px #f3475144}}.record{width:100%;border-collapse:collapse;font-size:12px}.record th,.record td{padding:6px 3px;border-bottom:1px solid #ffffff25;text-align:center}.record input{width:20px;height:20px}.record button{font-size:11px;padding:5px}.record .excluded{opacity:.5}#graph{display:block;width:100%;height:auto;max-height:220px}#analysisResult{font-size:13px;line-height:1.8;color:#cdeadd}.formula{color:#9bd3ff}.flash{animation:lampFlash .3s 2}@keyframes lampFlash{50%{filter:brightness(2.5)}}
 .lab14-demo .toolbar{position:sticky;bottom:6px;z-index:86;background:rgba(12,24,34,.93);padding:5px;border-radius:9px}
 @media(min-width:721px){.drawer,.drawer.collapsed{width:164px;background:rgba(17,32,45,.72);overflow:visible}.drawer .dock-header{border:1px solid #9bbcd133;border-radius:9px;background:rgba(17,32,45,.72);cursor:move;touch-action:none}.drawer .dock-body{position:absolute;top:45px;right:0;width:286px;max-height:410px;overflow:auto;border:1px solid #9bbcd133;border-radius:10px;background:rgba(11,25,38,.83);backdrop-filter:blur(8px)}.drawer.data .dock-body{width:380px}}
@@ -1227,13 +1236,13 @@
 
   <div class="toast" id="toast">提示</div>
 
-  <div class="modal-mask" id="doneMask">
+  <dialog class="modal-mask" id="doneMask" aria-labelledby="doneTitle" aria-describedby="doneDescription">
     <div class="modal">
-      <h3>实验完成</h3>
-      <p>你已用四组负载读数检验闭合电路欧姆定律。</p>
-      <button id="okBtn" class="ok">OK</button>
+      <h3 id="doneTitle">实验完成</h3>
+      <p id="doneDescription">你已用四组负载读数检验闭合电路欧姆定律。</p>
+      <button id="okBtn" class="ok" type="button">OK</button>
     </div>
-  </div>
+  </dialog>
 
   <div class="explanation">
     <h2>实验名：验证闭合电路欧姆定律</h2>
@@ -1276,7 +1285,7 @@ const ClosedCircuitModel=(()=>{
    if(new Set(active.map(row=>row.group)).size!==1)return bad('请使用同一电源及模式的记录。');
    const loads=new Set(active.map(row=>row.R));
    if(loads.size!==active.length)return bad('重复负载不能参加本次比较。');
-   if(Math.max(...loads)-Math.min(...loads)<6)return bad('请增大负载变化范围，所选 R 至少相差 6 Ω。');
+   if(Math.max(...loads)-Math.min(...loads)<6-1e-10)return bad('请增大负载变化范围，所选 R 至少相差 6 Ω。');
    return {ok:true,active};
  }
  function compare(rows){
@@ -1334,9 +1343,34 @@ function checkFlash(){clearTimeout(checkTimer);$('#checkmark').classList.add('ac
 function result(r){state.warning=!r.ok&&!state.freeMode;if(!r.ok){toast(r.error);status(r.error);$('#hintLamp').classList.add('flash');setTimeout(()=>$('#hintLamp').classList.remove('flash'),600);}sync();return r.ok;}
 function act(fn){if((state.autoPlaying||state.pendingRecord)&&!state.demoAction)return false;const phase=state.lab.phase,r=fn();if(r.ok){state.warning=false;if(phase!==state.lab.phase)checkFlash();status(state.lab.power?'通电读表，请快速记录':state.freeMode?'自由探索':'已断电，可接线或调节');}return result(r);}
 function progress(){const s=state.lab;$('#taskStep').textContent=`关卡 ${s.phase+1} / 5`;$('#taskText').textContent=tasks[s.phase].text;$('#taskHint').textContent=tasks[s.phase].hint;$('#hintPop').textContent=hints[s.phase];$('#dots').innerHTML=tasks.map((_,i)=>`<span class="dot ${s.completed||i<s.phase?'done':i===s.phase?(state.warning?'warning':'active'):''}"></span>`).join('');$('#taskCard').classList.toggle('free-mode',state.freeMode);$('#taskCard').dataset.mode=state.freeMode?'free':'challenge';}
+function taskActions(s,free,pending){
+ const idle=!s.power&&!pending&&!s.completed;
+ const active=s.records.filter(row=>row.included);
+ const advance=s.phase===0?s.connections.length===M.requiredEdges.length:
+  s.phase===1?s.records.length>0&&s.openedCount>0:s.phase===2&&active.length>=4;
+ const read=!pending&&s.power&&(s.phase===1||s.phase===2)&&s.recordedSession!==s.session;
+ return {advance:!free&&idle&&advance,read:free||read,analyze:free||idle&&s.phase===3,
+  verify:!free&&idle&&s.phase===4&&!!s.analysis};
+}
+function syncInputs(){
+ const free=state.freeMode;
+ const empty=id=>!$('#'+id).value.trim();
+ $('#recordBtn').hidden=!free&&($('#readingFields').hidden||empty('iInput')||empty('uInput'));
+ $('#finishBtn').hidden=$('#verifyFields').hidden||empty('sumInput');
+}
+for(const id of ['iInput','uInput','sumInput'])$('#'+id).addEventListener('input',syncInputs);
+function decimal(id){
+ const text=$('#'+id).value.trim();
+ return /^(?:\d+(?:\.\d{0,2}0*)?|\.\d{1,2}0*)$/.test(text)&&Number.isFinite(Number(text));
+}
 function sync(){const s=state.lab;document.body.classList.toggle('lab14-demo',state.autoPlaying);progress();$('#modeTag').textContent=s.completed&&student?'演示模式 · 已完成':state.autoPlaying?(state.autoPaused?'演示模式 · 已暂停':'演示模式 · 自动运行'):state.freeMode?'自由模式 · 自主探索':s.completed?'闯关模式 · 已通关':`闯关模式 · 关卡 ${s.phase+1}/5`;
  $('#resetBtn').textContent=state.autoPlaying?(state.autoPaused?'继续演示':'暂停演示'):state.freeMode?'重置操作':'重置关卡';$('#autoDemoBtn').textContent=state.autoPlaying?'退出演示':'演示模式';$('#freeBtn').textContent=state.freeMode?'退出自由模式':'自由模式';$('#freeBtn').disabled=state.autoPlaying||state.pendingRecord;$('#autoDemoBtn').disabled=state.freeMode;$('#freeControls').hidden=!state.freeMode;
- $('#runBtn').hidden=state.freeMode||s.phase>=3;$('#runBtn').textContent=s.phase===0?'检查接线与最大阻值':s.phase===1?'第一组已断电，继续':'检查四组负载';$('#readingFields').hidden=!(state.freeMode||s.phase===1||s.phase===2);$('#analyzeBtn').hidden=!(state.freeMode||s.phase===3);$('#verifyFields').hidden=state.freeMode||s.phase!==4||s.completed;
+ const buttons=taskActions(s,state.freeMode,state.pendingRecord);
+ $('#runBtn').hidden=!buttons.advance;
+ $('#runBtn').textContent=s.phase===0?'检查接线与最大阻值':s.phase===1?'第一组已断电，继续':'检查四组负载';
+ $('#readingFields').hidden=!buttons.read;
+ $('#analyzeBtn').hidden=!buttons.analyze;
+ $('#verifyFields').hidden=!buttons.verify;
  for(const n of document.querySelectorAll('#controlDock input,#controlDock select,#controlDock button:not(.sheet-close):not(#controlToggleBtn),[data-task-observations] :is(button,input,select),#recordBody button,#recordBody input'))n.disabled=state.autoPlaying||state.pendingRecord;
  const a=s.analysis;
  const previousRevision=$('#sumInput').dataset.revision;
@@ -1349,7 +1383,7 @@ function sync(){const s=state.lab;document.body.classList.toggle('lab14-demo',st
  $('#analysisResult').hidden=!a;
  $('#analysisResult').innerHTML=a?
    `<b>对照 ${a.n} 组实测</b><br>电源 E = ${a.E.toFixed(2)} V，r = ${a.r.toFixed(2)} Ω<br>电流最大差值 ${a.maxDeltaI.toFixed(3)} A<br>U + Ir 与 E 的最大差值 ${a.maxDeltaE.toFixed(3)} V<br><strong>${a.supported?'在估读误差范围内，两组对照均支持定律。':'实测偏差超出估读范围，请核查原记录。'}</strong>`:'';
- renderRecords();syncPanels();draw();}
+ syncInputs();renderRecords();syncPanels();draw();}
 function renderRecords(){
  const rows=state.lab.records,a=state.lab.analysis;
  const comparisons=new Map(a?.samples.map(sample=>[sample.id,sample])??[]);
@@ -1389,7 +1423,10 @@ $('#recordBody').addEventListener('click',e=>{
 });
 function isMobile(){return stage.clientWidth<=720;}
 function syncPanels(){const c=!controlDock.classList.contains('collapsed'),d=!dataDock.classList.contains('collapsed');$('#mobileTabs').classList.toggle('attached',isMobile()&&d);for(const[tab,open]of[[$('#experimentTab'),c],[$('#dataTab'),d]]){tab.classList.toggle('active',open);tab.setAttribute('aria-expanded',String(open));}$('#controlToggleBtn').textContent=c?'收起':'展开';$('#dataToggleBtn').textContent=d?'收起':'展开';for(const n of[controlDock,dataDock]){if(isMobile()){n.style.left='';n.style.top='';n.style.right='';const body=n.querySelector('.dock-body');body.style.left='';body.style.top='';body.style.right='';}else{const a=state.anchors[n.id];if(a.x===null)a.x=stage.clientWidth-180;n.style.left=clamp(a.x,0,stage.clientWidth-164)+'px';n.style.top=clamp(a.y,0,stage.clientHeight-44)+'px';n.style.right='auto';const body=n.querySelector('.dock-body'),bw=n===dataDock?380:286,bx=clamp(a.x>=bw+8?a.x-bw-8:a.x+172,8,stage.clientWidth-bw-8);body.style.left=(bx-a.x)+'px';body.style.right='auto';const bh=Math.min(410,body.offsetHeight||180);body.style.top=(clamp(a.y,8,stage.clientHeight-bh-8)-a.y)+'px';}}}
-function panel(n,collapsed){n.classList.toggle('collapsed',collapsed);n.style.zIndex=collapsed?'50':'60';(n===controlDock?dataDock:controlDock).style.zIndex=collapsed?'60':'55';if(n===dataDock&&!collapsed)state.unseen.clear();syncPanels();renderRecords();}
+function panel(n,collapsed){
+ // 操作区移到任务卡后由卡片布局，不再打开空的浮动面板。
+ if(n===controlDock&&n.hasAttribute('data-task-actions'))collapsed=true;
+ n.classList.toggle('collapsed',collapsed);n.style.zIndex=collapsed?'50':'60';(n===controlDock?dataDock:controlDock).style.zIndex=collapsed?'60':'55';if(n===dataDock&&!collapsed)state.unseen.clear();syncPanels();renderRecords();}
 for(const[id,n]of[['controlToggleBtn',controlDock],['dataToggleBtn',dataDock],['experimentTab',controlDock],['dataTab',dataDock]])$('#'+id).onclick=()=>panel(n,!n.classList.contains('collapsed'));
 $('#controlSheetCloseBtn').onclick=()=>panel(controlDock,true);$('#dataSheetCloseBtn').onclick=()=>panel(dataDock,true);
 for(const n of[controlDock,dataDock]){let drag=null;const h=n.querySelector('.dock-header');h.addEventListener('pointerdown',e=>{if(isMobile()||e.target.closest('button'))return;drag={id:e.pointerId,x:e.clientX,y:e.clientY,ox:state.anchors[n.id].x,oy:state.anchors[n.id].y};h.setPointerCapture(e.pointerId);n.style.zIndex='65';e.preventDefault();});h.addEventListener('pointermove',e=>{if(!drag||e.pointerId!==drag.id)return;state.anchors[n.id]={x:clamp(drag.ox+e.clientX-drag.x,0,stage.clientWidth-164),y:clamp(drag.oy+e.clientY-drag.y,0,stage.clientHeight-44)};syncPanels();});const end=()=>{if(!drag)return;const a=state.anchors[n.id];if(a.x<20)a.x=8;if(a.x>stage.clientWidth-190)a.x=stage.clientWidth-172;drag=null;syncPanels();};h.addEventListener('pointerup',end);h.addEventListener('pointercancel',()=>drag=null);}
@@ -1692,7 +1729,14 @@ function begin(kind,p){if(kind.startsWith('wire')&&state.lab.power){result({ok:f
   const before=Math.abs(p.x-slider.x)<=15*s?(state.lab.R-2)/12:(p.x-track.x)/track.w;
   state.drag.grip={before,start:p};
  }
- if(kind==='switch'){const changed=act(()=>M.power(state.lab));if(changed)clearEntry();return changed;}if(kind==='meterA'||kind==='meterV'){state.zoom=kind==='meterA'?'A':'V';draw();}if(kind==='closeZoom'){state.zoom=null;draw();}return true;}
+ if(kind==='switch'){const changed=act(()=>M.power(state.lab));if(changed){
+   clearEntry();
+   if(state.lab.power&&!state.freeMode){
+    if(state.lab.phase>2)status('请断开刀闸后继续');
+    else if(state.lab.records.some(r=>r.R===state.lab.R))status('该负载已测，请断电换档');
+   }
+  }
+  return changed;}if(kind==='meterA'||kind==='meterV'){state.zoom=kind==='meterA'?'A':'V';draw();}if(kind==='closeZoom'){state.zoom=null;draw();}return true;}
 function move(kind,p){if(kind.startsWith('wire')){state.drag.current={x:clamp(p.x,6,W-6),y:clamp(p.y,6,H-6)};draw();}if(kind==='slider'){
     const g=state.drag.grip,travel=geometry.circuit.track.w/2;
     const raw=g.before+(p.x-g.start.x)/(2*travel);
@@ -1821,23 +1865,70 @@ for(const type of ['pointercancel','lostpointercapture']){
  });
 }
 for(const type of ['blur','resize','orientationchange'])window.addEventListener(type,cancelManual);
-function clearEntry(){$('#iInput').value='';$('#uInput').value='';}
-function invoke(id){if(state.pendingRecord||state.autoPlaying&&!state.demoAction)return false;const s=state.lab;let good=false;if(id==='recordBtn'){
+function clearEntry(){$('#iInput').value='';$('#uInput').value='';syncInputs();}
+function invoke(id){if(state.pendingRecord||state.autoPlaying&&!state.demoAction)return false;const s=state.lab;let good=false;
+ if($('#'+id).closest('[hidden]'))return false;
+ const fields={recordBtn:['iInput','uInput'],finishBtn:['sumInput'],newBatteryBtn:['batteryE','batteryR']}[id];
+ if(fields&&!fields.every(decimal))return result({ok:false,error:'请输入十进制数，保留到小数点后两位。'});
+ if(id==='recordBtn'){
  const before=s.records.length;good=act(()=>M.record(s,$('#iInput').value,$('#uInput').value));if(!good)return false;if(s.records.length!==before+1)throw new Error('RECORD_NOT_PERSISTED');if(dataDock.classList.contains('collapsed'))state.unseen.add(s.records.at(-1).id);
  const operation=++state.recordRunId,autoToken=state.autoPlaying?state.autoRunId:null;state.pendingRecord=true;panel(controlDock,true);status('本组已记录，观察刀闸断开');sync();
  if(autoToken!==null){const p=hotspot('switch');demoSceneVisible(p);state.cursor={...p,down:false};}
- return (async()=>{try{await wait(AUTO_DEMO_TIMING.cursorPress,autoToken,operation);state.demoAction=true;begin('switch',hotspot('switch'));state.drag=null;state.demoAction=state.autoPlaying;$('#iInput').value='';$('#uInput').value='';status('本组已记录，刀闸已断开');sync();await wait(AUTO_DEMO_TIMING.observePrimary,autoToken,operation);panel(controlDock,false);return true;}catch(error){if(!['RECORD_CANCELLED','AUTO_CANCELLED'].includes(error.message)){console.error('Closed-circuit record/open failed:',error);M.power(state.lab,false);status('记录动作中断，请重新测量');}return false;}finally{if(operation===state.recordRunId){state.pendingRecord=false;state.demoAction=false;sync();}}})();
- }else if(id==='runBtn')good=act(()=>M.advance(s));else if(id==='analyzeBtn'){good=act(()=>M.analyze(s));if(good){panel(dataDock,false);status('已对照实测与理论，请完成最后一组计算');}}else if(id==='finishBtn'){good=act(()=>M.tidy(s,$('#sumInput').value));if(good){state.wires=freshWires();$('#okBtn').textContent=student?'返回我的实验':'查看结果';$('#doneMask').style.display='flex';status('实验完成');checkFlash();}}else if(id==='newBatteryBtn'){good=act(()=>M.changeBattery(s,Number($('#batteryE').value),Number($('#batteryR').value)));if(good){state.unseen.clear();clearEntry();toast('电池已更换，当前自由记录已清空。');}}sync();return good;}
-for(const id of['recordBtn','runBtn','analyzeBtn','finishBtn','newBatteryBtn'])$('#'+id).onclick=()=>invoke(id);$('#okBtn').onclick=()=>{
- if(student)restoreStudent();
- else $('#doneMask').style.display='none';
-};
+ return (async()=>{try{await wait(AUTO_DEMO_TIMING.cursorPress,autoToken,operation);if(s!==state.lab)return false;
+ state.demoAction=true;
+ if(s.power)begin('switch',hotspot('switch'));
+ state.drag=null;state.demoAction=state.autoPlaying;$('#iInput').value='';$('#uInput').value='';status('本组已记录，刀闸已断开');sync();await wait(AUTO_DEMO_TIMING.observePrimary,autoToken,operation);panel(controlDock,false);return true;}catch(error){if(!['RECORD_CANCELLED','AUTO_CANCELLED'].includes(error.message)){console.error('Closed-circuit record/open failed:',error);M.power(state.lab,false);status('记录动作中断，请重新测量');}return false;}finally{if(operation===state.recordRunId){state.pendingRecord=false;state.demoAction=false;sync();}}})();
+ }else if(id==='runBtn')good=act(()=>M.advance(s));else if(id==='analyzeBtn'){good=act(()=>M.analyze(s));if(good){panel(dataDock,false);status('已对照实测与理论，请完成最后一组计算');}}else if(id==='finishBtn'){good=act(()=>M.tidy(s,$('#sumInput').value));if(good){state.wires=freshWires();$('#okBtn').textContent=student?'返回我的实验':'查看结果';$('#doneTitle').textContent=student?'演示完成':'实验完成';
+ $('#doneMask').showModal();$('#okBtn').focus({preventScroll:true});status('实验完成');checkFlash();}}else if(id==='newBatteryBtn'){good=act(()=>M.changeBattery(s,Number($('#batteryE').value),Number($('#batteryR').value)));if(good){state.unseen.clear();clearEntry();toast('电池已更换，当前自由记录已清空。');}}sync();return good;}
+for(const id of['recordBtn','runBtn','analyzeBtn','finishBtn','newBatteryBtn'])$('#'+id).onclick=()=>invoke(id);
+{
+  const dialog=$('#doneMask'),ok=$('#okBtn');
+  // 操作推进后，同一触点可能落在下一步的按钮上。
+  function protectConfirmation(event){
+   if(event.type!=='click'||!event.isTrusted||!event.detail)return;
+   const {left,right,top,bottom}=event.currentTarget.getBoundingClientRect();
+   const guard=new AbortController();
+   const block=e=>{
+    const touch=e.type==='touchstart';
+    if(!e.isTrusted||(touch?e.touches.length!==1:e.button!==0)||(e.type==='click'&&!e.detail))return;
+    // 按触点判定，浏览器合成的 click 可能被吸附到原按钮以外。
+    const {clientX:x,clientY:y}=touch?e.touches[0]:e;
+    if(x<left||x>=right||y<top||y>=bottom||Math.hypot(x-event.clientX,y-event.clientY)>16)return;
+    e.preventDefault();
+    e.stopPropagation();
+   };
+   for(const type of ['pointerdown','touchstart','click'])document.addEventListener(type,block,{capture:true,passive:false,signal:guard.signal});
+   setTimeout(()=>guard.abort(),500);
+  }
+  $('#okBtn').addEventListener('click',protectConfirmation);
+  let returning=false;
+  for(const id of ['runBtn','analyzeBtn','finishBtn']){
+    $('#'+id).addEventListener('click',event=>{
+      if(!state.freeMode&&!state.autoPlaying)protectConfirmation(event);
+    },true);
+  }
+  dialog.addEventListener('keydown',event=>{
+    if(event.key==='Tab'){event.preventDefault();ok.focus({preventScroll:true});}
+  });
+  dialog.addEventListener('cancel',event=>{event.preventDefault();ok.click();});
+  dialog.addEventListener('close',()=>{
+    if(dialog.open)return;
+    const entry=returning?$('#autoDemoBtn'):[$('#dataTab'),$('#dataToggleBtn')].find(el=>el.getClientRects().length&&getComputedStyle(el).visibility==='visible');
+    entry?.focus({preventScroll:true});
+    entry?.scrollIntoView({block:'nearest',inline:'nearest',behavior:'instant'});
+  });
+  ok.onclick=()=>{
+    returning=!!student;
+    dialog.close();
+    if(returning)restoreStudent();
+  };
+}
 let student=null;
 function saveStudent(){
  cancelManual();
  const {lab,wires,anchors,warning,zoom,unseen}=state;
  return {
-  world:{lab,wires,anchors,warning,zoom,unseen:new Set(unseen)},
+  world:{lab,wires,anchors:clone(anchors),warning,zoom,unseen:new Set(unseen)},
   draft:['iInput','uInput','sumInput'].map(id=>[id,document.getElementById(id).value]),
   status:$('#statusTag').textContent, top:scrollY,
   panels:[controlDock,dataDock].map(n=>({
@@ -1849,6 +1940,9 @@ function restoreStudent(){
  if(!student)return;
  const saved=student;
  student=null;
+ restoreSnapshot(saved);
+}
+function restoreSnapshot(saved){
  reset();
  window.labSoundBus?.hush?.();
  Object.assign(state,saved.world);
@@ -1857,6 +1951,7 @@ function restoreStudent(){
  sync();
  resize();
  for(const [id,value] of saved.draft)document.getElementById(id).value=value;
+ syncInputs();
  $('#statusTag').textContent=saved.status;
  docks.forEach((n,i)=>{
   n.style.zIndex=saved.panels[i].z;
@@ -1864,17 +1959,49 @@ function restoreStudent(){
  });
  window.scrollTo({top:saved.top,behavior:'instant'});
 }
-function reset(){state.recordRunId++;state.pendingRecord=false;state.autoRunId++;state.autoPlaying=false;state.autoPaused=false;state.demoAction=false;state.cursor=null;state.drag=null;state.userPan=null;state.zoom=null;state.warning=false;state.unseen.clear();if(state.freeMode){state.lab=clone(state.freeStart.lab);state.wires=clone(state.freeStart.wires);state.lab.free=true;state.lab.power=false;}else{state.lab=M.create();state.wires=freshWires();}$('#doneMask').style.display='none';$('#hintPop').classList.remove('open');$('#hintLamp').setAttribute('aria-expanded','false');$('#checkmark').classList.remove('active');clearTimeout(checkTimer);clearTimeout(toastTimer);$('#toast').classList.remove('show');clearEntry();$('#sumInput').value='';state.anchors={controlDock:{x:null,y:12},dataDock:{x:null,y:62}};panel(controlDock,true);panel(dataDock,true);sync();resize();status(state.freeMode?'自由探索':'待接线');}
-$('#resetBtn').onclick=()=>{if(state.autoPlaying){state.autoPaused=!state.autoPaused;sync();status(state.autoPaused?'演示已暂停':'演示继续');if(!state.autoPaused&&state.cursor)demoSceneVisible(state.cursor);}else reset();};
-$('#freeBtn').onclick=()=>{if(state.autoPlaying||student||state.pendingRecord)return;cancelManual();if(!state.freeMode){state.freeReturn={lab:clone(state.lab),wires:clone(state.wires),unseen:state.unseen};state.unseen=new Set();M.power(state.lab,false);state.freeMode=true;state.lab=M.create();state.lab.free=true;state.lab.connections=clone(state.freeReturn.lab.connections);state.lab.R=14;state.wires=clone(state.freeReturn.wires);state.freeStart={lab:clone(state.lab),wires:clone(state.wires)};}else{state.lab=clone(state.freeReturn.lab);state.wires=clone(state.freeReturn.wires);state.lab.power=false;state.freeMode=false;state.lab.free=false;state.freeStart=null;state.unseen=state.freeReturn.unseen;state.freeReturn=null;}state.zoom=null;state.warning=false;if(!dataDock.classList.contains('collapsed'))state.unseen.clear();clearEntry();$('#sumInput').value='';$('#doneMask').style.display='none';sync();resize();status(state.freeMode?'自由探索':'已恢复闯关状态');};
+function reset(){state.recordRunId++;state.pendingRecord=false;state.autoRunId++;state.autoPlaying=false;state.autoPaused=false;state.demoAction=false;state.cursor=null;state.drag=null;state.userPan=null;state.zoom=null;state.warning=false;state.unseen.clear();if(state.freeMode){state.lab=clone(state.freeStart.lab);state.wires=clone(state.freeStart.wires);state.lab.free=true;state.lab.power=false;syncBattery();}else{state.lab=M.create();state.wires=freshWires();}$('#doneMask').close();$('#hintPop').classList.remove('open');$('#hintLamp').setAttribute('aria-expanded','false');$('#checkmark').classList.remove('active');clearTimeout(checkTimer);clearTimeout(toastTimer);$('#toast').classList.remove('show');clearEntry();$('#sumInput').value='';state.anchors={controlDock:{x:null,y:12},dataDock:{x:null,y:62}};panel(controlDock,true);panel(dataDock,true);sync();resize();status(state.freeMode?'自由探索':'待接线');}
+$('#resetBtn').onclick=()=>{if(state.autoPlaying){state.autoPaused=!state.autoPaused;state.resumeAt=performance.now();sync();status(state.autoPaused?'演示已暂停':'演示继续');if(!state.autoPaused&&state.cursor)demoSceneVisible(state.cursor);}else reset();};
+function syncBattery(){
+ $('#batteryE').value=state.lab.battery.E.toFixed(2);
+ $('#batteryR').value=state.lab.battery.r.toFixed(2);
+}
+$('#freeBtn').onclick=()=>{
+ if(state.autoPlaying||student||state.pendingRecord)return;
+ if(state.lab.power){result({ok:false,error:'先断开刀闸，再切换模式。'});return;}
+ cancelManual();
+ if(state.freeMode){
+  const saved=state.freeReturn;
+  state.freeMode=false;state.freeStart=null;state.freeReturn=null;
+  restoreSnapshot(saved);
+  return;
+ }
+ state.freeReturn=saveStudent();
+ const lab=M.create();
+ lab.free=true;lab.connections=clone(state.lab.connections);
+ state.freeMode=true;state.freeStart={lab,wires:clone(state.wires)};
+ reset();
+};
 function demoVisible(top,bottom){if(!state.autoPaused)revealDemo(top,bottom);}
 function demoSceneVisible(...points){const r=canvas.getBoundingClientRect();demoVisible(r.top+Math.min(...points.map(p=>p.y-12)),r.top+Math.max(...points.map(p=>p.y+16)));}
 function checkpoint(token){if(token!==state.autoRunId||!state.autoPlaying)throw new Error('AUTO_CANCELLED');}
-async function wait(ms,token,operation=null){let elapsed=0,last=performance.now();while(elapsed<ms){await new Promise(r=>setTimeout(r,16));if(operation!==null&&operation!==state.recordRunId)throw new Error('RECORD_CANCELLED');if(token!==null)checkpoint(token);const now=performance.now();if(!state.autoPaused)elapsed+=Math.min(now-last,40);last=now;}}
+async function wait(ms,token,operation=null){let elapsed=0,last=performance.now();while(elapsed<ms){await new Promise(r=>setTimeout(r,16));if(operation!==null&&operation!==state.recordRunId)throw new Error('RECORD_CANCELLED');if(token!==null)checkpoint(token);const now=performance.now();if(!state.autoPaused&&!document.hidden)elapsed+=clamp(now-Math.max(last,state.resumeAt||0),0,40);last=Math.max(last,now);}}
 function hotspot(name){if(name==='slider')return {...geometry.circuit.slider};const h=geometry.hotspots[name];if(!h)throw new Error('AUTO_HOTSPOT_MISSING:'+name);return{x:h.x+h.w/2,y:h.y+h.h/2};}
 async function demoDrag(name,to,token){const from=hotspot(name);demoSceneVisible(from,to);state.cursor={...from,down:false};await wait(AUTO_DEMO_TIMING.cursorPress,token);state.demoAction=true;begin(name,from);state.demoAction=false;for(let n=1;n<=32;n++){await wait(AUTO_DEMO_TIMING.actionMotion/32,token);const p={x:from.x+(to.x-from.x)*n/32,y:from.y+(to.y-from.y)*n/32};state.demoAction=true;move(name,p);state.demoAction=false;state.cursor={...p,down:true};}state.demoAction=true;end(name,to);state.demoAction=false;state.cursor={...to,down:false};await wait(AUTO_DEMO_TIMING.observePrimary,token);}
-async function demoTap(name,token){const p=hotspot(name);demoSceneVisible(p);state.cursor={...p,down:false};await wait(AUTO_DEMO_TIMING.buttonAim,token);state.demoAction=true;const good=begin(name,p);state.demoAction=false;state.drag=null;if(good===false)throw new Error('AUTO_ACTION_REJECTED:'+name);state.cursor={...p,down:true};await wait(AUTO_DEMO_TIMING.cursorPress,token);state.cursor.down=false;await wait(AUTO_DEMO_TIMING.observePrimary,token);}
-async function demoButton(id,token,values={}){panel(controlDock,false);await wait(AUTO_DEMO_TIMING.panelReveal,token);for(const[k,v]of Object.entries(values))$('#'+k).value=v;const e=$('#'+id);const rect=e.getBoundingClientRect();demoVisible(rect.top-55,rect.bottom+8);const r=e.getBoundingClientRect(),c=canvas.getBoundingClientRect();state.cursor={x:r.left+r.width/2-c.left,y:r.top+r.height/2-c.top,down:false,target:id};await wait(AUTO_DEMO_TIMING.buttonAim,token);const before=state.lab.records.length;state.demoAction=true;const good=await invoke(id);checkpoint(token);state.demoAction=false;if(!good)throw new Error('AUTO_ACTION_REJECTED:'+id);if(id==='recordBtn'&&state.lab.records.length!==before+1)throw new Error('AUTO_RECORD_NOT_PERSISTED:'+id);await wait(AUTO_DEMO_TIMING.recordConfirm,token);panel(controlDock,true);if(id==='recordBtn')await wait(AUTO_DEMO_TIMING.observePrimary,token);}
+async function demoTap(name,token){const p=hotspot(name);demoSceneVisible(p);state.cursor={...p,down:false};await wait(AUTO_DEMO_TIMING.buttonAim,token);state.demoAction=true;const good=begin(name,p);state.demoAction=false;state.drag=null;if(good===false)throw new Error('AUTO_ACTION_REJECTED:'+name);state.cursor={...p,down:true};
+ // 合闸后读数框会撑高任务卡。布局更新后，把刀闸和按压点一起留在视口内。
+ const pressed=state.cursor;
+ const revealSwitch=()=>{
+  if(state.cursor===pressed&&token===state.autoRunId)demoSceneVisible(pressed,hotspot(name));
+ };
+ requestAnimationFrame(revealSwitch);
+ await wait(AUTO_DEMO_TIMING.cursorPress,token);
+ state.cursor.down=false;revealSwitch();await wait(AUTO_DEMO_TIMING.observePrimary,token);}
+async function demoButton(id,token,values={}){panel(controlDock,false);await wait(AUTO_DEMO_TIMING.panelReveal,token);for(const[k,v]of Object.entries(values))$('#'+k).value=v;
+ syncInputs();
+ await wait(80,token);
+ const e=$('#'+id);const rect=e.getBoundingClientRect();
+ if(!rect.width||!rect.height)throw Error('AUTO_TARGET_HIDDEN:'+id);
+ demoVisible(rect.top-55,rect.bottom+8);const r=e.getBoundingClientRect(),c=canvas.getBoundingClientRect();state.cursor={x:r.left+r.width/2-c.left,y:r.top+r.height/2-c.top,down:false,target:id};await wait(AUTO_DEMO_TIMING.buttonAim,token);const before=state.lab.records.length;state.demoAction=true;const good=await invoke(id);checkpoint(token);state.demoAction=false;if(!good)throw new Error('AUTO_ACTION_REJECTED:'+id);if(id==='recordBtn'&&state.lab.records.length!==before+1)throw new Error('AUTO_RECORD_NOT_PERSISTED:'+id);await wait(AUTO_DEMO_TIMING.recordConfirm,token);panel(controlDock,true);if(id==='recordBtn')await wait(AUTO_DEMO_TIMING.observePrimary,token);}
 function revealDemo(target, end = target) {
   const inset = 20;
   const toolbar = document.querySelector('.toolbar');
@@ -1921,7 +2048,31 @@ async function autoDemo(){if(state.autoPlaying){restoreStudent();return;}
  finally{if(token===state.autoRunId){state.autoPlaying=false;state.autoPaused=false;state.demoAction=false;state.cursor=null;state.drag=null;M.power(state.lab,false);sync();if(state.lab.completed)status(student?'演示完成':'实验完成');}}}
 $('#autoDemoBtn').onclick=autoDemo;
 $('#hintLamp').addEventListener('click',()=>{$('#hintPop').textContent=hints[state.lab.phase];$('#hintPop').classList.toggle('open');$('#hintLamp').setAttribute('aria-expanded',String($('#hintPop').classList.contains('open')));});
-function frame(){if(state.autoPlaying&&!state.autoPaused)draw();raf=requestAnimationFrame(frame);}window.addEventListener('pagehide',()=>{state.autoRunId++;state.autoPlaying=false;M.power(state.lab,false);cancelAnimationFrame(raf);cancelAnimationFrame(layoutFrame);observer.disconnect();toolObserver.disconnect();clearTimeout(toastTimer);clearTimeout(checkTimer);clearTimeout(resizeTimer);});document.addEventListener('visibilitychange',()=>{if(document.hidden&&state.autoPlaying){state.autoPaused=true;sync();status('演示已暂停');}});
+function frame(){if(state.autoPlaying&&!state.autoPaused)draw();raf=requestAnimationFrame(frame);}
+window.addEventListener('pagehide',event=>{
+ const pending=state.pendingRecord&&!student;
+ state.recordRunId++;state.pendingRecord=false;
+ if(student){$('#doneMask').close();restoreStudent();}
+ cancelManual();
+ const powered=state.lab.power;
+ if(powered)M.power(state.lab,false);
+ if(pending||powered){
+  clearEntry();sync();status(pending?'本组已记录，刀闸已断开':'已断电，请重新闭合后读数');
+ }
+ cancelAnimationFrame(raf);cancelAnimationFrame(layoutFrame);layoutFrame=0;
+ if(!event.persisted){observer.disconnect();toolObserver.disconnect();}
+ clearTimeout(resizeTimer);
+});
+window.addEventListener('pageshow',event=>{
+ if(!event.persisted)return;
+ state.resumeAt=performance.now();sync();resize();
+ cancelAnimationFrame(raf);raf=requestAnimationFrame(frame);
+});
+document.addEventListener('visibilitychange',()=>{
+ state.resumeAt=performance.now();
+ if(document.hidden&&state.autoPlaying){state.autoPaused=true;sync();status('演示已暂停');}
+ else if(document.hidden)cancelManual();
+});
 window.lab14=Object.freeze({snapshot:()=>clone({lab:state.lab,wires:state.wires,freeMode:state.freeMode,autoPlaying:state.autoPlaying,autoPaused:state.autoPaused,cursor:state.cursor,warning:state.warning,unseen:state.unseen.size,pendingRecord:state.pendingRecord}),geometry:()=>clone(geometry)});
 panel(controlDock,true);panel(dataDock,true);sync();resize();status('待接线');raf=requestAnimationFrame(frame);
 
