@@ -1222,6 +1222,10 @@ body #app #stage #playfield{position:relative;inset:auto}
     <div class="lab-area" id="labArea"><div class="playfield" id="playfield">
       <div id="labBench">
 <style id="rod-apparatus-style">
+#doneMask #okBtn{min-width:100px;min-height:50px;font-size:15px}
+#doneMask{width:100%;height:100%;max-width:none;max-height:none;margin:0;padding:0;border:0;background:transparent}
+#doneMask[open]{display:flex}
+#doneMask::backdrop{background:rgba(0,0,0,.5)}
   #labBench{display:grid;grid-template-columns:minmax(0,1fr);gap:8px;max-width:580px;color:#e3f0ea}
   .rod-board{position:relative;isolation:isolate}
   #standCanvas,#angleCanvas,#plotCanvas{display:block;width:100%;height:auto;border-radius:8px}
@@ -1245,6 +1249,9 @@ body #app #stage #playfield{position:relative;inset:auto}
   #resetSwing{align-self:end}
   #labBench .rod-caption{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:5px;color:#dfefeb;font-size:15px}
   .rod-caption span:first-child{color:#f6d59b;font-weight:750}
+  @media(min-width:721px){#labBench .rod-caption{justify-content:flex-start;column-gap:24px}}
+  #taskCard .control-content{display:flex;align-items:center;flex-wrap:wrap;gap:6px}
+  #taskCard .lesson-actions:has(label[hidden] + #resetSwing[hidden]){display:none}
   .rod-values{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px;margin:0}
   .rod-values>div,.rod-means>div{padding:5px 4px;background:#172f3b;border:1px solid #577b83;border-radius:7px}
   .rod-values dt{font-size:15px;color:#d4e8e6}
@@ -1372,13 +1379,13 @@ body #app #stage #playfield{position:relative;inset:auto}
 
   <div id="autoCursor" hidden aria-hidden="true"></div><div class="toast" id="toast">提示</div>
 
-  <div class="modal-mask" id="doneMask">
+  <dialog class="modal-mask" id="doneMask" aria-labelledby="doneTitle" aria-describedby="doneDescription">
     <div class="modal">
-      <h3>实验完成</h3>
-      <p>你已完成全部实验步骤。</p>
-      <button id="okBtn" class="ok">OK</button>
+      <h3 id="doneTitle">实验完成</h3>
+      <p id="doneDescription">你已完成全部实验步骤。</p>
+      <button id="okBtn" class="ok" type="button">OK</button>
     </div>
-  </div>
+  </dialog>
 
   <div class="explanation"><h2>实验名：用杆线摆探究周期与等效重力加速度的关系</h2>
 <p>轻硬杆和细线分别接同一转轴的较低点和较高点，并会合于钢球。垫块改变底座角度，钢球始终悬空。独立重锤与铅垂线显示重力方向。有效摆长是轴到球心的垂距，保持 0.300 m。</p>
@@ -1609,7 +1616,8 @@ function analysis(){
   lab.done=!lab.free;
   renderRecords();sync();dataPanel(true);
   if(lab.done){
-    $('doneMask').style.display='flex';
+    $('doneMask').showModal();
+    $('okBtn').focus({preventScroll:true});
     globalThis.labSoundBus?.play?.('complete');
   }
   return true;
@@ -1656,7 +1664,7 @@ function reset(){
   lab.token++;lab.auto=false;lab.pause=false;lab.freeFresh=false;lab.state=specification.create();
   globalThis.labSoundBus?.hush?.();
   lab.records=[];lab.unread=new Set();lab.nextId=1;lab.result=null;lab.done=false;
-  $('doneMask').style.display='none';
+  $('doneMask').close();
   $('autoCursor').hidden=true;$('autoCursor').classList.remove('press');
   specification.reset?.();note();renderRecords();dataPanel(false);sync();
 }
@@ -1670,7 +1678,7 @@ function toggleFree(){
   if(!lab.free){
     lab.manual=snapshot();
     lab.free=true;lab.freeFresh=true;lab.done=false;
-    $('doneMask').style.display='none';
+    $('doneMask').close();
     note();renderRecords();sync();
     return;
   }
@@ -1768,7 +1776,39 @@ function launch(spec){
   action('recordBtn',spec.record);action('analysisBtn',analysis);
   $('freeBtn').onclick=toggleFree;$('autoDemoBtn').onclick=autoDemo;
   $('resetBtn').onclick=()=>{if(lab.auto){lab.pause=!lab.pause;if(lab.pause)globalThis.labSoundBus?.hush?.();sync();}else if(lab.free)resetExploration();else reset();};
-  $('okBtn').onclick=()=>{$('doneMask').style.display='none';};
+  const dialog=$('doneMask');
+  // 查看结果后，原触点可能落在删除键上。
+  function protectConfirmation(event){
+   if(event.type!=='click'||!event.isTrusted||!event.detail)return;
+   const {left,right,top,bottom}=event.currentTarget.getBoundingClientRect();
+   const guard=new AbortController();
+   const block=e=>{
+    const touch=e.type==='touchstart';
+    if(!e.isTrusted||(touch?e.touches.length!==1:e.button!==0)||(e.type==='click'&&!e.detail))return;
+    // 按触点判定，浏览器合成的 click 可能被吸附到原按钮以外。
+    const {clientX:x,clientY:y}=touch?e.touches[0]:e;
+    if(x<left||x>=right||y<top||y>=bottom||Math.hypot(x-event.clientX,y-event.clientY)>16)return;
+    e.preventDefault();
+    e.stopPropagation();
+   };
+   for(const type of ['pointerdown','touchstart','click'])document.addEventListener(type,block,{capture:true,passive:false,signal:guard.signal});
+   setTimeout(()=>guard.abort(),500);
+  }
+  $('okBtn').addEventListener('click',protectConfirmation);
+  $('okBtn').onclick=()=>dialog.close();
+  dialog.addEventListener('keydown',event=>{
+    if(event.key==='Tab'){
+      event.preventDefault();
+      $('okBtn').focus({preventScroll:true});
+    }
+  });
+  dialog.addEventListener('close',()=>{
+    if(!lab.done||dialog.open)return;
+    // 比较完成时操作按钮已隐藏，返回可见的数据面板入口。
+    const entry=[$('dataTab'),$('dataToggleBtn')].find(el=>el.getClientRects().length&&getComputedStyle(el).visibility==='visible');
+    entry?.focus({preventScroll:true});
+    entry?.scrollIntoView({block:'nearest',inline:'nearest',behavior:'instant'});
+  });
   for(const id of ['dataTab','dataToggleBtn'])$(id).onclick=()=>dataPanel($('dataDock').classList.contains('collapsed'));
   $('dataSheetCloseBtn').onclick=()=>dataPanel(false);
   document.addEventListener('visibilitychange',()=>{if(document.hidden&&lab.auto){lab.pause=true;sync();}});
@@ -1840,7 +1880,7 @@ function poly(c,points,color){
   points.forEach((p,i)=>i?c.lineTo(p.x,p.y):c.moveTo(p.x,p.y));c.closePath();c.fill();
 }
 function joint(c,x,y,color){circle(c,x,y,5,color,'#283c43',1);screw(c,x,y,2.3);}
-function drawStand(s,phi){
+function drawStand(s,phi,canPull){
   const c=frame('standCanvas',stand.width,stand.height);
   if(!c)return;
   const t=themePalette(),{a,n,support,high,centre,rod,thread,ball}=rig(s,phi);
@@ -1882,7 +1922,7 @@ function drawStand(s,phi){
   const sheen=c.createRadialGradient(ball.x-2.6,ball.y-3,.4,ball.x,ball.y,stand.ballR);
   ['#fbf9db','#9baeb0','#39515e'].forEach((color,i)=>sheen.addColorStop(i/2,color));
   circle(c,ball.x,ball.y,stand.ballR,sheen,'#273f4c',1);
-  if(!s.motion){
+  if(canPull){
     const {x,y}=ball;
     circle(c,x,y,stand.ballR+5,null,t.dash,1.1);
     path(c,[[x-13,y-12],[x-6,y-16],[x-7,y-9]],t.arrow,1.8);
@@ -1987,7 +2027,7 @@ function wake(){
       M.advance(lab.state,Math.min(.18,(now-lastFrame)/1000)*M.playback);
       if(before===null&&lab.state.timer.stop!==null&&!pointer){
         sync();lastPaint=now;
-      }else if(now-lastPaint>=30){paintMotion();lastPaint=now;}
+      }else if(now-lastPaint>=30){paintMotion(lab.state.timer.stop===null);lastPaint=now;}
     }
     lastFrame=now;
     animation=requestAnimationFrame(tick);
@@ -2036,13 +2076,18 @@ function record(){
   if(!row)return note('核对水平校正、当前角度和 20 次同向计数。闯关每档记录三次。',true);
   lab.state.motion.saved=true;return storeRecord(row);
 }
+function blockFull(s){return !lab.free&&s.index>0&&blockCount()>=3;}
 function hint(){
   const s=lab.state,t=s.timer,m=s.motion;
+  if(blockFull(s)){
+    if(lab.done)return '已比较四档数据。可在数据面板查看结果。';
+    return ready()?'四档数据已齐，可以比较。':'本档已存三次，请换到未满三次的垫块。';
+  }
+  if(!lab.free&&t.armed&&s.measured===null)return '角度已改变。请重新读角，或停止计时。';
   if(m&&!m.period)return '底座水平，a = 0。从静止释放后没有来回振动。';
   if(t.stop!==null){
     if(m.saved)return '本次已保存。让摆停下后，可以重测本档。';
     if(s.measured===null||!s.calibrated)return '停表已锁定。请完成水平校正与本档测角后重测。';
-    if(!lab.free&&blockCount()>=3)return '这档三次计时已齐。可换垫块继续。';
     return '第 20 次同向过中 · 停表已锁定，可以保存。';
   }
   if(t.start!==null)return '第 0 次 '+direction(t.direction)+' · 本次 '+direction(m.direction)+(t.direction===m.direction?'过中计数':'过中跳过');
@@ -2066,18 +2111,19 @@ function paintReadings(){
   $('thetaRead').textContent=theta===null?'—':degrees(theta);
   $('accelRead').textContent=theta===null?'—':fixed(M.projection(theta),2)+' m/s²';
 }
-function paintMotion(){
+function paintMotion(refreshHint=true){
   const s=lab.state,phi=s.motion?M.angle(s):preview;
-  drawStand(s,phi);locate('bobGrip',rig(s,phi).ball,stand);
-  visible('bobGrip',!s.motion);
+  const canPull=!s.motion&&(lab.free||(s.calibrated&&s.index>0&&s.measured!==null&&!blockFull(s)));
+  drawStand(s,phi,canPull);locate('bobGrip',rig(s,phi).ball,stand);
+  visible('bobGrip',canPull);
   $('countRead').textContent=s.timer.count+' / '+M.cycles;
   $('timeRead').textContent=fixed(M.stoppedTime(s),2)+' s';
-  $('swingStatus').textContent=hint();
+  if(refreshHint)$('swingStatus').textContent=hint();
 }
 function paintAngle(){
   const s=lab.state;
   drawDial(s);locate('angleGrip',anglePoint(s.beta),dial);
-  visible('angleGrip',!s.motion);
+  visible('angleGrip',!s.motion&&!blockFull(s));
   $('cursorRead').textContent=degrees(s.beta);
 }
 function drawSamples(){
@@ -2104,8 +2150,11 @@ function render(){
   paintMotion();paintAngle();paintReadings();drawSamples();
   $('blockSelect').value=String(s.index);
   $('sampleRead').textContent=blockCount()+(lab.free?' 次':' / 3');
-  visible('readAngle',lab.free||(!s.motion&&s.measured===null));
-  visible('timerArm',lab.free||(s.index>0&&s.measured!==null&&t.stop===null));
+  const full=blockFull(s);
+  const idle=!s.motion||s.motion.saved;
+  $('blockSelect').closest('label').hidden=!lab.free&&(!s.calibrated||t.armed||!idle||ready());
+  visible('readAngle',lab.free||(!full&&!s.motion&&s.measured===null));
+  visible('timerArm',lab.free||t.armed||(!full&&s.calibrated&&s.index>0&&s.measured!==null&&t.stop===null));
   $('readAngle').disabled=lab.auto||Boolean(s.motion);
   $('resetSwing').disabled=!s.motion;
   visible('resetSwing',lab.free||s.motion);
@@ -2161,7 +2210,7 @@ function bind(){
   action('angleGrip',event=>{
     const sign=['ArrowRight','ArrowUp'].includes(event.key)?1:['ArrowLeft','ArrowDown'].includes(event.key)?-1:0;
     if(!sign||lab.state.motion)return;
-    setAngle(lab.state.beta+sign*(event.shiftKey?5:.5));event.preventDefault();
+    setAngle(lab.state.beta+sign*(event.shiftKey?5:.5));event.preventDefault();sync();
   },'keydown');
   action('bobGrip',event=>{
     if(lab.state.motion)return;
