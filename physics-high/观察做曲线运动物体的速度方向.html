@@ -829,6 +829,14 @@
   </style>
 
   <style id="curve-direction-apparatus">
+#doneMask #okBtn{min-width:100px;min-height:50px;font-size:15px}
+#app .toolbar button{min-height:44px}
+#app .toolbar:has(#freeBtn[hidden]){display:flex;justify-content:center}
+#app .toolbar:has(#freeBtn[hidden]) button{min-width:110px}
+#taskCard .task-actions{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+#doneMask{width:100%;height:100%;max-width:none;max-height:none;margin:0;padding:0;border:0;background:transparent}
+#doneMask[open]{display:flex}
+#doneMask::backdrop{background:rgba(0,0,0,.5)}
     [hidden]{display:none!important}
     :root{--bg:#131b23}
     #stage{height:auto;min-height:0;max-height:none;touch-action:pan-y}
@@ -1288,13 +1296,13 @@
 
   <div class="toast" id="toast">提示</div>
 
-  <div class="modal-mask" id="doneMask">
+  <dialog class="modal-mask" id="doneMask" aria-labelledby="doneTitle" aria-describedby="doneDescription">
     <div class="modal">
-      <h3>完成，你真棒!</h3>
-      <p>你已观察并比较 A、B 两处的速度方向。</p>
-      <button id="okBtn" class="ok">OK</button>
+      <h3 id="doneTitle">实验完成</h3>
+      <p id="doneDescription">你已观察并比较 A、B 两处的速度方向。</p>
+      <button id="okBtn" class="ok" type="button">查看结果</button>
     </div>
-  </div>
+  </dialog>
 
 
   <div class="explanation">
@@ -1528,7 +1536,8 @@
   };
   const free = () => lab.state.mode === 'free';
   const busy = () => lab.state.trial && lab.state.trial.phase !== 'settled';
-  const allowed = () => !ui.auto || ui.scripted;
+  const reviewing = () => Boolean(ui.saved && !ui.auto && !free());
+  const allowed = () => ui.scripted || (!ui.auto && !reviewing());
   const outlet = () => lab.state.mounted ? 'A' : 'B';
   const dataOpen = () => !data.classList.contains('collapsed');
   const canChoose = () => free() || lab.state.step === 2 || lab.state.step === 3;
@@ -1715,14 +1724,15 @@
     text($('#taskText'),free()?'自由拆装轨道，比较出口痕迹':STEPS[step]);
     text($('#taskHint'),observation);
     text($('#modeTag'),ui.auto?'演示模式 · '+(ui.paused?'已暂停':'自动运行'):
-      free()?'自由模式 · 自主探索':'闯关模式 · '+(s.completed?'已通关':'关卡 '+(step+1)+'/'+STEPS.length));
+      reviewing()?'演示模式 · 已完成':free()?'自由模式 · 自主探索':'闯关模式 · '+(s.completed?'已通关':'关卡 '+(step+1)+'/'+STEPS.length));
     text($('#statusTag'),'状态：'+status);
     text($('#liveObservation'),observation);
-    text($('#autoDemoBtn'),ui.auto?'退出演示':'演示模式');
+    text($('#autoDemoBtn'),ui.auto?'退出演示':reviewing()?'返回手测':'演示模式');
+    text($('#resetBtn'),free()?'重置自由实验':'重置关卡');
     text($('#pauseDemoBtn'),ui.paused?'继续演示':'暂停演示');
     text($('#freeBtn'),free()?'退出自由模式':'自由模式');
     $('#pauseDemoBtn').hidden = !ui.auto;
-    $('#freeBtn').disabled = ui.auto;
+    $('#freeBtn').hidden = $('#resetBtn').hidden = ui.auto || reviewing();
     $('#autoDemoBtn').disabled = free();
     $('#dots').hidden = free();
     [...$('#dots').children].forEach((el,i)=>{
@@ -1763,8 +1773,9 @@
     ui.frame = 0;
     if (!busy()) return;
     const lastPhase = lab.state.trial.phase;
-    if (!ui.paused) lab.advance(Math.max(0,Math.min(.045,(now-ui.previous)/1000)));
-    ui.previous = now;
+    const stamp = Math.max(ui.previous,now);
+    if (!ui.paused && !document.hidden) lab.advance(Math.min(.045,(stamp-ui.previous)/1000));
+    ui.previous = stamp;
     if (lastPhase !== lab.state.trial.phase) render();
     else {paintMovingParts();paintTraces();}
     if (busy()) ui.frame = requestAnimationFrame(tick);
@@ -1786,11 +1797,14 @@
       ui.chosenOutlet = row.outlet;
       renderData();
     }
+    if (action==='judge') renderData();
     if (action==='compare') {
       renderData();
       showData(true);
       if (lab.state.completed) {
-        $('#doneMask').style.display = 'flex';
+        $('#doneTitle').textContent=ui.auto?'演示完成':'实验完成';
+        $('#doneDescription').textContent=ui.auto?'查看 A、B 两处红痕，再点“返回手测”恢复原进度。':'你已观察并比较 A、B 两处的速度方向。';
+        $('#doneMask').showModal();
         $('#okBtn').focus({preventScroll:true});
       }
     }
@@ -1819,7 +1833,7 @@
 
   function movePointer(event) {
     const drag=ui.drag;
-    if (!drag || drag.id!==event.pointerId) return;
+    if (!allowed() || !drag || drag.id!==event.pointerId) return;
     const at=toSvg(event);
     drag.at={x:Math.max(6,Math.min(454,at.x)),y:Math.max(8,Math.min(302,at.y))};
     const movement=difference(drag.at,drag.origin);
@@ -1830,7 +1844,7 @@
   svg.addEventListener('pointermove',movePointer);
   svg.addEventListener('pointerup', event=>{
     const drag=ui.drag;
-    if (!drag || drag.id!==event.pointerId) return;
+    if (!allowed() || !drag || drag.id!==event.pointerId) return;
     movePointer(event);
     ui.drag=null;
     if (drag.tool==='ball') {
@@ -1845,8 +1859,8 @@
     }
     paintMovingParts();
   });
-  for (const type of ['pointercancel','lostpointercapture']) svg.addEventListener(type,()=>{
-    if (!ui.drag) return;
+  for (const type of ['pointercancel','lostpointercapture']) svg.addEventListener(type,event=>{
+    if (!allowed() || ui.drag?.id!==event.pointerId) return;
     ui.drag=null;
     paintMovingParts();
   });
@@ -1877,7 +1891,43 @@
   $('#dataToggleBtn').onclick=toggleData;
   $('#dataTab').onclick=toggleData;
   $('#dataSheetCloseBtn').onclick=()=>showData(false);
-  $('#okBtn').onclick=()=>{$('#doneMask').style.display='none';(stage.clientWidth<=720?$('#dataTab'):$('#dataToggleBtn')).focus();};
+  const dialog=$('#doneMask');
+  // 按钮切换后，同一触点可能落到下一步的选项上。
+  function protectConfirmation(event){
+   if(event.type!=='click'||!event.isTrusted||!event.detail)return;
+   const {left,right,top,bottom}=event.currentTarget.getBoundingClientRect();
+   const guard=new AbortController();
+   const block=e=>{
+    const touch=e.type==='touchstart';
+    if(!e.isTrusted||(touch?e.touches.length!==1:e.button!==0)||(e.type==='click'&&!e.detail))return;
+    // 按触点判定，浏览器合成的 click 可能被吸附到原按钮以外。
+    const {clientX:x,clientY:y}=touch?e.touches[0]:e;
+    if(x<left||x>=right||y<top||y>=bottom||Math.hypot(x-event.clientX,y-event.clientY)>16)return;
+    e.preventDefault();
+    e.stopPropagation();
+   };
+   for(const type of ['pointerdown','touchstart','click'])document.addEventListener(type,block,{capture:true,passive:false,signal:guard.signal});
+   setTimeout(()=>guard.abort(),500);
+  }
+  $('#okBtn').addEventListener('click',protectConfirmation);
+  for (const button of [$('#recordButton'),...document.querySelectorAll('#directionChoices button')]) {
+    button.addEventListener('click',event=>{
+      if (!free() && allowed()) protectConfirmation(event);
+    },true);
+  }
+  $('#okBtn').onclick=()=>dialog.close();
+  dialog.addEventListener('keydown',event=>{
+    if (event.key==='Tab') {
+      event.preventDefault();
+      $('#okBtn').focus({preventScroll:true});
+    }
+  });
+  dialog.addEventListener('close',()=>{
+    if (!lab.state.completed || dialog.open) return;
+    const entry=reviewing()?$('#autoDemoBtn'):[$('#dataTab'),$('#dataToggleBtn')].find(el=>el.getClientRects().length&&getComputedStyle(el).visibility==='visible');
+    entry?.focus({preventScroll:true});
+    entry?.scrollIntoView({block:'nearest',inline:'nearest',behavior:'instant'});
+  });
 
   function stopEffects() {
     cancelAnimationFrame(ui.frame);
@@ -1886,7 +1936,7 @@
     ui.frame=0;
     ui.drag=null;
     $('#checkmark').classList.remove('active');
-    $('#doneMask').style.display='none';
+    $('#doneMask').close();
     $('#toast').classList.remove('error','show');
   }
 
@@ -1906,8 +1956,9 @@
       let elapsed=0, previous=performance.now();
       function frame(now) {
         if (token!==ui.token) {reject(CANCELLED);return;}
-        if (!ui.paused) elapsed+=Math.max(0,Math.min(50,now-previous));
-        previous=now;
+        const stamp=Math.max(previous,now);
+        if (!ui.paused && !document.hidden) elapsed+=Math.min(50,stamp-previous);
+        previous=stamp;
         if (elapsed>=ms) resolve();
         else requestAnimationFrame(frame);
       }
@@ -1974,12 +2025,18 @@
     if (!button.contains(document.elementFromPoint(p.x,p.y))) throw new Error('AUTO_CONTROL_HIT_MISMATCH:'+button.id);
     cursor.classList.add('pulse');
     asDemo(()=>button.click());
+    if (lab.state.completed) return;
     await wait(AUTO_DEMO_TIMING.press,token);
     cursor.classList.remove('pulse');
     await wait(AUTO_DEMO_TIMING.record,token);
   }
 
-  function leaveDemo(restore) {
+  // 暂存整趟手测，保留模型内部的下一次试验编号。
+  function saveManual() {
+    ui.saved={lab,unread:new Set(ui.unread),chosenOutlet:ui.chosenOutlet,panelOpen:dataOpen()};
+  }
+
+  function exitMode(restore) {
     ui.token++;
     ui.auto=false;
     ui.paused=false;
@@ -1991,18 +2048,19 @@
       ({lab,unread:ui.unread,chosenOutlet:ui.chosenOutlet}=ui.saved);
       showData(ui.saved.panelOpen);
       renderData();
+      ui.saved=null;
       if (busy()) {
         ui.previous=performance.now();
         ui.frame=requestAnimationFrame(tick);
       }
     }
-    ui.saved=null;
     render();
+    if (restore && !dataOpen()) reveal($('#taskCard'));
   }
 
   async function demo() {
-    if (free() || ui.auto) return;
-    ui.saved={lab,unread:new Set(ui.unread),chosenOutlet:ui.chosenOutlet,panelOpen:dataOpen()};
+    if (free() || ui.auto || reviewing()) return;
+    saveManual();
     lab=createLab();
     ui.auto=true;
     const token=++ui.token;
@@ -2034,25 +2092,33 @@
     } catch (error) {
       if (error!==CANCELLED && token===ui.token) {
         console.error('[curve direction demo]',error);
-        leaveDemo(true);
+        exitMode(true);
         announce('演示中断，请重试或使用闯关模式。');
       }
     } finally {
-      if (token===ui.token) leaveDemo(false);
+      if (token===ui.token) exitMode(false);
     }
   }
 
-  $('#autoDemoBtn').onclick=()=>ui.auto?leaveDemo(true):demo();
+  $('#autoDemoBtn').onclick=()=>ui.auto||reviewing()?exitMode(true):demo();
   $('#pauseDemoBtn').onclick=()=>{
     if (!ui.auto) return;
     ui.paused=!ui.paused;
     render();
   };
   $('#resetBtn').onclick=()=>{
-    if (ui.auto) leaveDemo(false);
+    if (ui.auto || reviewing()) return;
     reset();
+    reveal($('#taskCard'));
   };
-  $('#freeBtn').onclick=()=>{if(!ui.auto)reset(free()?'guided':'free');};
+  $('#freeBtn').onclick=()=>{
+    if (ui.auto || reviewing()) return;
+    if (free()) return exitMode(true);
+    saveManual();
+    lab=createLab('free');
+    reset('free');
+    reveal($('#taskCard'));
+  };
   let resizeTimer=0;
   const resize = new ResizeObserver(()=>{
     clearTimeout(resizeTimer);
