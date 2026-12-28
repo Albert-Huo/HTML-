@@ -871,6 +871,10 @@
   }
 </style>
 <style id="high-school-task-controls">
+#doneMask #okBtn{min-width:100px;min-height:50px;font-size:15px}
+#doneMask{width:100%;height:100%;max-width:none;max-height:none;margin:0;padding:0;border:0;background:transparent}
+#doneMask[open]{display:flex}
+#doneMask::backdrop{background:rgba(0,0,0,.5)}
 #taskCard [data-task-actions] > .panel-grip {display:none!important}
 #taskCard [data-task-panel-body] > p.panel-note {display:none}
 #taskCard [data-task-panel-body] :is(label,.input-row,.input-pair) {max-width:100%;min-width:0}
@@ -1206,13 +1210,13 @@
 
   <div class="toast" id="toast">提示</div>
 
-  <div class="modal-mask" id="doneMask">
+  <dialog class="modal-mask" id="doneMask" aria-labelledby="doneTitle" aria-describedby="doneDescription">
     <div class="modal">
       <h3 id="doneTitle">实验完成</h3>
-      <p>你已由成对记录和U—I拟合，测得电池的电动势与内阻。</p>
-      <button id="okBtn" class="ok">查看结果</button>
+      <p id="doneDescription">你已由成对记录和U—I拟合，测得电池的电动势与内阻。</p>
+      <button id="okBtn" class="ok" type="button">查看结果</button>
     </div>
-  </div>
+  </dialog>
 
   <div class="explanation">
     <h2>实验名：测量电池的电动势和内阻</h2>
@@ -1317,9 +1321,23 @@ function act(fn){
  return result(resultOfAction);
 }
 function progress(){const s=state.lab;$('#taskStep').textContent=`关卡 ${s.phase+1} / 5`;$('#taskText').textContent=tasks[s.phase].text;$('#taskHint').textContent=tasks[s.phase].hint;$('#hintPop').textContent=hints[s.phase];$('#dots').innerHTML=tasks.map((_,i)=>`<span class="dot ${s.completed||i<s.phase?'done':i===s.phase?(state.warning?'warning':'active'):''}"></span>`).join('');$('#taskCard').classList.toggle('free-mode',state.freeMode);$('#taskCard').dataset.mode=state.freeMode?'free':'challenge';}
+function syncReadingActions(){
+ const s=state.lab,free=state.freeMode;
+ const reading=(s.phase===1||s.phase===2)&&s.power&&!state.pendingRecord;
+ $('#readingFields').hidden=!(free||reading);
+ $('#recordBtn').hidden=!(free||(reading&&$('#iInput').value.trim()&&$('#uInput').value.trim()));
+ // 六行后允许检查，让重复档位或跨度不足仍能得到具体反馈。
+ const next=s.phase===1?s.records.length>0&&s.openedCount>0:
+  s.phase===2&&s.records.filter(row=>row.included).length>=6;
+ $('#runBtn').hidden=free||state.pendingRecord||s.power||!(s.phase===0||next);
+ $('#runBtn').textContent=s.phase===0?'检查接线与最大阻值':s.phase===1?'第一组已断电，继续':'检查六组覆盖';
+ $('#analyzeBtn').hidden=!(free||(s.phase===3&&!s.power));
+ $('#finishBtn').hidden=free||s.phase!==4||s.completed||s.power;
+}
+for(const id of ['iInput','uInput'])$('#'+id).addEventListener('input',syncReadingActions);
 function sync(){const s=state.lab;document.body.classList.toggle('lab14-demo',state.autoPlaying);progress();$('#modeTag').textContent=s.completed&&student?'演示模式 · 已完成':state.autoPlaying?(state.autoPaused?'演示模式 · 已暂停':'演示模式 · 自动运行'):state.freeMode?'自由模式 · 自主探索':s.completed?'闯关模式 · 已通关':`闯关模式 · 关卡 ${s.phase+1}/5`;
  $('#resetBtn').textContent=state.autoPlaying?(state.autoPaused?'继续演示':'暂停演示'):state.freeMode?'重置操作':'重置关卡';$('#autoDemoBtn').textContent=state.autoPlaying?'退出演示':'演示模式';$('#freeBtn').textContent=state.freeMode?'退出自由模式':'自由模式';$('#freeBtn').disabled=state.autoPlaying||state.pendingRecord;$('#autoDemoBtn').disabled=state.freeMode||(!state.autoPlaying&&state.pendingRecord);$('#freeControls').hidden=!state.freeMode;
- $('#runBtn').hidden=state.freeMode||s.phase>=3;$('#runBtn').textContent=s.phase===0?'检查接线与最大阻值':s.phase===1?'第一组已断电，继续':'检查六组覆盖';$('#readingFields').hidden=!(state.freeMode||s.phase===1||s.phase===2);$('#analyzeBtn').hidden=!(state.freeMode||s.phase===3);$('#finishBtn').hidden=state.freeMode||s.phase!==4||s.completed;
+ syncReadingActions();
  for(const n of document.querySelectorAll('#controlDock input,#controlDock select,#controlDock button:not(.sheet-close):not(#controlToggleBtn),[data-task-observations] :is(button,input,select),#recordBody button,#recordBody input'))n.disabled=state.autoPlaying||state.pendingRecord;
  if(!s.power)$('#iInput').disabled=$('#uInput').disabled=true;
  const a=s.analysis;$('#analysisResult').hidden=!a;$('#analysisResult').innerHTML=a?`<b>由当前${a.n}条原始记录拟合</b><br>U = ${a.b.toFixed(3)} ${a.k<0?'−':'+'} ${Math.abs(a.k).toFixed(3)} I<br><strong>E = ${a.E.toFixed(3)} V　r = ${a.r.toFixed(3)} Ω</strong><br><small>截距为E；负斜率的绝对值为r。</small>`:'';
@@ -1328,7 +1346,10 @@ function renderRecords(){const rows=state.lab.records;$('#recordBody').innerHTML
 $('#recordBody').addEventListener('change',e=>{if(e.target.dataset.select)act(()=>M.select(state.lab,e.target.dataset.select,e.target.checked));});$('#recordBody').addEventListener('click',e=>{if(e.target.dataset.remove)act(()=>M.remove(state.lab,e.target.dataset.remove));});
 function isMobile(){return stage.clientWidth<=720;}
 function syncPanels(){const c=!controlDock.classList.contains('collapsed'),d=!dataDock.classList.contains('collapsed');$('#mobileTabs').classList.toggle('attached',isMobile()&&d);for(const[tab,open]of[[$('#experimentTab'),c],[$('#dataTab'),d]]){tab.classList.toggle('active',open);tab.setAttribute('aria-expanded',String(open));}$('#controlToggleBtn').textContent=c?'收起':'展开';$('#dataToggleBtn').textContent=d?'收起':'展开';for(const n of[controlDock,dataDock]){if(isMobile()){n.style.left='';n.style.top='';n.style.right='';const body=n.querySelector('.dock-body');body.style.left='';body.style.top='';body.style.right='';}else{const a=state.anchors[n.id];if(a.x===null)a.x=stage.clientWidth-180;n.style.left=clamp(a.x,0,stage.clientWidth-164)+'px';n.style.top=clamp(a.y,0,stage.clientHeight-44)+'px';n.style.right='auto';const body=n.querySelector('.dock-body'),bw=n===dataDock?380:286,bx=clamp(a.x>=bw+8?a.x-bw-8:a.x+172,8,stage.clientWidth-bw-8);body.style.left=(bx-a.x)+'px';body.style.right='auto';const bh=Math.min(410,body.offsetHeight||180);body.style.top=(clamp(a.y,8,stage.clientHeight-bh-8)-a.y)+'px';}}}
-function panel(n,collapsed){n.classList.toggle('collapsed',collapsed);n.style.zIndex=collapsed?'50':'60';(n===controlDock?dataDock:controlDock).style.zIndex=collapsed?'60':'55';if(n===dataDock&&!collapsed)state.unseen=0;syncPanels();renderRecords();}
+function panel(n,collapsed){
+ // 操作已移入任务卡，不再展开可能为空的旧浮层。
+ if(n===controlDock&&n.hasAttribute('data-task-actions'))collapsed=true;
+ n.classList.toggle('collapsed',collapsed);n.style.zIndex=collapsed?'50':'60';(n===controlDock?dataDock:controlDock).style.zIndex=collapsed?'60':'55';if(n===dataDock&&!collapsed)state.unseen=0;syncPanels();renderRecords();}
 for(const[id,n]of[['controlToggleBtn',controlDock],['dataToggleBtn',dataDock],['experimentTab',controlDock],['dataTab',dataDock]])$('#'+id).onclick=()=>panel(n,!n.classList.contains('collapsed'));
 $('#controlSheetCloseBtn').onclick=()=>panel(controlDock,true);$('#dataSheetCloseBtn').onclick=()=>panel(dataDock,true);
 for(const n of[controlDock,dataDock]){let drag=null;const h=n.querySelector('.dock-header');h.addEventListener('pointerdown',e=>{if(isMobile()||e.target.closest('button'))return;drag={id:e.pointerId,x:e.clientX,y:e.clientY,ox:state.anchors[n.id].x,oy:state.anchors[n.id].y};h.setPointerCapture(e.pointerId);n.style.zIndex='65';e.preventDefault();});h.addEventListener('pointermove',e=>{if(!drag||e.pointerId!==drag.id)return;state.anchors[n.id]={x:clamp(drag.ox+e.clientX-drag.x,0,stage.clientWidth-164),y:clamp(drag.oy+e.clientY-drag.y,0,stage.clientHeight-44)};syncPanels();});const end=()=>{if(!drag)return;const a=state.anchors[n.id];if(a.x<20)a.x=8;if(a.x>stage.clientWidth-190)a.x=stage.clientWidth-172;drag=null;syncPanels();};h.addEventListener('pointerup',end);h.addEventListener('pointercancel',()=>drag=null);}
@@ -1684,6 +1705,10 @@ function ownsGesture(event){
  }
  return true;
 }
+// 刀闸在按下时已响应，读数区收起后不再让同一次触摸点击移来的数据栏。
+canvas.addEventListener('touchstart',e=>{
+ if(e.cancelable&&e.touches.length===1&&state.drag?.kind==='switch')e.preventDefault();
+},{passive:false});
 canvas.addEventListener('pointerdown',e=>{
  if(!e.isPrimary||e.button!==0||state.pendingRecord||state.userPan)return;
  const p=point(e);
@@ -1739,11 +1764,51 @@ function invoke(id){if(state.pendingRecord||state.autoPlaying&&!state.demoAction
  }else if(id==='runBtn')good=act(()=>M.advance(s));else if(id==='analyzeBtn'){good=act(()=>M.analyze(s));if(good){panel(dataDock,false);status('已按原始记录拟合，请断电整理');}}else if(id==='finishBtn'){good=act(()=>M.tidy(s));if(good){state.wires=freshWires();$('#doneTitle').textContent=student?'演示完成':'实验完成';
  $('#doneMask p').textContent=student?'已用六组示例数据完成拟合。返回后可继续原来的实验。':'本次测量已完成，可在数据面板查看拟合结果。';
  $('#okBtn').textContent=student?'返回我的实验':'查看结果';
- $('#doneMask').style.display='flex';status(student?'演示完成':'实验完成');checkFlash();}}else if(id==='newBatteryBtn'){good=act(()=>M.changeBattery(s,Number($('#batteryE').value),Number($('#batteryR').value)));if(good)toast('电池已更换，当前自由记录已清空。');}sync();return good;}
-for(const id of['recordBtn','runBtn','analyzeBtn','finishBtn','newBatteryBtn'])$('#'+id).onclick=()=>invoke(id);$('#okBtn').onclick=()=>{
- if(student)restoreStudent();
- else $('#doneMask').style.display='none';
-};
+ doneDialog.showModal();$('#okBtn').focus({preventScroll:true});status(student?'演示完成':'实验完成');checkFlash();}}else if(id==='newBatteryBtn'){good=act(()=>M.changeBattery(s,Number($('#batteryE').value),Number($('#batteryR').value)));if(good)toast('电池已更换，当前自由记录已清空。');}sync();return good;}
+for(const id of['recordBtn','runBtn','analyzeBtn','finishBtn','newBatteryBtn'])$('#'+id).onclick=()=>invoke(id);
+const doneDialog=$('#doneMask');
+// 关框后原触点可能落在已滚动的记录表上，避免快速复按误删或取消选点。
+function protectConfirmation(event){
+ if(event.type!=='click'||!event.isTrusted||!event.detail)return;
+ const {left,right,top,bottom}=event.currentTarget.getBoundingClientRect();
+ const guard=new AbortController();
+ const block=e=>{
+  const touch=e.type==='touchstart';
+  if(!e.isTrusted||(touch?e.touches.length!==1:e.button!==0)||(e.type==='click'&&!e.detail))return;
+  // 按触点判定，浏览器合成的 click 可能被吸附到原按钮以外。
+  const {clientX:x,clientY:y}=touch?e.touches[0]:e;
+  if(x<left||x>=right||y<top||y>=bottom||Math.hypot(x-event.clientX,y-event.clientY)>16)return;
+  e.preventDefault();
+  e.stopPropagation();
+ };
+ for(const type of ['pointerdown','touchstart','click'])document.addEventListener(type,block,{capture:true,passive:false,signal:guard.signal});
+ setTimeout(()=>guard.abort(),500);
+}
+function reviewResult(event){
+ if(!doneDialog.open)return;
+ protectConfirmation(event);
+ doneDialog.close();
+ if(student){
+  restoreStudent();
+  $('#autoDemoBtn').focus({preventScroll:true});
+  return;
+ }
+ dataDock.querySelector('.dock-body').scrollTop=0;
+ const entry=[$('#dataTab'),$('#dataToggleBtn')].find(el=>el.getClientRects().length&&getComputedStyle(el).visibility==='visible');
+ entry?.focus({preventScroll:true});
+ entry?.scrollIntoView({block:'nearest',inline:'nearest',behavior:'instant'});
+}
+$('#okBtn').onclick=reviewResult;
+doneDialog.addEventListener('cancel',event=>{
+ event.preventDefault();
+ reviewResult(event);
+});
+doneDialog.addEventListener('keydown',event=>{
+ if(event.key==='Tab'){
+  event.preventDefault();
+  $('#okBtn').focus({preventScroll:true});
+ }
+});
 let student=null;
 function saveStudent(){
  cancelManual();
@@ -1774,9 +1839,9 @@ function restoreStudent(){
  });
  window.scrollTo({top:saved.top,behavior:'instant'});
 }
-function reset(){state.recordRunId++;state.pendingRecord=false;state.autoRunId++;state.autoPlaying=false;state.autoPaused=false;state.demoAction=false;state.cursor=null;state.drag=null;state.userPan=null;state.zoom=null;state.warning=false;state.unseen=0;if(state.freeMode){state.lab=clone(state.freeStart.lab);state.wires=clone(state.freeStart.wires);state.lab.free=true;state.lab.power=false;}else{state.lab=M.create();state.wires=freshWires();}$('#doneMask').style.display='none';$('#hintPop').classList.remove('open');$('#hintLamp').setAttribute('aria-expanded','false');$('#checkmark').classList.remove('active');clearTimeout(checkTimer);clearTimeout(toastTimer);$('#toast').classList.remove('show');for(const e of[$('#iInput'),$('#uInput')])e.value='';state.anchors={controlDock:{x:null,y:12},dataDock:{x:null,y:62}};panel(controlDock,true);panel(dataDock,true);sync();resize();status(state.freeMode?'自由探索':'待接线');}
+function reset(){state.recordRunId++;state.pendingRecord=false;state.autoRunId++;state.autoPlaying=false;state.autoPaused=false;state.demoAction=false;state.cursor=null;state.drag=null;state.userPan=null;state.zoom=null;state.warning=false;state.unseen=0;if(state.freeMode){state.lab=clone(state.freeStart.lab);state.wires=clone(state.freeStart.wires);state.lab.free=true;state.lab.power=false;}else{state.lab=M.create();state.wires=freshWires();}doneDialog.close();$('#hintPop').classList.remove('open');$('#hintLamp').setAttribute('aria-expanded','false');$('#checkmark').classList.remove('active');clearTimeout(checkTimer);clearTimeout(toastTimer);$('#toast').classList.remove('show');for(const e of[$('#iInput'),$('#uInput')])e.value='';state.anchors={controlDock:{x:null,y:12},dataDock:{x:null,y:62}};panel(controlDock,true);panel(dataDock,true);sync();resize();status(state.freeMode?'自由探索':'待接线');}
 $('#resetBtn').onclick=()=>{if(state.autoPlaying){state.autoPaused=!state.autoPaused;sync();status(state.autoPaused?'演示已暂停':'演示继续');if(!state.autoPaused&&state.cursor)demoSceneVisible(state.cursor);}else reset();};
-$('#freeBtn').onclick=()=>{if(state.autoPlaying||student||state.pendingRecord)return;cancelManual();clearPair();if(!state.freeMode){state.freeReturn={lab:clone(state.lab),wires:clone(state.wires),unseen:state.unseen};state.unseen=0;M.power(state.lab,false);state.freeMode=true;state.lab=M.create();state.lab.free=true;state.lab.connections=clone(state.freeReturn.lab.connections);state.lab.R=14;state.wires=clone(state.freeReturn.wires);state.freeStart={lab:clone(state.lab),wires:clone(state.wires)};}else{state.lab=clone(state.freeReturn.lab);state.wires=clone(state.freeReturn.wires);state.lab.power=false;state.freeMode=false;state.lab.free=false;state.unseen=state.freeReturn.unseen;state.freeStart=null;state.freeReturn=null;}state.zoom=null;state.warning=false;$('#doneMask').style.display='none';sync();resize();status(state.freeMode?'自由探索':'已恢复闯关状态');};
+$('#freeBtn').onclick=()=>{if(state.autoPlaying||student||state.pendingRecord)return;cancelManual();clearPair();if(!state.freeMode){state.freeReturn={lab:clone(state.lab),wires:clone(state.wires),unseen:state.unseen};state.unseen=0;M.power(state.lab,false);state.freeMode=true;state.lab=M.create();state.lab.free=true;state.lab.connections=clone(state.freeReturn.lab.connections);state.lab.R=14;state.wires=clone(state.freeReturn.wires);state.freeStart={lab:clone(state.lab),wires:clone(state.wires)};}else{state.lab=clone(state.freeReturn.lab);state.wires=clone(state.freeReturn.wires);state.lab.power=false;state.freeMode=false;state.lab.free=false;state.unseen=state.freeReturn.unseen;state.freeStart=null;state.freeReturn=null;}state.zoom=null;state.warning=false;doneDialog.close();sync();resize();status(state.freeMode?'自由探索':'已恢复闯关状态');};
 function demoVisible(top,bottom){if(!state.autoPaused)revealDemo(top,bottom);}
 function demoSceneVisible(...points){const r=canvas.getBoundingClientRect();demoVisible(r.top+Math.min(...points.map(p=>p.y-12)),r.top+Math.max(...points.map(p=>p.y+16)));}
 function checkpoint(token){if(token!==state.autoRunId||!state.autoPlaying)throw new Error('AUTO_CANCELLED');}
@@ -1784,7 +1849,10 @@ async function wait(ms,token,operation=null){let elapsed=0,last=performance.now(
 function hotspot(name){if(name==='slider')return {...geometry.circuit.slider};const h=geometry.hotspots[name];if(!h)throw new Error('AUTO_HOTSPOT_MISSING:'+name);return{x:h.x+h.w/2,y:h.y+h.h/2};}
 async function demoDrag(name,to,token){const from=hotspot(name);demoSceneVisible(from,to);state.cursor={...from,down:false};await wait(AUTO_DEMO_TIMING.cursorPress,token);state.demoAction=true;begin(name,from);state.demoAction=false;for(let n=1;n<=32;n++){await wait(AUTO_DEMO_TIMING.actionMotion/32,token);const p={x:from.x+(to.x-from.x)*n/32,y:from.y+(to.y-from.y)*n/32};state.demoAction=true;move(name,p);state.demoAction=false;state.cursor={...p,down:true};}state.demoAction=true;end(name,to);state.demoAction=false;state.cursor={...to,down:false};await wait(AUTO_DEMO_TIMING.observePrimary,token);}
 async function demoTap(name,token){const p=hotspot(name);demoSceneVisible(p);state.cursor={...p,down:false};await wait(AUTO_DEMO_TIMING.buttonAim,token);state.demoAction=true;const good=begin(name,p);state.demoAction=false;state.drag=null;if(good===false)throw new Error('AUTO_ACTION_REJECTED:'+name);state.cursor={...p,down:true};await wait(AUTO_DEMO_TIMING.cursorPress,token);state.cursor.down=false;await wait(AUTO_DEMO_TIMING.observePrimary,token);}
-async function demoButton(id,token,values={}){panel(controlDock,false);await wait(AUTO_DEMO_TIMING.panelReveal,token);for(const[k,v]of Object.entries(values))$('#'+k).value=v;const e=$('#'+id);const rect=e.getBoundingClientRect();demoVisible(rect.top-55,rect.bottom+8);const r=e.getBoundingClientRect(),c=canvas.getBoundingClientRect();state.cursor={x:r.left+r.width/2-c.left,y:r.top+r.height/2-c.top,down:false,target:id};await wait(AUTO_DEMO_TIMING.buttonAim,token);const before=state.lab.records.length;state.demoAction=true;const good=await invoke(id);checkpoint(token);state.demoAction=false;if(!good)throw new Error('AUTO_ACTION_REJECTED:'+id);if(id==='recordBtn'&&state.lab.records.length!==before+1)throw new Error('AUTO_RECORD_NOT_PERSISTED:'+id);await wait(AUTO_DEMO_TIMING.recordConfirm,token);panel(controlDock,true);if(id==='recordBtn')await wait(AUTO_DEMO_TIMING.observePrimary,token);}
+async function demoButton(id,token,values={}){panel(controlDock,false);await wait(AUTO_DEMO_TIMING.panelReveal,token);for(const[k,v]of Object.entries(values))$('#'+k).value=v;
+ // 演示直接填值，不会触发 input，先显示记录键再定位指针。
+ syncReadingActions();
+ const e=$('#'+id);const rect=e.getBoundingClientRect();demoVisible(rect.top-55,rect.bottom+8);const r=e.getBoundingClientRect(),c=canvas.getBoundingClientRect();state.cursor={x:r.left+r.width/2-c.left,y:r.top+r.height/2-c.top,down:false,target:id};await wait(AUTO_DEMO_TIMING.buttonAim,token);const before=state.lab.records.length;state.demoAction=true;const good=await invoke(id);checkpoint(token);state.demoAction=false;if(!good)throw new Error('AUTO_ACTION_REJECTED:'+id);if(id==='recordBtn'&&state.lab.records.length!==before+1)throw new Error('AUTO_RECORD_NOT_PERSISTED:'+id);await wait(AUTO_DEMO_TIMING.recordConfirm,token);panel(controlDock,true);if(id==='recordBtn')await wait(AUTO_DEMO_TIMING.observePrimary,token);}
 function revealDemo(target, end = target) {
   const inset = 20;
   const toolbar = document.querySelector('.toolbar');
