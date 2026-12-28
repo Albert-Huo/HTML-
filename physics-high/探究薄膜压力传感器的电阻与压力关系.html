@@ -1225,6 +1225,10 @@ body #app #stage #playfield{position:relative;inset:auto}
     <div class="lab-area" id="labArea"><div class="playfield" id="playfield">
       <div id="labBench">
 <style id="pressure-apparatus-style">
+#doneMask #okBtn{min-width:100px;min-height:50px;font-size:15px}
+#app #taskCard:not([data-task-free]) .control-content{display:flex!important;width:min(100%,270px);align-items:center;gap:10px;flex-wrap:wrap}
+#app #taskCard:not([data-task-free]) .control-content:has(:is(#fsrRange20,#fsrRange200)[aria-pressed=true]:not([data-step-hidden])){min-height:44px}
+#app #taskCard:not([data-task-free]) #recordBtn{order:1;margin-inline-start:auto!important}
 #labBench{max-width:690px;margin-inline:auto;padding:6px}
 #labBench #lessonInputs{display:grid;gap:6px}
 #labBench [hidden]{display:none!important}
@@ -2258,10 +2262,14 @@ const check=(id,on)=>$(id).setAttribute('aria-pressed',String(Boolean(on)));
 function render(){
   const s=lab.state,live=F.read(s),f=F.force(s),rows=rowsForMode(),comparison=F.compare(rows);
   const next=F.nextLoad(rows);
-  visible('fsrCenter',lab.free||s.head&&!F.center(s));
+  const needsRange=!F.ranges[s.mode].limit||live.error==='overload';
+  // 拖动时保持操作行布局，松手或取消后按实际状态刷新。
+  if(!pointer){
+    visible('fsrCenter',lab.free||s.head&&!F.center(s));
+    visible('fsrRange200',lab.free||s.pad&&s.head&&needsRange);
+  }
   visible('fsrRangeV',lab.free);
   visible('fsrRange20',lab.free);
-  visible('fsrRange200',lab.free||s.pad&&s.head);
   $('fsrGoal').textContent=lab.free?'自由测量 · 可重挂复测':next===undefined?'五个测点已齐，可比较灵敏度':
     '下一测点 '+forceText((next+1)/2)+' · '+(next?'挂 '+next+' 枚':'不挂钩码');
   const prompt=!s.pad?['fsrPad','点右侧黄色垫片，铺在薄膜上']:
@@ -2272,7 +2280,7 @@ function render(){
     !s.probes.red?['fsrRedProbe','点红表笔或拖到引脚 A']:
     !s.probes.black?['fsrBlackProbe','点黑表笔或拖到引脚 B']:
     s.probes.black===s.probes.red?['fsrBlackProbe','两支表笔要接不同引脚']:
-    !F.ranges[s.mode].limit || live.error==='overload'?['fsrDial','选择 200 kΩ 电阻挡']:null;
+    needsRange?['fsrDial','选择 200 kΩ 电阻挡']:null;
   if(prompt && !lab.free && !lab.done)$('fsrGoal').textContent=prompt[1];
   const cue=lab.done||lab.free||lab.auto||pointer?null:prompt?.[0]||
     (next===undefined||s.weights===next?null:s.weights<next?'fsrSpare':'fsrLast');
@@ -2311,10 +2319,22 @@ function bind(){
     if(blocked()||!['ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(event.key))return;
     event.preventDefault();rotate(['ArrowLeft','ArrowDown'].includes(event.key)?-1:1);
   });
+  // 关框后原处可能正好是钩码，避免把快速复按当成取放操作。
+  let confirmation=null;
+  $('okBtn').addEventListener('click',e=>{
+    confirmation=e.isTrusted&&e.detail&&lab.done&&!lab.free&&!lab.auto&&!demoResult()
+      ? {at:e.timeStamp,x:e.clientX,y:e.clientY,rect:e.currentTarget.getBoundingClientRect(),result:lab.result} : null;
+  },true);
+  function repeatedConfirmation(e){
+    const c=confirmation;
+    if(!c||!lab.done||lab.free||lab.result!==c.result||e.timeStamp<c.at||e.timeStamp-c.at>=500)return false;
+    const {left,right,top,bottom}=c.rect;
+    return e.clientX>=left&&e.clientX<right&&e.clientY>=top&&e.clientY<bottom&&Math.hypot(e.clientX-c.x,e.clientY-c.y)<=16;
+  }
   function grip(id,details,tap){
     const node=$(id);
     node.addEventListener('pointerdown',event=>{
-      if(blocked()||!event.isPrimary||event.button!==0)return;
+      if(blocked()||!event.isPrimary||event.button!==0||repeatedConfirmation(event))return;
       const bounds=$('fsrBoard').getBoundingClientRect();if(!bounds.width)return;
       pointer={id:event.pointerId,node,bounds,state:lab.state,before:structuredClone(lab.state),startX:event.clientX,startY:event.clientY,moved:false,tap,...details()};
       node.setPointerCapture(event.pointerId);event.preventDefault();
