@@ -485,6 +485,11 @@
     #hintPop.open{display:block}
   </style>
 <style id="experiment-style">
+#doneMask #okBtn{min-width:100px;min-height:50px;font-size:15px}
+#taskCard[data-mode=challenge] #liftAdvance:disabled{visibility:hidden}
+#doneMask{width:100%;height:100%;max-width:none;max-height:none;margin:0;padding:0;border:0;background:transparent}
+#doneMask[open]{display:flex}
+#doneMask::backdrop{background:rgba(0,0,0,.5)}
 
 body #app #stage{height:auto;min-height:430px;max-height:none}
 body #app #stage #labArea{position:relative;inset:auto;margin:66px 10px 14px}
@@ -1289,13 +1294,13 @@ body #app #stage #playfield{position:relative;inset:auto}
 
   <div id="autoCursor" hidden aria-hidden="true"></div><div class="toast" id="toast">提示</div>
 
-  <div class="modal-mask" id="doneMask">
+  <dialog class="modal-mask" id="doneMask" aria-labelledby="doneTitle" aria-describedby="doneDescription">
     <div class="modal">
-      <h3>实验完成</h3>
-      <p>你已完成全部实验步骤。</p>
-      <button id="okBtn" class="ok">OK</button>
+      <h3 id="doneTitle">实验完成</h3>
+      <p id="doneDescription">你已完成全部实验步骤。</p>
+      <button id="okBtn" class="ok" type="button">OK</button>
     </div>
-  </div>
+  </dialog>
 
   <div class="explanation"><h2>实验名：研究超重和失重现象</h2><p>让同一人站在电梯内的电子秤上。启动后，依次在加速、匀速和制动时定格，比较这三个时刻的秤示数。上行制动时，人还在向上运动。</p>
 <p>取竖直向上为正方向，称示数等于人对秤的压力，大小与秤的支持力 <i>N</i> 相同。人与电梯相对静止时，<i>N</i> = <i>m</i>(<i>g</i> + <i>a</i>)。<i>a</i> 向上时超重，向下时失重，匀速或静止时示数等于重力。</p>
@@ -1417,8 +1422,9 @@ function note(message='',warning=false){
   if(warning){$('hintLamp').classList.add('flash');globalThis.labSoundBus?.play?.('error');}
   return !warning;
 }
+function reviewing(){return Boolean(lab.demoSnapshot&&!lab.auto);}
 function action(id,fn,event='click'){
-  $(id).addEventListener(event,e=>{if(!lab.auto)fn(e);});
+  $(id).addEventListener(event,e=>{if(!lab.auto&&!reviewing())fn(e);});
 }
 function dataPanel(open){
   const panel=$('dataDock');
@@ -1450,12 +1456,13 @@ function renderRecords(){
     remove.className = 'remove-reading';
     remove.textContent = '删除';
     remove.setAttribute('aria-label', '删除第 ' + (index + 1) + ' 条记录');
-    remove.disabled = lab.auto;
+    remove.disabled = lab.auto || reviewing();
     remove.onclick = () => {
-      if (lab.auto) return;
+      if (lab.auto || reviewing()) return;
       lab.records = lab.records.filter(saved => saved.id !== record.id);
       lab.unread.delete(record.id);
-      invalidateResult();
+      if (!lab.result || lab.result.selected.some(r => r.id === record.id)) invalidateResult();
+      if (!lab.free) rewindMissing();
       note();renderRecords();sync();
     };
     removeCell.append(remove);
@@ -1484,7 +1491,11 @@ function analysis(){
   lab.done=!lab.free;
   renderRecords();sync();dataPanel(true);
   if(lab.done){
-    $('doneMask').style.display='flex';
+    $('doneTitle').textContent=lab.auto?'演示完成':'实验完成';
+    $('doneDescription').textContent=lab.auto?'可先查看三阶段示数，再点“返回手测”恢复原进度。':'你已完成全部实验步骤。';
+    $('okBtn').textContent='查看结果';
+    $('doneMask').showModal();
+    $('okBtn').focus({preventScroll:true});
     globalThis.labSoundBus?.play?.('complete');
   }
   return true;
@@ -1499,11 +1510,12 @@ function sync(){
   $('taskHint').textContent=lab.free?specification.freeHint:steps[step][1];
   if($('benchFeedback').hidden)$('hintPop').textContent=$('taskHint').textContent;
   $('modeTag').textContent=lab.auto?(lab.pause?'演示模式 · 已暂停':'演示模式 · 自动运行'):
-    lab.free?'自由模式 · 自主探索':lab.done?'闯关模式 · 已通关':'闯关模式 · 关卡 '+(step+1)+'/'+n;
+    reviewing()?'演示模式 · 已完成':lab.free?'自由模式 · 自主探索':lab.done?'闯关模式 · 已通关':'闯关模式 · 关卡 '+(step+1)+'/'+n;
   $('statusTag').textContent='状态：'+(lab.done?'已完成':specification.status());
-  $('autoDemoBtn').textContent=lab.auto?'退出演示':'演示模式';
+  $('autoDemoBtn').textContent=lab.auto?'退出演示':reviewing()?'返回手测':'演示模式';
   $('autoDemoBtn').disabled=lab.free;
-  $('freeBtn').disabled=lab.auto;
+  $('resetBtn').disabled=reviewing();
+  $('freeBtn').disabled=lab.auto||reviewing();
   $('freeBtn').textContent=lab.free?'退出自由模式':'自由模式';
   $('resetBtn').textContent=lab.auto?(lab.pause?'继续演示':'暂停演示'):lab.free?'重置自由实验':'重置关卡';
   for(const [i,dot] of Array.from($('dots').children).entries()){
@@ -1520,22 +1532,28 @@ function sync(){
   specification.render();
 }
 function snapshot(){
-  return structuredClone({state:lab.state,records:lab.records,free:lab.free,unread:lab.unread,nextId:lab.nextId,result:lab.result,done:lab.done});
+  return structuredClone({panelOpen:!$('dataDock').classList.contains('collapsed'),state:lab.state,records:lab.records,free:lab.free,unread:lab.unread,nextId:lab.nextId,result:lab.result,done:lab.done});
 }
 function restore(saved){
-  Object.assign(lab,saved);note();renderRecords();dataPanel(false);sync();
+  const {panelOpen,...rest}=saved;
+  Object.assign(lab,rest);note();renderRecords();dataPanel(panelOpen);sync();
+  if(lab.state.moving)runMotion();
+  if(!panelOpen)revealTask();
+}
+function revealTask(){
+  $('taskCard').scrollIntoView({block:'nearest',inline:'nearest',behavior:'instant'});
 }
 function reset(){
   lab.token++;lab.auto=false;lab.pause=false;lab.state=specification.create();
   lab.records=[];lab.unread=new Set();lab.nextId=1;lab.result=null;lab.done=false;
-  $('doneMask').style.display='none';
+  $('doneMask').close();
   $('autoCursor').hidden=true;$('autoCursor').classList.remove('press');
   specification.reset?.();note();renderRecords();dataPanel(false);sync();
 }
 function toggleFree(){
-  if(lab.auto)return;
+  if(lab.auto||reviewing())return;
   if(lab.free){const previous=lab.manual;lab.manual=null;reset();restore(previous);}
-  else{lab.manual=snapshot();lab.free=true;reset();}
+  else{lab.manual=snapshot();lab.free=true;reset();revealTask();}
 }
 const AUTO_DEMO_TIMING={aim:400,press:220,drag:820,reading:1500,record:780,transition:780,analysis:1100};
 async function sleep(ms,token){
@@ -1594,23 +1612,23 @@ function demonstrator(token){
   };
 }
 async function autoDemo(){
-  if(lab.auto){
+  if(lab.auto||reviewing()){
     const saved=lab.demoSnapshot;lab.demoSnapshot=null;reset();restore(saved);return;
   }
   if(lab.free)return;
-  lab.demoSnapshot=snapshot();reset();lab.auto=true;sync();
+  lab.demoSnapshot=snapshot();reset();lab.auto=true;sync();revealTask();
   const token=lab.token;
   try{
     await specification.demo(demonstrator(token));
     if(!lab.done)throw new Error('DEMO_COMPLETION_MISSING');
   }catch(error){
-    if(error.message!=='DEMO_CANCELLED'){
+    if(token===lab.token&&error.message!=='DEMO_CANCELLED'){
       console.error(error);
-      const saved=lab.demoSnapshot;reset();restore(saved);
+      const saved=lab.demoSnapshot;lab.demoSnapshot=null;reset();restore(saved);
       note('演示已停止，原操作已恢复。',true);
     }
   }finally{
-    if(token===lab.token){lab.auto=false;lab.pause=false;lab.demoSnapshot=null;renderRecords();
+    if(token===lab.token){lab.auto=false;lab.pause=false;renderRecords();
       $('autoCursor').hidden=true;$('autoCursor').classList.remove('press');sync();}
   }
 }
@@ -1619,8 +1637,43 @@ function launch(spec){
   for(const _ of spec.steps){const dot=document.createElement('span');dot.className='dot';$('dots').append(dot);}
   action('recordBtn',spec.record);action('analysisBtn',analysis);
   $('freeBtn').onclick=toggleFree;$('autoDemoBtn').onclick=autoDemo;
-  $('resetBtn').onclick=()=>{if(lab.auto){lab.pause=!lab.pause;if(lab.pause)globalThis.labSoundBus?.hush?.();sync();}else reset();};
-  $('okBtn').onclick=()=>{$('doneMask').style.display='none';};
+  $('resetBtn').onclick=()=>{if(lab.auto){lab.pause=!lab.pause;if(lab.pause)globalThis.labSoundBus?.hush?.();sync();}else if(!reviewing()){reset();revealTask();}};
+  const dialog=$('doneMask');
+  // 查看结果后，原触点可能落在删除键上。
+  function protectConfirmation(event){
+   if(event.type!=='click'||!event.isTrusted||!event.detail)return;
+   const {left,right,top,bottom}=event.currentTarget.getBoundingClientRect();
+   const guard=new AbortController();
+   const block=e=>{
+    const touch=e.type==='touchstart';
+    if(!e.isTrusted||(touch?e.touches.length!==1:e.button!==0)||(e.type==='click'&&!e.detail))return;
+    // 按触点判定，浏览器合成的 click 可能被吸附到原按钮以外。
+    const {clientX:x,clientY:y}=touch?e.touches[0]:e;
+    if(x<left||x>=right||y<top||y>=bottom||Math.hypot(x-event.clientX,y-event.clientY)>16)return;
+    e.preventDefault();
+    e.stopPropagation();
+   };
+   for(const type of ['pointerdown','touchstart','click'])document.addEventListener(type,block,{capture:true,passive:false,signal:guard.signal});
+   setTimeout(()=>guard.abort(),500);
+  }
+  $('okBtn').addEventListener('click',protectConfirmation);
+  $('recordBtn').addEventListener('click',event=>{
+    if(!lab.free)protectConfirmation(event);
+  },true);
+  $('okBtn').onclick=()=>dialog.close();
+  dialog.addEventListener('keydown',event=>{
+    if(event.key==='Tab'){
+      event.preventDefault();
+      $('okBtn').focus({preventScroll:true});
+    }
+  });
+  dialog.addEventListener('close',()=>{
+    if(!lab.done||dialog.open)return;
+    // 比较完成时操作按钮已隐藏，返回可见的数据面板入口。
+    const entry=reviewing()?$('autoDemoBtn'):[$('dataTab'),$('dataToggleBtn')].find(el=>el.getClientRects().length&&getComputedStyle(el).visibility==='visible');
+    entry?.focus({preventScroll:true});
+    entry?.scrollIntoView({block:'nearest',inline:'nearest',behavior:'instant'});
+  });
   for(const id of ['dataTab','dataToggleBtn'])$(id).onclick=()=>dataPanel($('dataDock').classList.contains('collapsed'));
   $('dataSheetCloseBtn').onclick=()=>dataPanel(false);
   document.addEventListener('visibilitychange',()=>{if(document.hidden&&lab.auto){lab.pause=true;sync();}});
@@ -1680,6 +1733,18 @@ function changeSetting() {
   sync();
 }
 
+// 只回到首个缺测阶段之前。已记录的其他阶段仍属同一趟。
+function rewindMissing() {
+  const s = lab.state;
+  const missing = progress();
+  if (!s.moving && missing >= s.checkpoint) return;
+  cancelAnimationFrame(motionFrame);
+  s.moving = false;
+  s.checkpoint = missing - 1;
+  s.t = missing === 0 ? 0 : targets[s.checkpoint];
+  s.reading = model.reading(s.t, s.direction, s.acceleration);
+}
+
 function advance() {
   const s = lab.state;
   if (s.moving) return note('电梯正在运行，请等当前阶段定格。', true);
@@ -1696,22 +1761,31 @@ function advance() {
   if (!lab.free && current >= 0 && current < 3 && !lab.records.some(r => r.run === s.run && r.phase === phases[current])) {
     return note('先记录当前定格的电子秤读数，再继续运行。', true);
   }
-  const target = targets[current + 1];
-  const token = lab.token;
+  if (!lab.free && progress() >= phases.length) return false;
   s.moving = true;
   note();
   sync();
+  runMotion();
+  return true;
+}
+
+function runMotion() {
+  const s = lab.state;
+  const next = lab.free ? s.checkpoint + 1 : progress();
+  const target = targets[next];
+  const token = lab.token;
   let last = performance.now();
   function animate(now) {
     if (lab.token !== token || lab.state !== s) return;
-    const elapsed = Math.min((now - last) / 1000, 0.06);
-    last = now;
+    const stamp = Math.max(now, last);
+    const elapsed = Math.min((stamp - last) / 1000, 0.06);
+    last = stamp;
     if (!lab.pause && !document.hidden) {
       s.t = Math.min(target, s.t + elapsed * 1.9);
       s.reading = model.reading(s.t, s.direction, s.acceleration);
     }
     if (s.t >= target) {
-      s.checkpoint = current + 1;
+      s.checkpoint = next;
       s.moving = false;
       sync();
     } else {
@@ -1720,7 +1794,6 @@ function advance() {
     }
   }
   motionFrame = requestAnimationFrame(animate);
-  return true;
 }
 
 function record() {
@@ -1780,7 +1853,7 @@ function render() {
   $('liftDirection').disabled = $('liftStrength').disabled = s.moving || (s.checkpoint >= 0 && s.checkpoint < 3);
   $('liftAdvance').disabled = s.moving || (!lab.free && s.checkpoint === 3);
   $('liftAdvance').textContent = s.moving ? '电梯运行中' :
-    ['启动电梯','继续到匀速','继续到制动','驶至停靠点',(lab.free ? '换向准备' : '已停靠')][s.checkpoint + 1];
+    ['启动电梯','继续到匀速','继续到制动','驶至停靠点','换向准备'][lab.free ? s.checkpoint + 1 : progress()];
   const c = frame('elevatorScene', 540, 294);
   if (!c) return;
   const backdrop = c.createLinearGradient(0, 0, 540, 294);
