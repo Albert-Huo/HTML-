@@ -484,6 +484,12 @@
     #hintPop.open{display:block}
   </style>
 <style id="momentum-style">
+#doneMask #okBtn{min-width:100px;min-height:50px;font-size:15px}
+#app .toolbar button,#app #momentumLab :is(input,select),#app #recordDetails summary{min-height:44px}
+#app #taskCard .lesson-actions{gap:8px}
+#doneMask{width:100%;height:100%;max-width:none;max-height:none;margin:0;padding:0;border:0;background:transparent}
+#doneMask[open]{display:flex}
+#doneMask::backdrop{background:rgba(0,0,0,.5)}
 body #app #stage{height:auto;min-height:415px;max-height:none}
 body #app #stage #labArea{position:relative;inset:auto;margin:68px 10px 14px}
 body #app #stage #playfield{position:relative;inset:auto}
@@ -1271,13 +1277,13 @@ body #app #stage #playfield{position:relative;inset:auto}
 
   <div id="autoCursor" hidden aria-hidden="true"></div><div class="toast" id="toast">提示</div>
 
-  <div class="modal-mask" id="doneMask">
+  <dialog class="modal-mask" id="doneMask" aria-labelledby="doneTitle" aria-describedby="doneDescription">
     <div class="modal">
-      <h3>实验完成</h3>
-      <p>你已完成全部实验步骤。</p>
-      <button id="okBtn" class="ok">OK</button>
+      <h3 id="doneTitle">实验完成</h3>
+      <p id="doneDescription">你已完成全部实验步骤。</p>
+      <button id="okBtn" class="ok" type="button">查看结果</button>
     </div>
-  </div>
+  </dialog>
 
   <div class="explanation"><h2>验证动量守恒定律</h2><ul><li>调平气垫导轨并通气，称带附件的滑块质量，沿运动方向测挡光片宽度。</li><li>一块挡光片完整穿越同一光电门时，取其宽度 d 和遮光时间 Δt。速度大小为 d/Δt。取向右为正，沿反方向运动的速度为负。</li><li>按各车质量和有符号速度求系统总动量，比较作用前后的动量绝对差。粘连组用共同速度，弹簧组的初总动量为零。理想水平轨道忽略阻力，读数仍受仪器分度限制。</li></ul></div>
   </div>
@@ -1370,8 +1376,10 @@ const inputs={ma:'massA',mb:'massB',da:'widthA',db:'widthB'};
 const canvas=$('momentumStage'), ctx=canvas.getContext('2d'), data=$('dataDock');
 const S={kind:'elastic',idx:0,dims:{...M.base},level:-2,pump:false,timer:false,adapter:false,
   measureOpen:false,tool:null,observed:new Set(),measured:null,armed:false,run:null,time:0,moving:false,
-  paused:false,free:false,auto:false,autoPause:false,done:false,saved:false,records:[],unread:0,frame:0,last:0,token:0};
-let guided=null,demoEntry=null,reviewPulse=false;
+  paused:false,free:false,auto:false,autoPause:false,done:false,saved:false,records:[],unread:0,captured:0,frame:0,last:null,token:0};
+let guided=null,exploration=null,demoEntry=null,reviewPulse=false;
+const reviewing=()=>Boolean(demoEntry&&!S.auto);
+const locked=()=>S.auto||reviewing();
 const instruments={ma:'weighA',mb:'weighB',da:'gaugeA',db:'gaugeB'};
 function measurementActions(){
   const active=S.measureOpen&&!S.measured&&!S.saved;
@@ -1381,7 +1389,7 @@ function measurementActions(){
     show(id,active&&(S.free||k===pending&&!observed));
     const input=$(inputs[k]);
     input.parentElement.hidden=!S.free&&!observed;
-    input.disabled=S.auto;
+    input.disabled=locked();
   }
   show('confirmMeasure',active&&(S.free||!pending));
 }
@@ -1604,7 +1612,7 @@ function sync(){
     !S.measured?'先调平、通气并接计时器。带挡光片称车并测量片宽。':'装好对应端头后，将滑块放到起始位置。';
   $('hintPop').textContent=$('trackFeedback').hidden?$('taskHint').textContent:$('trackFeedback').textContent;
   $('modeTag').textContent=S.auto?(S.autoPause?'演示模式 · 已暂停':'演示模式 · 自动运行'):
-    S.free?'自由模式 · 自主探索':S.done?'闯关模式 · 已通关':'闯关模式 · 关卡 '+(S.idx+1)+'/4';
+    reviewing()?'演示模式 · 回看':S.free?'自由模式 · 自主探索':S.done?'闯关模式 · 已通关':'闯关模式 · 关卡 '+(S.idx+1)+'/4';
   $('statusTag').textContent='状态：'+(S.done?'已完成':S.saved?'已保存':S.moving?'滑块运动中':completed?'计时已完成':S.armed?'待释放':'器材准备');
   for(const [id,boolean,text] of [
     ['pumpBtn',S.pump,S.pump?'气源已打开':'打开气源'],
@@ -1612,11 +1620,13 @@ function sync(){
     ['adapterBtn',S.adapter,S.adapter?'已装'+modules[S.kind]:'装'+modules[S.kind]]]){
     $(id).classList.toggle('active',boolean);$(id).textContent=text;$(id).setAttribute('aria-pressed',String(boolean));
   }
-  $('levelReadout').textContent=S.level===0?'水平':S.level<0?'左端较低':'右端较低';
+  $('levelReadout').textContent=S.level===0?'导轨已调平':S.level<0?'左端较低':'右端较低';
   for(const id of ['pumpBtn','timerBtn','adapterBtn','levelSlider','measureOpen','confirmMeasure','armBtn','launchBtn',
-    'playPause','weighA','weighB','gaugeA','gaugeB','replayBtn','nextCase','recordBtn','analysisBtn'])$(id).disabled=S.auto;
-  $('autoDemoBtn').textContent=S.auto?'退出演示':'演示模式';$('autoDemoBtn').disabled=S.free;
-  $('freeBtn').textContent=S.free?'退出自由模式':'自由模式';$('freeBtn').disabled=S.auto;
+    'playPause','weighA','weighB','gaugeA','gaugeB','replayBtn','nextCase','recordBtn','analysisBtn'])$(id).disabled=locked();
+  $('momentumLab').inert=locked();
+  $('resetBtn').disabled=reviewing();
+  $('autoDemoBtn').textContent=S.auto?'退出演示':reviewing()?'返回手测':'演示模式';$('autoDemoBtn').disabled=S.free;
+  $('freeBtn').textContent=S.free?'退出自由模式':'自由模式';$('freeBtn').disabled=locked();
   $('resetBtn').textContent=S.auto?(S.autoPause?'继续演示':'暂停演示'):S.free?'重置自由实验':'重置关卡';
   $('playPause').textContent=S.paused?'继续运动':'暂停运动';
   $('armBtn').textContent=S.kind==='spring'?'并拢两车并锁住弹簧':'把滑块放到起始位置';
@@ -1632,7 +1642,8 @@ function sync(){
   const measuring=idle&&S.measureOpen&&!S.measured;
   show('measureCard',measuring);measurementActions();
   show('setupCard',idle&&(S.free||!S.measureOpen));
-  $('levelSlider').disabled=S.auto||!S.free&&S.level===0&&S.pump;
+  $('levelSlider').parentElement.hidden=!S.free&&S.pump;
+  $('levelSlider').disabled=locked()||!S.free&&S.pump;
   show('runCard',(!S.saved&&(S.measured||S.armed||S.run)));
   show('armBtn',!S.saved&&S.measured&&!S.armed&&!S.run);show('launchBtn',!S.saved&&S.armed&&!S.run);
   show('playPause',S.moving);show('meterCard',completed&&!S.saved);pulseActions();
@@ -1676,7 +1687,7 @@ function launch(){
   if(!S.armed||S.run)return false;
   const run=M.simulate(S.kind,S.dims);
   if(!run){feedback('当前条件无法得到全程有效的挡光记录。',true);return false;}
-  S.run=run;S.time=0;S.last=0;S.moving=true;S.paused=false;S.captured=0;
+  S.run=run;S.time=0;S.last=null;S.moving=true;S.paused=false;S.captured=0;
   feedback('');window.labSoundBus?.play?.('click');sync();return true;
 }
 function replay(){
@@ -1697,7 +1708,7 @@ function calculate(){
 function resetTrial(){
   reviewPulse=false;S.captured=0;
   S.measureOpen=false;S.tool=null;S.observed.clear();S.measured=null;S.armed=false;S.run=null;S.time=0;
-  S.moving=false;S.paused=false;S.saved=false;S.last=0;
+  S.moving=false;S.paused=false;S.saved=false;S.last=null;
   for(const id of Object.values(inputs))$(id).value='';
   updatePulseRows();feedback('');sync();
 }
@@ -1709,12 +1720,17 @@ function next(){
 function finish(){
   if(S.idx!==3||S.free||S.records.length!==3)return false;
   S.done=true;renderRecords();dataPanel(true);sync();
-  $('doneMask').style.display='flex';window.labSoundBus?.play?.('complete');return true;
+  $('doneTitle').textContent=S.auto?'演示完成':'实验完成';
+  $('doneDescription').textContent=S.auto?'查看三组示例记录后，可点“返回手测”继续原实验。':'你已完成全部实验步骤。';
+  $('doneMask').showModal();
+  $('okBtn').focus({preventScroll:true});
+  window.labSoundBus?.play?.('complete');return true;
 }
 function resetAll(){
   S.token++;S.auto=false;S.autoPause=false;S.idx=0;S.kind=types[0];S.dims={...M.base};
   S.records=[];S.unread=0;S.level=-2;S.pump=false;S.timer=false;S.adapter=false;S.done=false;
-  $('doneMask').style.display='none';$('autoCursor').hidden=true;
+  $('doneMask').close();$('autoCursor').hidden=true;
+  $('autoCursor').classList.remove('press');
   resetTrial();dataPanel(false);renderRecords();
 }
 function resetCurrent(){
@@ -1732,7 +1748,7 @@ function captureTrial(){
 }
 function restoreTrial(entry){
   resetAll();
-  Object.assign(S,entry.state,{last:0});
+  Object.assign(S,entry.state,{last:null});
   reviewPulse=entry.reviewPulse;
   Object.values(inputs).forEach((id,i)=>{$(id).value=entry.fields[i];});
   updatePulseRows();
@@ -1744,12 +1760,19 @@ function restoreTrial(entry){
   renderRecords();dataPanel(entry.open);sync();
 }
 function switchFree(){
-  if(S.auto)return;
-  if(!S.free){guided=captureTrial();S.free=true;resetAll();return;}
-  restoreTrial(guided);guided=null;
+  if(locked())return;
+  if(S.free){
+    exploration=captureTrial();
+    restoreTrial(guided);guided=null;
+  }else{
+    guided=captureTrial();
+    if(exploration){restoreTrial(exploration);exploration=null;}
+    else{S.free=true;resetAll();}
+  }
 }
 function frame(now){
-  const dt=S.last?Math.max(0,Math.min(.08,(now-S.last)/1000)):0;S.last=now;
+  const dt=S.last===null?0:Math.max(0,Math.min(.08,(now-S.last)/1000));
+  S.last=Math.max(S.last??now,now);
   if(S.moving&&!S.paused&&!S.autoPause&&!document.hidden){
     // Show the collision in real time in both modes. Pulse times still come from the model.
     S.time=Math.min(S.run.end,S.time+dt);
@@ -1775,16 +1798,18 @@ async function press(id,action,t){
   const button=$(id),cursor=$('autoCursor');
   for(let count=0;count<3&&!button.getClientRects().length;count++)await wait(25,t);
   if(!button.offsetWidth||!button.offsetHeight)throw Error('DEMO_TARGET_HIDDEN '+id);
-  button.scrollIntoView({block:'nearest'});
-  const r=button.getBoundingClientRect();
-  cursor.hidden=false;cursor.style.left=r.left+r.width/2+'px';cursor.style.top=r.top+r.height/2+'px';
-  await wait(AUTO_DEMO_TIMING.aim,t);
+  function aim(){
+    button.scrollIntoView({block:'center',behavior:'instant'});
+    const r=button.getBoundingClientRect();
+    cursor.hidden=false;cursor.style.left=r.left+r.width/2+'px';cursor.style.top=r.top+r.height/2+'px';
+  }
+  aim();await wait(AUTO_DEMO_TIMING.aim,t);aim();
   cursor.classList.add('press');await wait(AUTO_DEMO_TIMING.press,t);
   const ok=action();cursor.classList.remove('press');cursor.hidden=true;
   if(!ok)throw Error('demo action '+id);
 }
 async function demo(){
-  if(S.auto){restoreTrial(demoEntry);demoEntry=null;return;}
+  if(locked()){const entry=demoEntry;demoEntry=null;restoreTrial(entry);return;}
   if(S.free)return;
   demoEntry=captureTrial();resetAll();S.auto=true;const t=S.token;sync();
   try{
@@ -1805,14 +1830,14 @@ async function demo(){
       await wait(AUTO_DEMO_TIMING.observe,t);
       for(const element of $('pulseRows').children){
         const p=S.run.pulses.find(entry=>entry.id===element.dataset.id);
-        element.scrollIntoView({block:'nearest'});
+        element.scrollIntoView({block:'center',behavior:'instant'});
         await wait(AUTO_DEMO_TIMING.read,t);
         element.querySelector('input').value=p.ms;element.querySelector('select').value=p.direction;
       }
       pulseActions();
       const before=S.records.length;
       await press('recordBtn',calculate,t);
-      if(S.records.length!==before+1)throw Error('AUTO_RECORD_NOT_PERSISTED');
+      if(S.records.length!==before+1||$('recordBody').rows.length!==before+1)throw Error('AUTO_RECORD_NOT_PERSISTED');
       await wait(AUTO_DEMO_TIMING.record,t);
       if(step<2){
         await press('nextCase',next,t);
@@ -1821,10 +1846,11 @@ async function demo(){
     }
     await wait(AUTO_DEMO_TIMING.analysis,t);
     await press('analysisBtn',finish,t);
+    if(!S.done)throw Error('DEMO_COMPLETION_MISSING');
   }catch(error){
-    if(error.message!=='cancelled'&&t===S.token){console.error(error);restoreTrial(demoEntry);demoEntry=null;feedback('演示中断，已恢复手测。',true);}
+    if(error.message!=='cancelled'&&t===S.token){console.error(error);const entry=demoEntry;demoEntry=null;restoreTrial(entry);feedback('演示中断，已恢复手测。',true);}
   }finally{
-    if(t===S.token){demoEntry=null;S.auto=false;S.autoPause=false;$('autoCursor').hidden=true;sync();}
+    if(t===S.token){S.auto=false;S.autoPause=false;$('autoCursor').hidden=true;sync();}
   }
 }
 for(const [key,id] of Object.entries(inputs)){
@@ -1835,7 +1861,7 @@ for(const [key,id] of Object.entries(inputs)){
   });
 }
 for(const type of ['input','change'])$('pulseRows').addEventListener(type,()=>{
-  reviewPulse=false;pulseActions();
+  reviewPulse=false;feedback('');pulseActions();
 });
 $('levelSlider').oninput=e=>level(Number(e.target.value));
 for(const [id,field] of Object.entries({freeA:'ma',freeB:'mb',freePush:'push'})){
@@ -1848,19 +1874,57 @@ for(const [id,action] of Object.entries({
     gaugeA:()=>instrument('da'),gaugeB:()=>instrument('db'),confirmMeasure:takeMeasures,
     armBtn:arm,launchBtn:launch,replayBtn:replay,nextCase:next,
     recordBtn:calculate,analysisBtn:finish,freeBtn:switchFree,autoDemoBtn:demo,
-    playPause:()=>{S.paused=!S.paused;S.last=0;sync();},
-    resetBtn:()=>{if(S.auto){S.autoPause=!S.autoPause;S.last=0;sync();}else resetCurrent();},
-    okBtn:()=>$('doneMask').style.display='none'
+    playPause:()=>{S.paused=!S.paused;S.last=null;sync();},
+    resetBtn:()=>{if(S.auto){S.autoPause=!S.autoPause;S.last=null;sync();}else resetCurrent();},
+    okBtn:()=>$('doneMask').close()
 }))$(id).onclick=e=>{
-  if(!e.currentTarget.closest('[hidden]'))action();
+  if(locked()&&id!=='autoDemoBtn'&&id!=='okBtn'&&!(id==='resetBtn'&&S.auto))return;
+  if(!e.currentTarget.disabled&&!e.currentTarget.closest('[hidden]'))action();
 };
+{
+  const dialog=$('doneMask');
+  // 操作推进后，同一触点可能落在下一步的按钮上。
+  function protectConfirmation(event){
+   if(event.type!=='click'||!event.isTrusted||!event.detail)return;
+   const {left,right,top,bottom}=event.currentTarget.getBoundingClientRect();
+   const guard=new AbortController();
+   const block=e=>{
+    const touch=e.type==='touchstart';
+    if(!e.isTrusted||(touch?e.touches.length!==1:e.button!==0)||(e.type==='click'&&!e.detail))return;
+    // 按触点判定，浏览器合成的 click 可能被吸附到原按钮以外。
+    const {clientX:x,clientY:y}=touch?e.touches[0]:e;
+    if(x<left||x>=right||y<top||y>=bottom||Math.hypot(x-event.clientX,y-event.clientY)>16)return;
+    e.preventDefault();
+    e.stopPropagation();
+   };
+   for(const type of ['pointerdown','touchstart','click'])document.addEventListener(type,block,{capture:true,passive:false,signal:guard.signal});
+   setTimeout(()=>guard.abort(),500);
+  }
+  $('okBtn').addEventListener('click',protectConfirmation,true);
+  for(const id of ['pumpBtn','timerBtn','adapterBtn','measureOpen',...Object.values(instruments),
+      'confirmMeasure','armBtn','launchBtn','replayBtn','recordBtn','nextCase','analysisBtn']){
+    $(id).addEventListener('click',protectConfirmation,true);
+  }
+  dialog.addEventListener('keydown',event=>{
+    if(event.key==='Tab'){
+      event.preventDefault();
+      $('okBtn').focus({preventScroll:true});
+    }
+  });
+  dialog.addEventListener('close',()=>{
+    if(!S.done||dialog.open)return;
+    const entry=demoEntry?$('autoDemoBtn'):[$('dataTab'),$('dataToggleBtn')].find(el=>el.getClientRects().length&&getComputedStyle(el).visibility==='visible');
+    entry?.focus({preventScroll:true});
+    entry?.scrollIntoView({block:'nearest',inline:'nearest',behavior:'instant'});
+  });
+}
 for(const id of ['dataToggleBtn','dataTab'])$(id).onclick=()=>dataPanel(data.classList.contains('collapsed'));
 $('dataSheetCloseBtn').onclick=()=>dataPanel(false);
 const observer=new ResizeObserver(()=>{draw();drawInstrument();});
 observer.observe(canvas);observer.observe($('instrumentCanvas'));
-document.addEventListener('visibilitychange',()=>{S.last=0;if(document.hidden&&S.auto){S.autoPause=true;sync();}});
+document.addEventListener('visibilitychange',()=>{S.last=null;if(document.hidden&&S.auto){S.autoPause=true;sync();}});
 addEventListener('pagehide',()=>{S.token++;observer.disconnect();cancelAnimationFrame(S.frame);});
-window.momentumLab=Object.freeze({snapshot:()=>JSON.parse(JSON.stringify({...S,observed:[...S.observed]}))});
+window.momentumLab=Object.freeze({snapshot:()=>JSON.parse(JSON.stringify({...S,observed:[...S.observed],review:reviewing(),reviewPulse}))});
 dataPanel(false);renderRecords();sync();S.frame=requestAnimationFrame(frame);
 })();
 </script>
