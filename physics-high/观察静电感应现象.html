@@ -977,6 +977,75 @@ body #app #stage #playfield{position:relative;inset:auto}
     font-variant-numeric: tabular-nums;
   }
 </style>
+<style id="experiment-notes">
+    body{ min-height:100vh; min-height:100dvh; }
+    details.explanation{
+      --note-inset:clamp(10px,3vw,16px);
+      margin:8px 0 12px !important;
+      padding:0 !important;
+    }
+    details.explanation:not([open]){ margin-bottom:4px !important; }
+    .explanation > summary{
+      display:flex;
+      align-items:center;
+      justify-content:space-between;
+      gap:8px;
+      min-height:46px;
+      padding:6px var(--note-inset);
+      border-radius:inherit;
+      cursor:pointer;
+      list-style:none;
+    }
+    /* 实验馆的右侧滑动条占用屏幕边缘，给说明文字与箭头留出空间。 */
+    details.explanation[data-scroll-handle] > :is(summary,ul,p){
+      padding-right:calc(44px + env(safe-area-inset-right)) !important;
+    }
+    .explanation > summary::-webkit-details-marker{ display:none; }
+    .explanation > summary:focus-visible{ outline:2px solid currentColor; outline-offset:2px; }
+    .explanation > summary:hover{ background:rgba(95,163,213,.09); }
+    .explanation > summary h2{ margin:0 !important; }
+    .explanation .note-action{
+      display:flex;
+      align-items:center;
+      gap:9px;
+      padding-right:3px;
+      white-space:nowrap;
+      font-size:14px;
+      font-weight:600;
+      color:var(--theme-accent,var(--shell-title-ink));
+    }
+    .explanation .note-action::after{
+      content:"";
+      width:7px;
+      height:7px;
+      border:solid currentColor;
+      border-width:0 2px 2px 0;
+      transform:translateY(-2px) rotate(45deg);
+    }
+    .explanation[open] .note-action::after{ transform:translateY(2px) rotate(225deg); }
+    details.explanation > ul{
+      margin:0;
+      padding:2px var(--note-inset) 8px calc(var(--note-inset) + 22px) !important;
+      border-top:1px solid var(--theme-border,var(--line));
+    }
+    details.explanation li{ margin:6px 0; }
+    @media(max-width:420px){
+      .explanation > summary h2{ font-size:clamp(16px,5vw,18px) !important; }
+      .explanation .note-prefix{
+        position:absolute;
+        width:1px;
+        height:1px;
+        clip-path:inset(50%);
+        overflow:hidden;
+        white-space:nowrap;
+      }
+    }
+    @media(prefers-reduced-motion:no-preference){
+      .explanation .note-action::after{ transition:transform .2s ease; }
+      .explanation[open] > ul{ animation:revealExperimentNotes .2s ease-out; }
+      @keyframes revealExperimentNotes{ from{ opacity:0; transform:translateY(-4px); } }
+    }
+</style>
 <style id="lab-navy-stage">
 /* Match the experiment 41 bench. Keep drawn instruments and observation windows intact. */
 #app #stage {
@@ -1539,12 +1608,12 @@ body #app #stage #playfield{position:relative;inset:auto}
     </div>
   </div>
 
-  <div class="explanation"><h2>实验名：观察静电感应现象</h2>
+  <details class="explanation"><summary><h2><span class="note-prefix">实验名：</span>观察静电感应现象</h2><span class="note-action">实验说明</span></summary>
 <p>让绝缘支架上的金属导体 A、B 彼此接触。握住 C 的绝缘柄，将带正电的 C 移近 A，始终留出空隙。观察两组金属箔怎样变化。</p>
 <p>保持 C 靠近，先分开 A、B，再撤远 C，保存观察。复接 A、B 后重新移近 C。这次先撤远 C，再分开 A、B，比较两次结果。</p>
 <p>导体中的自由电子可以移动。金属箔张开，说明同一组的两片箔相互排斥。仅靠开合不能判断电荷正负。电荷符号是模型示意，箔片角度不用于测量电荷量。</p>
 <p id="conclusionCopy" hidden>正电体靠近时，自由电子从 B 向 A 移动。先分开再撤远，A 带负电，B 带等量正电。先撤远再分开，电子已重新分布，两导体各自不带净电荷。整个过程中 A、B 的总净电荷始终为零。</p>
-</div>
+</details>
   </div>
 
   <!-- Runtime bundle slot: inline files selected from assets/runtime/manifest.js here. -->
@@ -3727,6 +3796,56 @@ html[data-middle-compact-header] #taskCard [data-task-tools] > #themeToggle {
   }
   window.labSoundBus?.mountControls();
   mount();
+})();
+</script>
+<script data-demo-lifecycle="activity-v1">
+/* Stop a running demo when the portal switches experiments. */
+(() => {
+  'use strict';
+  const channel = 'xingnian-experiment-activity';
+  let parentActive = true;
+  let lastSequence = 0;
+  let cancelling = false;
+  const parentOrigins = new Set(['https://lab.xingnian.net.cn', 'https://albert-huo.github.io']);
+  if (['http:', 'https:'].includes(location.protocol)) parentOrigins.add(location.origin);
+  if (document.referrer) {
+    try {
+      const referrer = new URL(document.referrer);
+      const loopback = new Set(['localhost', '127.0.0.1', '[::1]']);
+      if (['http:', 'https:'].includes(referrer.protocol) && ['http:', 'https:'].includes(location.protocol) && loopback.has(referrer.hostname) && loopback.has(location.hostname)) {
+        parentOrigins.add(referrer.origin);
+      }
+    }
+    catch (error) { console.warn('[demo-lifecycle] invalid parent referrer', error); }
+  }
+  const button = document.getElementById('autoDemoBtn');
+  function active() { return parentActive && !document.hidden; }
+  function cancelDemo() {
+    // Use each lab's own exit path to cancel its timers and restore its entry state.
+    if (button.textContent.trim() === '退出演示' && !button.disabled) {
+      cancelling = true;
+      try { button.click(); }
+      finally { cancelling = false; }
+    }
+    window.labSoundBus?.hush();
+  }
+  button.addEventListener('click', event => {
+    if (!active() && !cancelling) {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+    }
+  }, true);
+  window.addEventListener('message', event => {
+    const data = event.data;
+    if (window.parent === window || event.source !== window.parent || !parentOrigins.has(event.origin) ||
+        !data || data.channel !== channel || typeof data.active !== 'boolean' ||
+        !Number.isSafeInteger(data.sequence) || data.sequence <= lastSequence) return;
+    lastSequence = data.sequence;
+    parentActive = data.active;
+    if (!active()) cancelDemo();
+  });
+  document.addEventListener('visibilitychange', () => { if (document.hidden) cancelDemo(); });
+  window.addEventListener('pagehide', () => { cancelDemo(); });
 })();
 </script>
 </body>

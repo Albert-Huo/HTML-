@@ -934,6 +934,75 @@ body #app #stage #playfield{position:relative;inset:auto}
     #stage :is(#dataNotice, #mobileNotice) { animation: none; }
   }
 </style>
+<style id="experiment-notes">
+    body{ min-height:100vh; min-height:100dvh; }
+    details.explanation{
+      --note-inset:clamp(10px,3vw,16px);
+      margin:8px 0 12px !important;
+      padding:0 !important;
+    }
+    details.explanation:not([open]){ margin-bottom:4px !important; }
+    .explanation > summary{
+      display:flex;
+      align-items:center;
+      justify-content:space-between;
+      gap:8px;
+      min-height:46px;
+      padding:6px var(--note-inset);
+      border-radius:inherit;
+      cursor:pointer;
+      list-style:none;
+    }
+    /* 实验馆的右侧滑动条占用屏幕边缘，给说明文字与箭头留出空间。 */
+    details.explanation[data-scroll-handle] > :is(summary,ul,p){
+      padding-right:calc(44px + env(safe-area-inset-right)) !important;
+    }
+    .explanation > summary::-webkit-details-marker{ display:none; }
+    .explanation > summary:focus-visible{ outline:2px solid currentColor; outline-offset:2px; }
+    .explanation > summary:hover{ background:rgba(95,163,213,.09); }
+    .explanation > summary h2{ margin:0 !important; }
+    .explanation .note-action{
+      display:flex;
+      align-items:center;
+      gap:9px;
+      padding-right:3px;
+      white-space:nowrap;
+      font-size:14px;
+      font-weight:600;
+      color:var(--theme-accent,var(--shell-title-ink));
+    }
+    .explanation .note-action::after{
+      content:"";
+      width:7px;
+      height:7px;
+      border:solid currentColor;
+      border-width:0 2px 2px 0;
+      transform:translateY(-2px) rotate(45deg);
+    }
+    .explanation[open] .note-action::after{ transform:translateY(2px) rotate(225deg); }
+    details.explanation > ul{
+      margin:0;
+      padding:2px var(--note-inset) 8px calc(var(--note-inset) + 22px) !important;
+      border-top:1px solid var(--theme-border,var(--line));
+    }
+    details.explanation li{ margin:6px 0; }
+    @media(max-width:420px){
+      .explanation > summary h2{ font-size:clamp(16px,5vw,18px) !important; }
+      .explanation .note-prefix{
+        position:absolute;
+        width:1px;
+        height:1px;
+        clip-path:inset(50%);
+        overflow:hidden;
+        white-space:nowrap;
+      }
+    }
+    @media(prefers-reduced-motion:no-preference){
+      .explanation .note-action::after{ transition:transform .2s ease; }
+      .explanation[open] > ul{ animation:revealExperimentNotes .2s ease-out; }
+      @keyframes revealExperimentNotes{ from{ opacity:0; transform:translateY(-4px); } }
+    }
+</style>
 <style id="lab-navy-stage">
 /* Match the experiment 41 bench. Keep drawn instruments and observation windows intact. */
 #app #stage {
@@ -1426,7 +1495,7 @@ body #app #stage #playfield{position:relative;inset:auto}
     </div>
   </div>
 
-  <div class="explanation"><h2>用单摆测量重力加速度</h2><ul><li>在摆球静止时，把毫米尺的零线对准悬点。球上缘、下缘对应刻度的平均值就是球心到悬点的摆长 L。</li><li>小角度放开。摆球经过平衡位置时按表并记 0，接着只计同方向经过的次数。若错过第一次，可以选之后的一次重新作为起点。在第 30 至 50 次同向过点时停表，T=t/N。</li><li>每组用 g=4π²L/T² 计算，再取三组结果平均。仿真按小角度、轻线和无阻力处理。手动按表仍会引入测时误差。</li></ul></div>
+  <details class="explanation"><summary><h2>用单摆测量重力加速度</h2><span class="note-action">实验说明</span></summary><ul><li>在摆球静止时，把毫米尺的零线对准悬点。球上缘、下缘对应刻度的平均值就是球心到悬点的摆长 L。</li><li>小角度放开。摆球经过平衡位置时按表并记 0，接着只计同方向经过的次数。若错过第一次，可以选之后的一次重新作为起点。在第 30 至 50 次同向过点时停表，T=t/N。</li><li>每组用 g=4π²L/T² 计算，再取三组结果平均。仿真按小角度、轻线和无阻力处理。手动按表仍会引入测时误差。</li></ul></details>
   </div>
 
   <!-- Runtime bundle slot: inline files selected from assets/runtime/manifest.js here. -->
@@ -3307,6 +3376,56 @@ html[data-middle-compact-header] #taskCard [data-task-tools] > #themeToggle {
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', mount, {once:true});
   else mount();
+})();
+</script>
+<script data-demo-lifecycle="activity-v1">
+/* Stop a running demo when the portal switches experiments. */
+(() => {
+  'use strict';
+  const channel = 'xingnian-experiment-activity';
+  let parentActive = true;
+  let lastSequence = 0;
+  let cancelling = false;
+  const parentOrigins = new Set(['https://lab.xingnian.net.cn', 'https://albert-huo.github.io']);
+  if (['http:', 'https:'].includes(location.protocol)) parentOrigins.add(location.origin);
+  if (document.referrer) {
+    try {
+      const referrer = new URL(document.referrer);
+      const loopback = new Set(['localhost', '127.0.0.1', '[::1]']);
+      if (['http:', 'https:'].includes(referrer.protocol) && ['http:', 'https:'].includes(location.protocol) && loopback.has(referrer.hostname) && loopback.has(location.hostname)) {
+        parentOrigins.add(referrer.origin);
+      }
+    }
+    catch (error) { console.warn('[demo-lifecycle] invalid parent referrer', error); }
+  }
+  const button = document.getElementById('autoDemoBtn');
+  function active() { return parentActive && !document.hidden; }
+  function cancelDemo() {
+    // Use each lab's own exit path to cancel its timers and restore its entry state.
+    if (button.textContent.trim() === '退出演示' && !button.disabled) {
+      cancelling = true;
+      try { button.click(); }
+      finally { cancelling = false; }
+    }
+    window.labSoundBus?.hush();
+  }
+  button.addEventListener('click', event => {
+    if (!active() && !cancelling) {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+    }
+  }, true);
+  window.addEventListener('message', event => {
+    const data = event.data;
+    if (window.parent === window || event.source !== window.parent || !parentOrigins.has(event.origin) ||
+        !data || data.channel !== channel || typeof data.active !== 'boolean' ||
+        !Number.isSafeInteger(data.sequence) || data.sequence <= lastSequence) return;
+    lastSequence = data.sequence;
+    parentActive = data.active;
+    if (!active()) cancelDemo();
+  });
+  document.addEventListener('visibilitychange', () => { if (document.hidden) cancelDemo(); });
+  window.addEventListener('pagehide', () => { cancelDemo(); });
 })();
 </script>
 </body>

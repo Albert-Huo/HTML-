@@ -978,6 +978,75 @@ body #app #stage #playfield{position:relative;inset:auto}
     font-variant-numeric: tabular-nums;
   }
 </style>
+<style id="experiment-notes">
+    body{ min-height:100vh; min-height:100dvh; }
+    details.explanation{
+      --note-inset:clamp(10px,3vw,16px);
+      margin:8px 0 12px !important;
+      padding:0 !important;
+    }
+    details.explanation:not([open]){ margin-bottom:4px !important; }
+    .explanation > summary{
+      display:flex;
+      align-items:center;
+      justify-content:space-between;
+      gap:8px;
+      min-height:46px;
+      padding:6px var(--note-inset);
+      border-radius:inherit;
+      cursor:pointer;
+      list-style:none;
+    }
+    /* 实验馆的右侧滑动条占用屏幕边缘，给说明文字与箭头留出空间。 */
+    details.explanation[data-scroll-handle] > :is(summary,ul,p){
+      padding-right:calc(44px + env(safe-area-inset-right)) !important;
+    }
+    .explanation > summary::-webkit-details-marker{ display:none; }
+    .explanation > summary:focus-visible{ outline:2px solid currentColor; outline-offset:2px; }
+    .explanation > summary:hover{ background:rgba(95,163,213,.09); }
+    .explanation > summary h2{ margin:0 !important; }
+    .explanation .note-action{
+      display:flex;
+      align-items:center;
+      gap:9px;
+      padding-right:3px;
+      white-space:nowrap;
+      font-size:14px;
+      font-weight:600;
+      color:var(--theme-accent,var(--shell-title-ink));
+    }
+    .explanation .note-action::after{
+      content:"";
+      width:7px;
+      height:7px;
+      border:solid currentColor;
+      border-width:0 2px 2px 0;
+      transform:translateY(-2px) rotate(45deg);
+    }
+    .explanation[open] .note-action::after{ transform:translateY(2px) rotate(225deg); }
+    details.explanation > ul{
+      margin:0;
+      padding:2px var(--note-inset) 8px calc(var(--note-inset) + 22px) !important;
+      border-top:1px solid var(--theme-border,var(--line));
+    }
+    details.explanation li{ margin:6px 0; }
+    @media(max-width:420px){
+      .explanation > summary h2{ font-size:clamp(16px,5vw,18px) !important; }
+      .explanation .note-prefix{
+        position:absolute;
+        width:1px;
+        height:1px;
+        clip-path:inset(50%);
+        overflow:hidden;
+        white-space:nowrap;
+      }
+    }
+    @media(prefers-reduced-motion:no-preference){
+      .explanation .note-action::after{ transition:transform .2s ease; }
+      .explanation[open] > ul{ animation:revealExperimentNotes .2s ease-out; }
+      @keyframes revealExperimentNotes{ from{ opacity:0; transform:translateY(-4px); } }
+    }
+</style>
 <style id="lab-navy-stage">
 /* Match the experiment 41 bench. Keep drawn instruments and observation windows intact. */
 #app #stage {
@@ -1629,11 +1698,11 @@ body #app #stage #playfield{position:relative;inset:auto}
     </div>
   </div>
 
-  <div class="explanation"><h2>实验名：观察通电导线周围的磁场分布</h2>
+  <details class="explanation"><summary><h2><span class="note-prefix">实验名：</span>观察通电导线周围的磁场分布</h2><span class="note-action">实验说明</span></summary>
 <p>直导线垂直穿过玻璃板。断电时撒匀铁屑，轻敲玻璃板作对照。合上侧视图中的刀闸，再轻敲一次，观察铁屑的排列。拖动小磁针或点选 A、B、C、D，等红色 N 极停稳。</p>
 <p>记住测点，断开刀闸，点电池调换正负极。重新合闸并轻敲，在同一位置比较 N 极的指向。俯视图中，⊙ 表示电流朝向你，⊗ 表示电流背向你。断电时磁针指向磁北，通电时用直导线磁场占主导、忽略地磁影响的模型。</p>
 <p>铁屑沿以导线为中心的同心圆排列。仅凭铁屑的形状无法确定磁场方向，静止小磁针的 N 极指向给出该点的磁场方向。用右手握住直导线，拇指指向电流方向，弯曲的四指所指就是磁场的环绕方向。</p>
-</div>
+</details>
   </div>
 
   <!-- Runtime bundle slot: inline files selected from assets/runtime/manifest.js here. -->
@@ -3822,6 +3891,56 @@ html[data-middle-compact-header] #taskCard [data-task-tools] > #themeToggle {
   }
   window.labSoundBus?.mountControls();
   mount();
+})();
+</script>
+<script data-demo-lifecycle="activity-v1">
+/* Stop a running demo when the portal switches experiments. */
+(() => {
+  'use strict';
+  const channel = 'xingnian-experiment-activity';
+  let parentActive = true;
+  let lastSequence = 0;
+  let cancelling = false;
+  const parentOrigins = new Set(['https://lab.xingnian.net.cn', 'https://albert-huo.github.io']);
+  if (['http:', 'https:'].includes(location.protocol)) parentOrigins.add(location.origin);
+  if (document.referrer) {
+    try {
+      const referrer = new URL(document.referrer);
+      const loopback = new Set(['localhost', '127.0.0.1', '[::1]']);
+      if (['http:', 'https:'].includes(referrer.protocol) && ['http:', 'https:'].includes(location.protocol) && loopback.has(referrer.hostname) && loopback.has(location.hostname)) {
+        parentOrigins.add(referrer.origin);
+      }
+    }
+    catch (error) { console.warn('[demo-lifecycle] invalid parent referrer', error); }
+  }
+  const button = document.getElementById('autoDemoBtn');
+  function active() { return parentActive && !document.hidden; }
+  function cancelDemo() {
+    // Use each lab's own exit path to cancel its timers and restore its entry state.
+    if (button.textContent.trim() === '退出演示' && !button.disabled) {
+      cancelling = true;
+      try { button.click(); }
+      finally { cancelling = false; }
+    }
+    window.labSoundBus?.hush();
+  }
+  button.addEventListener('click', event => {
+    if (!active() && !cancelling) {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+    }
+  }, true);
+  window.addEventListener('message', event => {
+    const data = event.data;
+    if (window.parent === window || event.source !== window.parent || !parentOrigins.has(event.origin) ||
+        !data || data.channel !== channel || typeof data.active !== 'boolean' ||
+        !Number.isSafeInteger(data.sequence) || data.sequence <= lastSequence) return;
+    lastSequence = data.sequence;
+    parentActive = data.active;
+    if (!active()) cancelDemo();
+  });
+  document.addEventListener('visibilitychange', () => { if (document.hidden) cancelDemo(); });
+  window.addEventListener('pagehide', () => { cancelDemo(); });
 })();
 </script>
 </body>

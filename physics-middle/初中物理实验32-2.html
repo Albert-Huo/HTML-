@@ -3351,5 +3351,57 @@ html[data-middle-compact-header] #taskCard [data-task-tools] > #themeToggle {
   </script>
 <script src="../experiment-scroll-receiver.v2.js" data-science-lab-scroll></script>
 <script src="../experiment-ai-state.v1.js" data-science-lab-ai-state></script>
+<script data-demo-lifecycle="activity-v1">
+/* Stop a running demo when the portal switches experiments. */
+(() => {
+  'use strict';
+  const channel = 'xingnian-experiment-activity';
+  let parentActive = true;
+  let lastSequence = 0;
+  let cancelling = false;
+  const parentOrigins = new Set(['https://lab.xingnian.net.cn', 'https://albert-huo.github.io']);
+  if (['http:', 'https:'].includes(location.protocol)) parentOrigins.add(location.origin);
+  if (document.referrer) {
+    try {
+      const referrer = new URL(document.referrer);
+      const loopback = new Set(['localhost', '127.0.0.1', '[::1]']);
+      if (['http:', 'https:'].includes(referrer.protocol) && ['http:', 'https:'].includes(location.protocol) && loopback.has(referrer.hostname) && loopback.has(location.hostname)) {
+        parentOrigins.add(referrer.origin);
+      }
+    }
+    catch (error) { console.warn('[demo-lifecycle] invalid parent referrer', error); }
+  }
+  const button = document.getElementById('autoDemoBtn');
+  function active() { return parentActive && !document.hidden; }
+  function cancelDemo() {
+    // Use each lab's own exit path to cancel its timers and restore its entry state.
+    // A completed replay still offers an exit, but its results must remain available.
+    const reviewing = document.getElementById('modeTag')?.textContent.includes('已完成');
+    if (!reviewing && button.textContent.trim() === '退出演示' && !button.disabled) {
+      cancelling = true;
+      try { button.click(); }
+      finally { cancelling = false; }
+    }
+    window.labSoundBus?.hush();
+  }
+  button.addEventListener('click', event => {
+    if (!active() && !cancelling) {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+    }
+  }, true);
+  window.addEventListener('message', event => {
+    const data = event.data;
+    if (window.parent === window || event.source !== window.parent || !parentOrigins.has(event.origin) ||
+        !data || data.channel !== channel || typeof data.active !== 'boolean' ||
+        !Number.isSafeInteger(data.sequence) || data.sequence <= lastSequence) return;
+    lastSequence = data.sequence;
+    parentActive = data.active;
+    if (!active()) cancelDemo();
+  });
+  document.addEventListener('visibilitychange', () => { if (document.hidden) cancelDemo(); });
+  window.addEventListener('pagehide', () => { cancelDemo(); });
+})();
+</script>
 </body>
 </html>

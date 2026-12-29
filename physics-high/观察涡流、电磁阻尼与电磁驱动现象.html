@@ -1133,6 +1133,75 @@
   }
 </style>
 
+<style id="experiment-notes">
+    body{ min-height:100vh; min-height:100dvh; }
+    details.explanation{
+      --note-inset:clamp(10px,3vw,16px);
+      margin:8px 0 12px !important;
+      padding:0 !important;
+    }
+    details.explanation:not([open]){ margin-bottom:4px !important; }
+    .explanation > summary{
+      display:flex;
+      align-items:center;
+      justify-content:space-between;
+      gap:8px;
+      min-height:46px;
+      padding:6px var(--note-inset);
+      border-radius:inherit;
+      cursor:pointer;
+      list-style:none;
+    }
+    /* 实验馆的右侧滑动条占用屏幕边缘，给说明文字与箭头留出空间。 */
+    details.explanation[data-scroll-handle] > :is(summary,ul,p){
+      padding-right:calc(44px + env(safe-area-inset-right)) !important;
+    }
+    .explanation > summary::-webkit-details-marker{ display:none; }
+    .explanation > summary:focus-visible{ outline:2px solid currentColor; outline-offset:2px; }
+    .explanation > summary:hover{ background:rgba(95,163,213,.09); }
+    .explanation > summary h2{ margin:0 !important; }
+    .explanation .note-action{
+      display:flex;
+      align-items:center;
+      gap:9px;
+      padding-right:3px;
+      white-space:nowrap;
+      font-size:14px;
+      font-weight:600;
+      color:var(--theme-accent,var(--shell-title-ink));
+    }
+    .explanation .note-action::after{
+      content:"";
+      width:7px;
+      height:7px;
+      border:solid currentColor;
+      border-width:0 2px 2px 0;
+      transform:translateY(-2px) rotate(45deg);
+    }
+    .explanation[open] .note-action::after{ transform:translateY(2px) rotate(225deg); }
+    details.explanation > ul{
+      margin:0;
+      padding:2px var(--note-inset) 8px calc(var(--note-inset) + 22px) !important;
+      border-top:1px solid var(--theme-border,var(--line));
+    }
+    details.explanation li{ margin:6px 0; }
+    @media(max-width:420px){
+      .explanation > summary h2{ font-size:clamp(16px,5vw,18px) !important; }
+      .explanation .note-prefix{
+        position:absolute;
+        width:1px;
+        height:1px;
+        clip-path:inset(50%);
+        overflow:hidden;
+        white-space:nowrap;
+      }
+    }
+    @media(prefers-reduced-motion:no-preference){
+      .explanation .note-action::after{ transition:transform .2s ease; }
+      .explanation[open] > ul{ animation:revealExperimentNotes .2s ease-out; }
+      @keyframes revealExperimentNotes{ from{ opacity:0; transform:translateY(-4px); } }
+    }
+</style>
 <style id="lab-navy-stage">
 /* Match the experiment 41 bench. Keep drawn instruments and observation windows intact. */
 #app #stage {
@@ -1676,12 +1745,12 @@
     </div>
   </dialog>
 
-  <div class="explanation"><h2>实验名：观察涡流、电磁阻尼与电磁驱动现象</h2>
+  <details class="explanation"><summary><h2><span class="note-prefix">实验名：</span>观察涡流、电磁阻尼与电磁驱动现象</h2><span class="note-action">实验说明</span></summary>
 <p>将同一枚柱形磁体从同一位置释放，依次比较两根 1.00 m 铝管从释放至完全出管的时间。深色宽条是剖视窗，右管侧边细缝是真实纵缝。金色弧线示意涡流强弱。涡流产生的阻力使完整管中的磁体通过得较慢，纵缝削弱主要环流，仍可能有局部涡流。</p>
 <p>把微安表先开路再短接。轻晃表壳，从同样扰动开始观察指针摆角。接线使感应电流能沿表内线圈经过闭合通路，指针摆动于是更快衰减。</p>
 <p>转动蹄形磁体，铝框在同一轴线附近跟转并有转速差。磁体停转时，铝框还会因惯性继续转动并逐渐减速。方向反转时，铝框需要一段时间才改向。</p>
 <p>数值是模拟观测。铝管和表针画面分别以 0.57 倍和 0.86 倍速度播放，读数按模拟时间。微安表记录 1.65 s 内每 0.02 s 的摆角并补记末点。管中磁体受与速度反向的阻碍力，表针按阻尼振子变化，铝框受转速差产生的等效转矩。转速差模型适用于低速的定性比较。</p>
-</div>
+</details>
   </div>
 
   <!-- Runtime bundle slot: inline files selected from assets/runtime/manifest.js here. -->
@@ -4273,6 +4342,56 @@ html[data-middle-compact-header] #taskCard [data-task-tools] > #themeToggle {
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', mount, {once:true});
   else mount();
+})();
+</script>
+<script data-demo-lifecycle="activity-v1">
+/* Stop a running demo when the portal switches experiments. */
+(() => {
+  'use strict';
+  const channel = 'xingnian-experiment-activity';
+  let parentActive = true;
+  let lastSequence = 0;
+  let cancelling = false;
+  const parentOrigins = new Set(['https://lab.xingnian.net.cn', 'https://albert-huo.github.io']);
+  if (['http:', 'https:'].includes(location.protocol)) parentOrigins.add(location.origin);
+  if (document.referrer) {
+    try {
+      const referrer = new URL(document.referrer);
+      const loopback = new Set(['localhost', '127.0.0.1', '[::1]']);
+      if (['http:', 'https:'].includes(referrer.protocol) && ['http:', 'https:'].includes(location.protocol) && loopback.has(referrer.hostname) && loopback.has(location.hostname)) {
+        parentOrigins.add(referrer.origin);
+      }
+    }
+    catch (error) { console.warn('[demo-lifecycle] invalid parent referrer', error); }
+  }
+  const button = document.getElementById('autoDemoBtn');
+  function active() { return parentActive && !document.hidden; }
+  function cancelDemo() {
+    // Use each lab's own exit path to cancel its timers and restore its entry state.
+    if (button.textContent.trim() === '退出演示' && !button.disabled) {
+      cancelling = true;
+      try { button.click(); }
+      finally { cancelling = false; }
+    }
+    window.labSoundBus?.hush();
+  }
+  button.addEventListener('click', event => {
+    if (!active() && !cancelling) {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+    }
+  }, true);
+  window.addEventListener('message', event => {
+    const data = event.data;
+    if (window.parent === window || event.source !== window.parent || !parentOrigins.has(event.origin) ||
+        !data || data.channel !== channel || typeof data.active !== 'boolean' ||
+        !Number.isSafeInteger(data.sequence) || data.sequence <= lastSequence) return;
+    lastSequence = data.sequence;
+    parentActive = data.active;
+    if (!active()) cancelDemo();
+  });
+  document.addEventListener('visibilitychange', () => { if (document.hidden) cancelDemo(); });
+  window.addEventListener('pagehide', () => { cancelDemo(); });
 })();
 </script>
 </body>
